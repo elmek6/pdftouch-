@@ -1,0 +1,12 @@
+# Rust build output
+/target/
+# Cargo.lock is committed on purpose: this is an application, versions stay pinned.
+
+# Editor / OS
+.vscode/
+*.pdb
+Thumbs.db
+
+# Personal data must never enter the repository (see docs/RUST_GECIS.md, Invariant 7)
+/crates/*/tests/data/
+/ss/
