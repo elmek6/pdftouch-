@@ -6,9 +6,9 @@ Yeni bir oturum bu dosyayı okuyarak kaldığı yerden devam edebilir. Sıra:
 ## Tek paragrafta
 
 Python/PySide6 PDF nesne düzenleyicisinin (`C:\DEPO-1\FIXED\pl\Phyton\PDFTouch`,
-~7.900 satır) Rust'a yeniden yazımı. Qt'siz çekirdeğin **lexer, interpreter ve editor**
-katmanları bitti ve Python sürümüyle davranış olarak birebir aynı olduğu
-karşılaştırmayla kanıtlandı. **140 test** geçiyor. Henüz çalıştırılabilir bir program
+~7.900 satır) Rust'a yeniden yazımı. Qt'siz çekirdeğin **lexer, interpreter, editor** ve
+**fonts** katmanları bitti ve Python sürümüyle davranış olarak birebir aynı olduğu
+karşılaştırmayla kanıtlandı. **183 test** geçiyor. Henüz çalıştırılabilir bir program
 **yok** — arayüz Yol B'de yazılacak. Python sürümü çalışan yedek olarak duruyor ve
 **değiştirilmiyor** (tek istisna: istenerek eklenen rapor dosyası, aşağıda).
 
@@ -32,8 +32,9 @@ karşılaştırmayla kanıtlandı. **140 test** geçiyor. Henüz çalıştırıl
 | A3 ön koşulları `matrix`, `kinds`, `fonts` (veri kısmı) | `788fc0c`, `121b61c` | yorumlayıcı karşılaştırmasıyla birlikte |
 | A3/1 `interpreter` (244 satır) | `121b61c` | 4.069 vaka / 14.046 satır, **fark yok** |
 | A3/2 `editor` (331 satır) | `f12911e` | 1.100 senaryo / 5.786 satır, **bayt birebir fark yok** |
+| A4/1 `fonts` kalanı (185 → 581 satır) + `encodings` | `498f3e2` | 1.404 vaka / 24.588 satır, 1 bilinen sapma |
 
-A2 iptal edildiği için sıra A0 → A1 → A3 → **A4** → A5 → Yol B.
+A2 iptal edildiği için sıra A0 → A1 → A3 → **A4** (1/5 bitti) → A5 → Yol B.
 
 ## Dosya düzeni
 
@@ -49,24 +50,27 @@ crates/pdftouch-core/
   src/lexer.rs                  bayt aralıklı tokenizasyon + serileştirme
   src/kinds.rs                  Kind enum'u (ayrımcıları FPDF_PAGEOBJ_* değerleri)
   src/matrix.rs                  Matrix / Decomposed
-  src/fonts.rs                  FontInfo sorguları (kodlar, genişlik, decode/encode)
+  src/fonts.rs                  FontInfo: sorgular + font sözlüğünden kurma, ToUnicode CMap
+  src/encodings.rs              cp1252 / mac_roman tabloları, /Differences glif adları
   src/interpreter.rs            Operator / Paint / ClipRule / GState / PageObject / ObjectData
   src/editor.rs                  PageEditor, TextEdit, PathStyle, Rgb, PageModel trait'i
-  examples/dump_{tokens,objects,edits}.rs   karşılaştırma dökümcüleri
-  tests/{lexer,interpreter,editor}.rs       140 testin çoğu
+  examples/dump_{tokens,objects,edits,fonts}.rs  karşılaştırma dökümcüleri
+  tests/{lexer,interpreter,editor,fonts}.rs      183 testin çoğu
 ```
 
-## Sırada: A4
+## Sırada: A4'ün kalanı
 
 `core/`'dan kalanlar. Her modül kendi commit'i, her modülden sonra `tools/` betikleriyle
 (ya da yeni bir dökümcüyle) Python karşılaştırması:
 
-1. **`fonts.py`'nin kalanı** — `FontInfo`'yu bir PDF font sözlüğünden kurma:
-   `/ToUnicode` CMap çözümü (`beginbfchar` / `beginbfrange`), `/Differences` ve glif ad
-   tablosu, cp1252 + mac_roman tabloları, Type0 `/W` genişlik dizileri. **Not:** CMap
-   ayrıştırması için kendi `lexer`'ımız kullanılabilir — CMap PostScript benzeri olduğu
-   için `tokenize()` `beginbfchar`'ı operatör, `<hex>`leri işlenen olarak verir; Python
-   regex kullanıyor. Bu, hazır bir `regex` bağımlılığından kurtarır.
+1. ~~`fonts.py`'nin kalanı~~ — **bitti** (A4/1). `/ToUnicode` CMap çözümü, `/Differences`
+   ve glif ad tablosu, cp1252 + mac_roman tabloları, Type0 `/W` dizileri, `FontTable`
+   (`load_fonts` karşılığı). CMap, `regex` bağımlılığı yerine Python'un dört düzenli
+   ifadesini birebir taklit eden elle yazılmış bir tarayıcıyla okunuyor: `beginbfchar` /
+   `endbfchar` düz metin olarak aranıyor, sayaç yok sayılıyor, entry'ye benzemeyen her şey
+   atlanıyor. (Kendi `lexer`'ımız burada **daha katı** olurdu: Python'un okuduğu bozuk bir
+   CMap'i reddeder, tek haneli hex'i de hata yerine sıfırla doldurur — karşılaştırma
+   bozulurdu.) Font sözlüğü `FontDict` ile geliyor; `lopdf` onu B0'da dolduracak.
 2. **`objinfo.py`** — `ImageInfo`, `base_size`, `opacity`. `opacity` zaten `PageModel`
    trait'inde imzalı; gerçek uygulaması PDF nesne modeli isteyecek.
 3. **`truetype.py`** — TTF/TTC tablo okuma, fontun tamamını Type0 olarak gömme.
@@ -89,6 +93,10 @@ ile. Sonra **A5**: ölçüm raporu (Python vs Rust hız, test süresi, dağıtı
    (Python tarafındaki hata raporlandı, bkz. aşağısı.)
 3. **`PageObject` fontun kendisine referans tutmuyor**; font kaynak adından
    (`state.font`) yeniden sorulur. Davranış aynı, sahiplik daha basit.
+4. **32 bitten geniş karakter kodu** (`/ToUnicode` içinde `<1000000000>`): Python
+   haritasında tutar (oraya hiçbir gösterme işlemi ulaşamaz), Rust fontu hiç yüklemez.
+   Yasal bir CMap'te kod en çok 4 bayt olduğu için böyle bir CMap zaten geçersiz.
+   `karsilastir_fontlar.py` bunu bilinen sapma olarak ayrı sayar (42 vaka).
 
 ## A5'ten sonra düzeltilecek (şimdi bilinçli olarak Python'la aynı bırakıldı)
 
@@ -104,6 +112,12 @@ geçişin güvenlik ağı kaybolur. **A5'ten sonra ikisinde birlikte** düzeltil
 - **`fmt_num` çok küçük sayıları sıfıra yuvarlıyor** (`1e-9` → `0`): sıfır olmayan ama
   çok küçük bir matris ölçeği tekil matrise dönüşüp nesneyi yok edebilir.
 - **TJ dizisinde `true` sayı sayılıyor** (Python'da `isinstance(True, int)`). Zararsız.
+- **Bozuk bir `/W` ya da `bfrange` aralığı programı kilitleyebilir:** `[0 4000000000 500]`
+  ya da `<0000> <ffffffff> <0041>` dört milyar kayıt üretmeye kalkar. İkisi de aynı
+  şekilde davranıyor; sınır koymak A5'ten sonra ikisine birlikte eklenmeli.
+- **Adı ad olmayan `/BaseFont`** (`/BaseFont (Arial)`): Python `str()` alıp ilk karakteri
+  atıyor (`rial`), Rust adsız sayıyor. Yalnızca bozuk dosyalarda görülür; karşılaştırma
+  derlemine konmadı.
 
 ## Python sürümünde bulunanlar
 
@@ -119,10 +133,12 @@ var; her biri tek satırlık yeniden üretme komutuyla.
 ## Nasıl doğrulanır
 
 ```
-Derle.bat                                     (fmt + clippy -D warnings + 140 test + release)
+Derle.bat                                     (fmt + clippy -D warnings + 183 test + release)
 python tools\karsilastir_lexer.py       %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_yorumlayici.py %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_editor.py      %TEMP%\pdftouch-dogrulama
+python tools\karsilastir_fontlar.py     %TEMP%\pdftouch-dogrulama
 ```
-Üçü de `FARK YOK` demeli (lexer'da ek olarak "bilinen sapma: 1 satır").
+Dördü de `FARK YOK` demeli; `lexer` ve `fontlar` ek olarak "bilinen sapma" satırı basar
+(2 satır / 1050 satır) ve `GERCEK FARK YOK` ile biter.
 `cargo` PATH'te değilse: `$env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"`.

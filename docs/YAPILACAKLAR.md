@@ -13,12 +13,13 @@ Biten işler `git log`'da ve testlerde. Python sürümü (`C:\DEPO-1\FIXED\pl\Ph
 | A2 PyO3 köprüsü | **iptal** | kullanıcı kararı 2026-10-15: Python projesine dokunulmuyor |
 | A3 `interpreter` | **bitti** | 4069 vakada karşılaştırıldı, fark yok (1. ve 2. değişmez) |
 | A3 `editor` | **bitti** | 1.100 senaryoda bayt birebir aynı; nesne modeli `PageModel` trait'inde |
-| A4 `objinfo`, `fonts` (kalanı), `truetype`, `insert`, `clipboard` | **sırada** | ayrıntı: `docs/DURUM.md` |
+| A4/1 `fonts` (kalanı) | **bitti** | 1.404 vakada karşılaştırıldı, 1 belgelenmiş sapma |
+| A4 `objinfo`, `truetype`, `insert`, `clipboard` | **sırada** | ayrıntı: `docs/DURUM.md` |
 | A5 ölçüm ve rapor | bekliyor | Python vs Rust hız, test süresi, boyut |
 | Yol B (B0–B8) | bekliyor | `egui` arayüz, `lopdf`, yazdırma, paketleme |
 
 Ön koşul olarak sırası dışında taşınanlar: `matrix`, `kinds` (yorumlayıcı bunlara
-bağlıydı) ve `fonts`'un veri kısmı (`FontInfo` sorguları).
+bağlıydı) ve `fonts`'un veri kısmı (`FontInfo` sorguları; kurulum kısmı A4/1'de geldi).
 
 ## `PageModel`: nesne modelinin bekleyen dört kalemi
 
@@ -32,8 +33,6 @@ arkasında duruyor ve gerçek uygulaması `lopdf` ile B0'da gelecek:
 
 ## Çekirdekte henüz karşılığı olmayanlar
 
-- `fonts.py`'nin font sözlüğünden `FontInfo` üretme kısmı (`/ToUnicode` CMap çözümü,
-  `/Differences`, cp1252 / mac_roman tabloları, `/W` genişlik dizileri).
 - `objinfo.py`, `truetype.py`, `insert.py`, `clipboard.py`.
 - Tüm arayüz (`ui/`, ~3.700 satır) ve yazdırma.
 
@@ -45,6 +44,8 @@ arkasında duruyor ve gerçek uygulaması `lopdf` ile B0'da gelecek:
   ile çöküyor, Rust bunu ad olarak okuyup `/RGB` diye yazıyor.
 - `PageObject` artık fontun kendisine referans tutmuyor; font, kaynak adından
   (`state.font`) yeniden sorulur. Davranış aynı, sahiplik daha basit.
+- `/ToUnicode` CMap'inde **32 bitten geniş karakter kodu** (`<1000000000>`): Python
+  haritasında tutar, Rust fontu yüklemez. Yasal bir CMap'te kod en çok 4 bayttır.
 
 ## Python sürümünden devralınan bilinen sınırlar
 
