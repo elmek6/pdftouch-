@@ -1,0 +1,805 @@
+//! Surgical page editor.
+//!
+//! Every edit replaces only the bytes of the instructions that draw one object. The rest
+//! of the content stream, the structure tree, annotations and all other objects stay byte
+//! for byte identical. This avoids the collateral damage of regenerating a whole page
+//! (PDFium's `FPDFPage_GenerateContent` drops Tc/Tw, marked content and dash settings).
+//!
+//! Text edits: new state + new show, then restore the old state. If later instructions in
+//! the same BT block depend on the text matrix, the line matrix is restored with `Tm` and
+//! the old advance is replayed with an empty `TJ` spacer, so the following words do not
+//! move. Other edits are wrapped in `q ... Q` so nothing leaks into the following content.
+//!
+//! What this module does **not** do is touch the PDF object model: reading the page's
+//! content streams, adding an `/ExtGState`, setting the page boxes and writing the bytes
+//! back all go through [`PageModel`], which `lopdf` implements in stage B0.
+
+use std::ops::Range;
+
+use crate::fonts::{CodeBytes, FontInfo, MissingGlyphs, REPLACEMENT};
+use crate::interpreter::{GState, Interpreter, PageObject, Resources};
+use crate::kinds::Kind;
+use crate::lexer::{
+    ContentError, DELIMITERS, Instruction, Name, Object, PdfString, WHITESPACE, op, tokenize,
+};
+use crate::matrix::{IDENTITY, Matrix};
+
+/// An edit that cannot be made.
+#[derive(Debug, Clone, PartialEq)]
+pub enum EditError {
+    /// There is no object with this index.
+    NoSuchObject(usize),
+    /// The object is not text.
+    NotText {
+        /// Its index.
+        index: usize,
+        /// What it is instead.
+        kind: Kind,
+    },
+    /// The object is not a path.
+    NotPath {
+        /// Its index.
+        index: usize,
+        /// What it is instead.
+        kind: Kind,
+    },
+    /// The path also clips, so restyling or deleting it would change the clip.
+    ClippingPath {
+        /// Its index.
+        index: usize,
+    },
+    /// The path also clips, so moving it would change the clip.
+    ClippingPathMove {
+        /// Its index.
+        index: usize,
+    },
+    /// The font could not be loaded.
+    FontNotLoaded(String),
+    /// Vertical text, which this program cannot edit yet.
+    VerticalText,
+    /// The text could not be read, so it cannot be moved to another font.
+    UnreadableText,
+    /// Glyph widths are unknown, so the following text cannot be kept in place.
+    UnknownWidths {
+        /// The font, when the message names one.
+        font: Option<String>,
+    },
+    /// The font size (times the horizontal scale) is zero, so a spacer cannot be scaled.
+    ///
+    /// The Python original raises `ZeroDivisionError` here.
+    ZeroFontSize,
+    /// A matrix that cannot be inverted, so the edit cannot be undone in page space.
+    SingularMatrix,
+    /// The new text needs glyphs the font does not have.
+    Glyphs(MissingGlyphs),
+    /// The content stream cannot be tokenized.
+    Syntax(ContentError),
+}
+
+impl std::fmt::Display for EditError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoSuchObject(index) => write!(f, "there is no object {index}"),
+            Self::NotText { index, kind } => {
+                write!(f, "object {index} is {}, not text", kind.label())
+            }
+            Self::NotPath { index, kind } => {
+                write!(f, "object {index} is {}, not a path", kind.label())
+            }
+            Self::ClippingPath { index } => write!(f, "path {index} is also a clipping path"),
+            Self::ClippingPathMove { index } => write!(
+                f,
+                "path {index} is also a clipping path; moving it would change the clip"
+            ),
+            Self::FontNotLoaded(name) => write!(f, "font {name} could not be loaded"),
+            Self::VerticalText => f.write_str("vertical text is not supported yet"),
+            Self::UnreadableText => {
+                f.write_str("the text could not be read, so it cannot be moved to another font")
+            }
+            Self::UnknownWidths { font: Some(name) } => write!(
+                f,
+                "glyph widths unknown for font {name}: cannot keep the following text in place"
+            ),
+            Self::UnknownWidths { font: None } => {
+                f.write_str("glyph widths unknown: cannot keep the following text in place")
+            }
+            Self::ZeroFontSize => f.write_str("the font size is zero"),
+            Self::SingularMatrix => f.write_str("the matrix cannot be inverted"),
+            Self::Glyphs(missing) => missing.fmt(f),
+            Self::Syntax(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for EditError {}
+
+impl From<MissingGlyphs> for EditError {
+    fn from(error: MissingGlyphs) -> Self {
+        Self::Glyphs(error)
+    }
+}
+
+impl From<ContentError> for EditError {
+    fn from(error: ContentError) -> Self {
+        Self::Syntax(error)
+    }
+}
+
+/// Result of an edit.
+pub type Result<T> = std::result::Result<T, EditError>;
+
+/// A colour, each component clamped to 0..1 when it is written out.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rgb {
+    /// Red.
+    pub r: f64,
+    /// Green.
+    pub g: f64,
+    /// Blue.
+    pub b: f64,
+}
+
+impl Rgb {
+    /// A colour from three components.
+    pub const fn new(r: f64, g: f64, b: f64) -> Self {
+        Self { r, g, b }
+    }
+
+    fn operands(self) -> [Object; 3] {
+        [self.r, self.g, self.b].map(|v| Object::Real(v.clamp(0.0, 1.0)))
+    }
+}
+
+/// What to change about one text object. Every field left `None` stays as it is.
+///
+/// This is the type-safe stand-in for the Python method's thirteen keyword arguments.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TextEdit {
+    /// New text, re-encoded through the font.
+    pub text: Option<String>,
+    /// Resource name of another font on the page; the text is re-encoded into it.
+    pub font: Option<String>,
+    /// New font size.
+    pub font_size: Option<f64>,
+    /// New character spacing, `Tc`.
+    pub char_space: Option<f64>,
+    /// New word spacing, `Tw`.
+    pub word_space: Option<f64>,
+    /// New horizontal scaling in percent, `Tz`.
+    pub hscale: Option<f64>,
+    /// New leading, `TL`.
+    pub leading: Option<f64>,
+    /// New rise, `Ts`.
+    pub rise: Option<f64>,
+    /// New render mode, `Tr`.
+    pub render_mode: Option<i64>,
+    /// New fill colour.
+    pub fill_rgb: Option<Rgb>,
+    /// New stroke colour.
+    pub stroke_rgb: Option<Rgb>,
+    /// A page-space matrix applied to the object.
+    pub move_by: Option<Matrix>,
+}
+
+impl TextEdit {
+    /// An edit that changes nothing yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Replace the text.
+    #[must_use]
+    pub fn with_text(mut self, text: impl Into<String>) -> Self {
+        self.text = Some(text.into());
+        self
+    }
+
+    /// Move the object by a page-space matrix.
+    #[must_use]
+    pub fn with_move(mut self, matrix: Matrix) -> Self {
+        self.move_by = Some(matrix);
+        self
+    }
+}
+
+/// What to change about one path object.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PathStyle {
+    /// New fill colour.
+    pub fill_rgb: Option<Rgb>,
+    /// New stroke colour.
+    pub stroke_rgb: Option<Rgb>,
+    /// New line width.
+    pub line_width: Option<f64>,
+}
+
+/// One applied replacement, in the order it was applied.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Splice {
+    /// Byte offset the replacement starts at.
+    pub start: usize,
+    /// Byte offset it ends at, in the content as it was before this splice.
+    pub end: usize,
+    /// The bytes written in.
+    pub new: Vec<u8>,
+}
+
+/// What the editor needs from the PDF object model.
+///
+/// `lopdf` implements this in stage B0; tests supply their own. The content stream itself
+/// is read by the caller and handed to [`PageEditor::new`], because joining a page's
+/// several `/Contents` streams is also object-model work.
+pub trait PageModel: Resources {
+    /// Make (or reuse) an `/ExtGState` with these fill and stroke alphas and return its
+    /// resource name.
+    ///
+    /// The Python original names them `/GSa1`, `/GSa2`, ... and reuses one whose keys are
+    /// only `/Type`, `/ca` and `/CA` and whose values match.
+    fn alpha_state(&mut self, fill: f64, stroke: f64) -> Name;
+
+    /// The fill and stroke alpha in effect for an object, 1.0 when nothing sets it.
+    fn opacity(&self, object: &PageObject) -> (f64, f64) {
+        let _ = object;
+        (1.0, 1.0)
+    }
+
+    /// Set the page boxes, each `[left, bottom, right, top]`.
+    fn set_page_box(&mut self, media: Option<[f64; 4]>, crop: Option<[f64; 4]>) {
+        let _ = (media, crop);
+    }
+
+    /// Write the edited content back into the page.
+    fn write_content(&mut self, data: &[u8]) {
+        let _ = data;
+    }
+}
+
+/// A page whose content stream is edited in place.
+pub struct PageEditor<M: PageModel> {
+    model: M,
+    original: Vec<u8>,
+    data: Vec<u8>,
+    instructions: Vec<Instruction>,
+    objects: Vec<PageObject>,
+    end_state: GState,
+    history: Vec<Splice>,
+}
+
+impl<M: PageModel> PageEditor<M> {
+    /// Start editing a page's content.
+    pub fn new(model: M, content: impl Into<Vec<u8>>) -> Result<Self> {
+        let data: Vec<u8> = content.into();
+        let mut editor = Self {
+            model,
+            original: data.clone(),
+            data,
+            instructions: Vec::new(),
+            objects: Vec::new(),
+            end_state: GState::default(),
+            history: Vec::new(),
+        };
+        editor.reindex()?;
+        Ok(editor)
+    }
+
+    // ------------------------------------------------------------------ reading
+
+    /// The visible objects, in PDFium order.
+    pub fn objects(&self) -> &[PageObject] {
+        &self.objects
+    }
+
+    /// One object.
+    pub fn object(&self, index: usize) -> Result<&PageObject> {
+        self.objects
+            .get(index)
+            .ok_or(EditError::NoSuchObject(index))
+    }
+
+    /// The tokenized content.
+    pub fn instructions(&self) -> &[Instruction] {
+        &self.instructions
+    }
+
+    /// The working content.
+    pub fn data(&self) -> &[u8] {
+        &self.data
+    }
+
+    /// The content as it was when the page was last committed.
+    pub fn original(&self) -> &[u8] {
+        &self.original
+    }
+
+    /// The state after the last instruction.
+    pub fn end_state(&self) -> &GState {
+        &self.end_state
+    }
+
+    /// The replacements applied so far.
+    pub fn history(&self) -> &[Splice] {
+        &self.history
+    }
+
+    /// The page's object model.
+    pub fn model(&self) -> &M {
+        &self.model
+    }
+
+    /// Whether the content differs from the committed version.
+    pub fn modified(&self) -> bool {
+        self.data != self.original
+    }
+
+    /// The bytes of a run of instructions.
+    fn bytes(&self, first: usize, last: usize) -> Vec<u8> {
+        self.data[self.instructions[first].start..self.instructions[last].end].to_vec()
+    }
+
+    // ------------------------------------------------------------------ index
+
+    fn reindex(&mut self) -> Result<()> {
+        self.instructions = tokenize(&self.data)?;
+        let page = Interpreter::new(&self.data, &self.instructions, &self.model).run();
+        self.objects = page.objects;
+        self.end_state = page.end_state;
+        Ok(())
+    }
+
+    /// Replace the bytes of instructions `first..=last`.
+    fn splice(&mut self, first: usize, last: usize, new: &[u8]) -> Result<()> {
+        let start = self.instructions[first].start;
+        let end = self.instructions[last].end;
+        let mut new = new.to_vec();
+        // streams may omit spaces next to delimiters ("TD[(a)]TJ"): keep the new tokens apart
+        if let Some(&byte) = new.first()
+            && start > 0
+            && glues(self.data[start - 1], byte)
+        {
+            new.insert(0, b' ');
+        }
+        if let Some(&byte) = new.last()
+            && end < self.data.len()
+            && glues(byte, self.data[end])
+        {
+            new.push(b' ');
+        }
+        let mut data = Vec::with_capacity(self.data.len() + new.len());
+        data.extend_from_slice(&self.data[..start]);
+        data.extend_from_slice(&new);
+        data.extend_from_slice(&self.data[end..]);
+        self.data = data;
+        self.history.push(Splice { start, end, new });
+        self.reindex()
+    }
+
+    /// Add instructions at the end of the stream (they draw on top of everything).
+    pub fn append(&mut self, new: &[u8]) -> Result<()> {
+        let glued = self
+            .data
+            .last()
+            .is_some_and(|byte| !WHITESPACE.contains(byte));
+        let start = self.data.len();
+        let mut added = Vec::with_capacity(new.len() + 1);
+        if glued {
+            added.push(b'\n');
+        }
+        added.extend_from_slice(new);
+        self.data.extend_from_slice(&added);
+        self.history.push(Splice {
+            start,
+            end: start,
+            new: added,
+        });
+        self.reindex()
+    }
+
+    /// Add instructions at the start of the stream (drawn behind everything).
+    pub fn prepend(&mut self, new: &[u8]) -> Result<()> {
+        let mut added = new.to_vec();
+        added.push(b'\n');
+        let mut data = Vec::with_capacity(self.data.len() + added.len());
+        data.extend_from_slice(&added);
+        data.extend_from_slice(&self.data);
+        self.data = data;
+        self.history.push(Splice {
+            start: 0,
+            end: 0,
+            new: added,
+        });
+        self.reindex()
+    }
+
+    /// Append `body` inside `q`/`Q`, cancelling the CTM and the opacity the content leaves
+    /// behind. Returns the indices of the new visible objects.
+    pub fn append_isolated(&mut self, body: &[u8]) -> Result<Range<usize>> {
+        let mut lead: Vec<Vec<u8>> = vec![b"q".to_vec()];
+        if self.end_state.ctm != IDENTITY {
+            let inverse = self
+                .end_state
+                .ctm
+                .inverse()
+                .ok_or(EditError::SingularMatrix)?;
+            lead.push(matrix_op(inverse, "cm"));
+        }
+        if self.end_state.has_ext_gstate() {
+            let name = self.model.alpha_state(1.0, 1.0);
+            lead.push(op("gs", &[Object::Name(name)]));
+        }
+        let before = self.objects.len();
+        lead.push(body.to_vec());
+        lead.push(b"Q".to_vec());
+        self.append(&lead.join(&b'\n'))?;
+        Ok(before..self.objects.len())
+    }
+
+    /// Replace the working content with an earlier snapshot (undo/redo).
+    pub fn restore(&mut self, data: impl Into<Vec<u8>>) -> Result<()> {
+        self.data = data.into();
+        self.reindex()
+    }
+
+    // ------------------------------------------------------------------ text
+
+    /// Change one text object.
+    pub fn edit_text(&mut self, index: usize, edit: &TextEdit) -> Result<()> {
+        let object = self.object(index)?.clone();
+        let Some(text_object) = object.text() else {
+            return Err(EditError::NotText {
+                index,
+                kind: object.kind(),
+            });
+        };
+        let state = &object.state;
+        let instruction = self.instructions[object.first].clone();
+        let current_font = self.font_of(state)?;
+        if current_font.vertical {
+            return Err(EditError::VerticalText);
+        }
+
+        let mut text = edit.text.clone();
+        let mut new_font = current_font;
+        let font_name = match edit.font.as_deref() {
+            Some(requested) if Some(requested) != state.font.as_deref() => {
+                new_font = self
+                    .model
+                    .font(requested)
+                    .cloned()
+                    .ok_or_else(|| EditError::FontNotLoaded(requested.to_owned()))?;
+                if new_font.vertical {
+                    return Err(EditError::VerticalText);
+                }
+                if text.is_none() {
+                    if text_object.text.contains(REPLACEMENT) {
+                        return Err(EditError::UnreadableText);
+                    }
+                    text = Some(text_object.text.clone());
+                }
+                Some(requested.to_owned())
+            }
+            _ => state.font.clone(),
+        };
+        let new_raw = match &text {
+            Some(text) => Some(new_font.encode(text)?),
+            None => None,
+        };
+
+        let mut pre: Vec<Vec<u8>> = Vec::new();
+        let mut post: Vec<Vec<u8>> = Vec::new();
+
+        let size = edit.font_size.unwrap_or(state.font_size);
+        let font_changed = (font_name.as_deref(), size) != (state.font.as_deref(), state.font_size);
+        if font_changed {
+            pre.push(font_op(font_name.as_deref(), size));
+            post.push(font_op(state.font.as_deref(), state.font_size));
+        }
+        // every branch is evaluated, as in the Python `any([...])`
+        let mut metrics_changed = font_changed;
+        metrics_changed |= change(&mut pre, &mut post, edit.char_space, state.char_space, "Tc");
+        metrics_changed |= change(&mut pre, &mut post, edit.word_space, state.word_space, "Tw");
+        metrics_changed |= change(&mut pre, &mut post, edit.hscale, state.hscale, "Tz");
+        if let Some(mode) = edit.render_mode.filter(|m| *m != state.render_mode) {
+            pre.push(op("Tr", &[Object::Int(mode)]));
+            post.push(op("Tr", &[Object::Int(state.render_mode)]));
+        }
+        change(&mut pre, &mut post, edit.rise, state.rise, "Ts");
+        if let Some(rgb) = edit.fill_rgb {
+            pre.push(op("rg", &rgb.operands()));
+            post.push(state.fill_restore());
+        }
+        if let Some(rgb) = edit.stroke_rgb {
+            pre.push(op("RG", &rgb.operands()));
+            post.push(state.stroke_restore());
+        }
+
+        // quote operators move to the next line before showing: keep that part. Leading
+        // only shows on them (T* uses it), so a new TL goes before the T*.
+        let quote = instruction.op == "'" || instruction.op == "\"";
+        let mut lead: Vec<Vec<u8>> = Vec::new();
+        let mut leading_moves = false;
+        if let Some(leading) = edit.leading.filter(|l| *l != state.leading) {
+            if quote {
+                lead.push(op("TL", &[Object::Real(leading)]));
+                leading_moves = true;
+            } else {
+                pre.push(op("TL", &[Object::Real(leading)]));
+            }
+            post.push(op("TL", &[Object::Real(state.leading)]));
+        }
+        if instruction.op == "'" {
+            lead.push(b"T*".to_vec());
+        } else if instruction.op == "\"" {
+            // the interpreter only makes an object for `"` when both operands are numbers
+            lead.push(op("Tw", &[operand(&instruction, 0)]));
+            lead.push(op("Tc", &[operand(&instruction, 1)]));
+            lead.push(b"T*".to_vec());
+        }
+
+        if let Some(move_by) = edit.move_by {
+            let ctm = state.ctm;
+            let inverse = ctm.inverse().ok_or(EditError::SingularMatrix)?;
+            let new_tm = text_object.tm.then(ctm).then(move_by).then(inverse);
+            pre.push(matrix_op(new_tm, "Tm"));
+        }
+
+        let show = match &new_raw {
+            Some(raw) => op(
+                "Tj",
+                &[Object::Str(PdfString {
+                    data: raw.clone(),
+                    hex: new_font.code_bytes == CodeBytes::Two,
+                })],
+            ),
+            None if instruction.op == "TJ" => op("TJ", &[operand(&instruction, 0)]),
+            None => op(
+                "Tj",
+                &[instruction.operands.last().cloned().unwrap_or(Object::Null)],
+            ),
+        };
+
+        let layout_changed =
+            edit.move_by.is_some() || new_raw.is_some() || metrics_changed || leading_moves;
+        if text_object.followers && layout_changed {
+            post.push(restore_text_position(&object)?);
+        }
+
+        let mut parts = lead;
+        parts.extend(pre);
+        parts.push(show);
+        parts.extend(post);
+        self.splice(object.first, object.last, &parts.join(&b' '))
+    }
+
+    /// The object's font, cloned so the edit can borrow the editor mutably.
+    fn font_of(&self, state: &GState) -> Result<FontInfo> {
+        state
+            .font
+            .as_deref()
+            .and_then(|name| self.model.font(name))
+            .cloned()
+            .ok_or_else(|| {
+                EditError::FontNotLoaded(state.font.clone().unwrap_or_else(|| "None".to_owned()))
+            })
+    }
+
+    // ------------------------------------------------------------------ all objects
+
+    /// Apply a page-space matrix to an image, form, shading or path object.
+    pub fn transform_object(&mut self, index: usize, move_by: Matrix) -> Result<()> {
+        let object = self.object(index)?.clone();
+        if object.kind() == Kind::Text {
+            return self.edit_text(index, &TextEdit::new().with_move(move_by));
+        }
+        if object.has_clip() {
+            return Err(EditError::ClippingPathMove { index });
+        }
+        let ctm = object.state.ctm;
+        let inverse = ctm.inverse().ok_or(EditError::SingularMatrix)?;
+        let wrapped = ctm.then(move_by).then(inverse);
+        let mut new = b"q ".to_vec();
+        new.extend_from_slice(&matrix_op(wrapped, "cm"));
+        new.push(b' ');
+        new.extend_from_slice(&self.bytes(object.first, object.last));
+        new.extend_from_slice(b" Q");
+        self.splice(object.first, object.last, &new)
+    }
+
+    /// Change a path's colours and line width.
+    pub fn set_path_style(&mut self, index: usize, style: &PathStyle) -> Result<()> {
+        let object = self.object(index)?.clone();
+        if object.kind() != Kind::Path {
+            return Err(EditError::NotPath {
+                index,
+                kind: object.kind(),
+            });
+        }
+        if object.has_clip() {
+            return Err(EditError::ClippingPath { index });
+        }
+        let mut parts: Vec<Vec<u8>> = Vec::new();
+        if let Some(rgb) = style.fill_rgb {
+            parts.push(op("rg", &rgb.operands()));
+        }
+        if let Some(rgb) = style.stroke_rgb {
+            parts.push(op("RG", &rgb.operands()));
+        }
+        if let Some(width) = style.line_width {
+            parts.push(op("w", &[Object::Real(width)]));
+        }
+        parts.push(self.bytes(object.first, object.last));
+        let mut new = b"q ".to_vec();
+        new.extend_from_slice(&parts.join(&b' '));
+        new.extend_from_slice(b" Q");
+        self.splice(object.first, object.last, &new)
+    }
+
+    /// Fill and stroke opacity (0..1) via a new `/ExtGState`.
+    ///
+    /// Text cannot be wrapped in `q`/`Q` (it sits inside BT/ET), so the old alpha is set
+    /// again right after it with a second `/ExtGState` (Invariant 3).
+    pub fn set_opacity(&mut self, index: usize, alpha: f64) -> Result<()> {
+        let object = self.object(index)?.clone();
+        if object.has_clip() {
+            return Err(EditError::ClippingPath { index });
+        }
+        let alpha = alpha.clamp(0.0, 1.0);
+        let body = self.bytes(object.first, object.last);
+        let new = if object.kind() == Kind::Text {
+            let (old_fill, old_stroke) = self.model.opacity(&object);
+            let set_new = op("gs", &[Object::Name(self.model.alpha_state(alpha, alpha))]);
+            let restore = op(
+                "gs",
+                &[Object::Name(self.model.alpha_state(old_fill, old_stroke))],
+            );
+            [set_new, body, restore].join(&b' ')
+        } else {
+            let set_new = op("gs", &[Object::Name(self.model.alpha_state(alpha, alpha))]);
+            let mut new = b"q ".to_vec();
+            new.extend_from_slice(&[set_new, body].join(&b' '));
+            new.extend_from_slice(b" Q");
+            new
+        };
+        self.splice(object.first, object.last, &new)
+    }
+
+    /// Remove one object, keeping everything else where it is.
+    pub fn delete_object(&mut self, index: usize) -> Result<()> {
+        let object = self.object(index)?.clone();
+        match &object.data {
+            _ if object.kind() == Kind::Text => {
+                let text = object.text().expect("text object");
+                let instruction = self.instructions[object.first].clone();
+                let mut parts: Vec<Vec<u8>> = Vec::new();
+                if instruction.op == "'" {
+                    parts.push(b"T*".to_vec());
+                } else if instruction.op == "\"" {
+                    parts.push(op("Tw", &[operand(&instruction, 0)]));
+                    parts.push(op("Tc", &[operand(&instruction, 1)]));
+                    parts.push(b"T*".to_vec());
+                }
+                if text.followers {
+                    let advance = text
+                        .advance
+                        .ok_or(EditError::UnknownWidths { font: None })?;
+                    let scale = object.state.font_size * object.state.hscale / 100.0;
+                    if scale == 0.0 {
+                        return Err(EditError::ZeroFontSize);
+                    }
+                    parts.push(op(
+                        "TJ",
+                        &[Object::Array(vec![Object::Real(-advance * 1000.0 / scale)])],
+                    ));
+                }
+                self.splice(object.first, object.last, &parts.join(&b' '))
+            }
+            _ if object.has_clip() => {
+                // keep the clip, drop the visible painting
+                let paint_start = self.instructions[object.last].start;
+                let body_start = self.instructions[object.first].start;
+                let mut body = self.data[body_start..paint_start].to_vec();
+                body.push(b'n');
+                self.splice(object.first, object.last, &body)
+            }
+            _ => self.splice(object.first, object.last, b""),
+        }
+    }
+
+    // ------------------------------------------------------------------ page
+
+    /// Set the page boxes, each `[left, bottom, right, top]`.
+    pub fn set_page_box(&mut self, media: Option<[f64; 4]>, crop: Option<[f64; 4]>) {
+        self.model.set_page_box(media, crop);
+    }
+
+    // ------------------------------------------------------------------ save
+
+    /// Write the edited content back into the page (only if it changed).
+    pub fn commit(&mut self) {
+        if !self.modified() {
+            return;
+        }
+        self.model.write_content(&self.data);
+        self.original = self.data.clone();
+    }
+}
+
+/// Would bytes `a` and `b` run together into one token?
+fn glues(a: u8, b: u8) -> bool {
+    !(WHITESPACE.contains(&a)
+        || WHITESPACE.contains(&b)
+        || DELIMITERS.contains(&a)
+        || DELIMITERS.contains(&b))
+}
+
+/// A matrix as the operands of `cm` or `Tm`.
+fn matrix_op(m: Matrix, name: &str) -> Vec<u8> {
+    let operands = m.values().map(Object::Real);
+    op(name, &operands)
+}
+
+/// `Tf` with a resource name that the caller has already checked.
+fn font_op(name: Option<&str>, size: f64) -> Vec<u8> {
+    op(
+        "Tf",
+        &[
+            Object::Name(Name::new(name.unwrap_or("None"))),
+            Object::Real(size),
+        ],
+    )
+}
+
+/// One operand of an instruction, or `null` if it is not there.
+fn operand(instruction: &Instruction, index: usize) -> Object {
+    instruction
+        .operands
+        .get(index)
+        .cloned()
+        .unwrap_or(Object::Null)
+}
+
+/// Record a changed numeric state value and the instruction that restores it.
+fn change(
+    pre: &mut Vec<Vec<u8>>,
+    post: &mut Vec<Vec<u8>>,
+    value: Option<f64>,
+    current: f64,
+    name: &str,
+) -> bool {
+    match value {
+        Some(value) if value != current => {
+            pre.push(op(name, &[Object::Real(value)]));
+            post.push(op(name, &[Object::Real(current)]));
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Instructions that put the text position back where the following text expects it.
+fn restore_text_position(object: &PageObject) -> Result<Vec<u8>> {
+    let text = object.text().expect("text object");
+    let (Some(h0), Some(advance)) = (text.h0, text.advance) else {
+        return Err(EditError::UnknownWidths {
+            font: Some(
+                object
+                    .state
+                    .font
+                    .clone()
+                    .unwrap_or_else(|| "None".to_owned()),
+            ),
+        });
+    };
+    let mut parts = vec![matrix_op(text.tlm, "Tm")];
+    let offset = h0 + advance;
+    if offset.abs() > 1e-9 {
+        let scale = object.state.font_size * object.state.hscale / 100.0;
+        if scale == 0.0 {
+            return Err(EditError::ZeroFontSize);
+        }
+        parts.push(op(
+            "TJ",
+            &[Object::Array(vec![Object::Real(-offset * 1000.0 / scale)])],
+        ));
+    }
+    Ok(parts.join(&b' '))
+}
