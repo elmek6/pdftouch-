@@ -66,7 +66,7 @@ if not exist "%EXE%" (
     echo.
     echo Her sey yesil. Henuz bir program yok: arayuz Yol B'de yazilacak,
     echo simdilik yalnizca cekirdek kutuphane derleniyor. Ayrinti: docs\RUST_GECIS.md
-    goto :dur
+    goto :bitti
 )
 
 rem pdfium.dll exe'nin yaninda olmali (pdfium-render dinamik baglanir).
@@ -85,6 +85,12 @@ exit /b 0
 :running
 tasklist /FI "IMAGENAME eq pdftouch.exe" | "%SystemRoot%\System32\find.exe" /I "pdftouch.exe" >nul
 if errorlevel 1 exit /b 1
+exit /b 0
+
+:bitti
+echo.
+echo Pencereyi kapatmak icin bir tusa basin...
+pause >nul
 exit /b 0
 
 :dur
