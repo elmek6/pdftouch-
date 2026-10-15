@@ -25,6 +25,16 @@ Bunlar kullanıcıya soruldu ve cevaplandı. Uygulayıcı model bu kararları ye
 Bu kararların sonucu: Yol A (Bölüm 4) **ve ardından** Yol B (Bölüm 7) uygulanır.
 A5 artık bir "dur ve sor" noktası değil, ölçüm raporlayıp Yol B'ye geçiş noktasıdır.
 
+### 2026-10-15 güncellemesi — kullanıcı kararı (öncekilerin üstünde)
+
+5. **Rust kodu ayrı depoda:** `C:\DEPO-1\FIXED\pl\Rust\PDF Touch+`. Python projesi ve
+   klasörü **olduğu gibi kalır, hiç dokunulmaz** (yalnızca kaynak olarak okunur).
+6. **Aşama A2 (PyO3 + maturin + `Derle.bat`) iptal.** Gerekçe: Python projesini
+   değiştirmeyi gerektiriyordu. Yerine doğrulama yöntemi: her çekirdek modül için
+   Python ve Rust aynı girdilerle çalıştırılıp çıktıları satır satır karşılaştırılır
+   (`cargo run --example dump_tokens` + scratchpad'deki geçici karşılaştırma betiği).
+   Sıra: A0 → A1 → A3 → A4 → A5 → Yol B.
+
 ---
 
 ## 0. Doğrulanmış ortam (yeniden kurma, sadece denetle)
