@@ -7,4 +7,6 @@
 //!
 //! Modules land here one stage at a time; see `docs/RUST_GECIS.md`.
 
+pub mod kinds;
 pub mod lexer;
+pub mod matrix;

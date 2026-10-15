@@ -10,3 +10,6 @@ Thumbs.db
 # Personal data must never enter the repository (see docs/RUST_GECIS.md, Invariant 7)
 /crates/*/tests/data/
 /ss/
+
+# pdfium.dll ve digerleri elle konur, depoya girmez
+/vendor/

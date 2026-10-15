@@ -32,20 +32,25 @@ kalan işler: **docs/YAPILACAKLAR.md**.
 ## Klasör düzeni
 
 ```
+Derle.bat             # kullanıcının çift tıkladığı tek giriş: fmt + clippy + test + release
 Cargo.toml            # workspace (resolver 3, edition 2024, paylaşılan lint'ler)
 Cargo.lock            # commit edilir, sürümler sabit
-crates/pdftouch-core/ # Qt'siz çekirdek (lexer, interpreter, editor, ...)
+crates/pdftouch-core/ # Qt'siz çekirdek (lexer, kinds, matrix, interpreter, editor, ...)
 docs/                 # RUST_GECIS.md, YAPILACAKLAR.md
+vendor/               # pdfium.dll (git dışı, B0'da gelir)
 ```
-Köke yeni dosya koyma (Cargo.toml/.lock/.gitignore dışında). Geçici dosyalar scratchpad'e.
+Köke yeni dosya koyma (Derle.bat, Cargo.toml/.lock, .gitignore dışında). Geçici dosyalar scratchpad'e.
 
 ## Çalıştırma
 
 ```
+Derle.bat                                # kullanıcı bunu çift tıklar (hepsini yapar)
 cargo test                               # Rust testleri
 cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
+Kullanıcı komut satırı kullanmak istemiyor: her değişiklikten sonra `Derle.bat` çalışmalı.
+Arayüz (Yol B) gelene kadar `.exe` yok; `Derle.bat` bunu söyler ve kısayol üretmez.
 `cargo` PATH'te değilse: `$env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"`.
 Uzun komutlara `timeout 90` ekle.
 
