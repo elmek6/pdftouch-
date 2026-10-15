@@ -13,3 +13,6 @@ Thumbs.db
 
 # pdfium.dll ve digerleri elle konur, depoya girmez
 /vendor/
+
+# Python onbellegi (tools/ betikleri)
+__pycache__/

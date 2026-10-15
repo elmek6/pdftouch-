@@ -8,6 +8,7 @@
 //! Modules land here one stage at a time; see `docs/RUST_GECIS.md`.
 
 pub mod editor;
+pub mod encodings;
 pub mod fonts;
 pub mod interpreter;
 pub mod kinds;
