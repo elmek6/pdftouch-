@@ -12,19 +12,18 @@ Biten işler `git log`'da ve testlerde. Python sürümü (`C:\DEPO-1\FIXED\pl\Ph
 | A1 `lexer` | **bitti** | 3863 vakada Python ile karşılaştırıldı, 1 belgelenmiş sapma |
 | A2 PyO3 köprüsü | **iptal** | kullanıcı kararı 2026-10-15: Python projesine dokunulmuyor |
 | A3 `interpreter` | **bitti** | 4069 vakada karşılaştırıldı, fark yok (1. ve 2. değişmez) |
-| A3 `editor` | sırada | aşağıdaki "editörün açık kalemleri" |
-| A4 `objinfo`, `fonts` (kalanı), `truetype`, `insert`, `clipboard` | bekliyor | |
+| A3 `editor` | **bitti** | 1.100 senaryoda bayt birebir aynı; nesne modeli `PageModel` trait'inde |
+| A4 `objinfo`, `fonts` (kalanı), `truetype`, `insert`, `clipboard` | **sırada** | ayrıntı: `docs/DURUM.md` |
 | A5 ölçüm ve rapor | bekliyor | Python vs Rust hız, test süresi, boyut |
 | Yol B (B0–B8) | bekliyor | `egui` arayüz, `lopdf`, yazdırma, paketleme |
 
 Ön koşul olarak sırası dışında taşınanlar: `matrix`, `kinds` (yorumlayıcı bunlara
 bağlıydı) ve `fonts`'un veri kısmı (`FontInfo` sorguları).
 
-## Editörün açık kalemleri
+## `PageModel`: nesne modelinin bekleyen dört kalemi
 
-`editor.py`'nin bayt cerrahisi (`_splice`, `append`, `edit_text`, `delete_object`, ...)
-olduğu gibi taşınabilir. PDF **nesne modeline** bağlı dört yer bir trait arkasına alınacak
-ve gerçek uygulaması `lopdf` ile B0'da gelecek:
+`editor.rs` taşındı; PDF **nesne modeline** bağlı dört yer `PageModel` trait'inin
+arkasında duruyor ve gerçek uygulaması `lopdf` ile B0'da gelecek:
 
 1. Kurucu: sayfanın `/Contents` akışlarını okumak, `/Resources`'ı bulmak.
 2. `_alpha_state`: `/ExtGState` içine `/GSaN` sözlüğü eklemek (opaklık, 3. değişmez).
