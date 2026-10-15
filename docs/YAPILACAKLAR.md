@@ -1,22 +1,56 @@
-# Yapılacaklar (2026-10-02)
+# Yapılacaklar — PDF Touch+ (Rust)
 
-Bağlam ve kurallar için önce **CLAUDE.md**'yi oku. Biten işler `git log`'da ve testlerde.
+Bağlam ve kurallar: **.claude/CLAUDE.md**. Aşama şartnamesi: **RUST_GECIS.md**.
+Biten işler `git log`'da ve testlerde. Python sürümü (`C:\DEPO-1\FIXED\pl\Phyton\PDFTouch`)
+çalışan yedek olarak duruyor ve **değiştirilmiyor**.
 
-## Kalan işler
+## Aşama durumu
 
-1. **Sayfa işlemlerinde performans:** ekle/sil/döndür hâlâ tüm dosyayı kaydedip yeniden yükler;
-   geri alma için tüm dosya baytlarını bellekte tutar (büyük dosyada her işlem dosya boyu kadar bellek).
-2. **Yazı tipi listesi** ilk açılışta ~2,5 sn sürüyor (oturum boyunca önbellekte).
-3. **Yazıcı:** sürücüye özel ayarlar (kalite modu, toner tasarrufu) uygulanmıyor; gerçek Canon'da denenmedi.
-4. İstenirse: Foxit gibi belge sekmeleri (şu an menü çubuğunun sağında liste).
-5. **Rust'a geçiş** (kullanıcı kararı, 2026-10-14): aşama aşama şartname **RUST_GECIS.md**'de.
-   Önce `core/` Rust'a taşınır ve PyO3 ile Python'a açılır (Yol A), sonra `egui` ile saf Rust
-   arayüz yazılır (Yol B). Python sürümü yedek olarak kalır. Ortam kurulu ve doğrulanmış.
+| Aşama | Durum | Not |
+|---|---|---|
+| A0 iskelet | **bitti** | workspace, lint'ler, `Derle.bat`, lokal git |
+| A1 `lexer` | **bitti** | 3863 vakada Python ile karşılaştırıldı, 1 belgelenmiş sapma |
+| A2 PyO3 köprüsü | **iptal** | kullanıcı kararı 2026-10-15: Python projesine dokunulmuyor |
+| A3 `interpreter` | **bitti** | 4069 vakada karşılaştırıldı, fark yok (1. ve 2. değişmez) |
+| A3 `editor` | sırada | aşağıdaki "editörün açık kalemleri" |
+| A4 `objinfo`, `fonts` (kalanı), `truetype`, `insert`, `clipboard` | bekliyor | |
+| A5 ölçüm ve rapor | bekliyor | Python vs Rust hız, test süresi, boyut |
+| Yol B (B0–B8) | bekliyor | `egui` arayüz, `lopdf`, yazdırma, paketleme |
 
-## Bilinen sınırlar (kullanıcıya söylendi)
+Ön koşul olarak sırası dışında taşınanlar: `matrix`, `kinds` (yorumlayıcı bunlara
+bağlıydı) ve `fonts`'un veri kısmı (`FontInfo` sorguları).
 
-- Alt küme fontlarda yalnızca belgede zaten bulunan karakterler yazılabilir (`MissingGlyphs`).
+## Editörün açık kalemleri
+
+`editor.py`'nin bayt cerrahisi (`_splice`, `append`, `edit_text`, `delete_object`, ...)
+olduğu gibi taşınabilir. PDF **nesne modeline** bağlı dört yer bir trait arkasına alınacak
+ve gerçek uygulaması `lopdf` ile B0'da gelecek:
+
+1. Kurucu: sayfanın `/Contents` akışlarını okumak, `/Resources`'ı bulmak.
+2. `_alpha_state`: `/ExtGState` içine `/GSaN` sözlüğü eklemek (opaklık, 3. değişmez).
+3. `set_page_box`: `/MediaBox`, `/CropBox`.
+4. `commit`: düzenlenmiş baytları akışa geri yazmak.
+
+## Çekirdekte henüz karşılığı olmayanlar
+
+- `fonts.py`'nin font sözlüğünden `FontInfo` üretme kısmı (`/ToUnicode` CMap çözümü,
+  `/Differences`, cp1252 / mac_roman tabloları, `/W` genişlik dizileri).
+- `objinfo.py`, `truetype.py`, `insert.py`, `clipboard.py`.
+- Tüm arayüz (`ui/`, ~3.700 satır) ve yazdırma.
+
+## Bilinen sapmalar (Python ↔ Rust, bilinçli ve test edilmiş)
+
+- `i64`'ü aşan tamsayı: Python tam değeri korur, Rust `f64`'e düşer. PDF'te tamsayılar
+  32 bit olduğu için böyle bir akış zaten geçersiz.
+- Eğik çizgisi düşmüş sözlük değeri (`<< /CS RGB >>`): Python'un `serialize`'ı `TypeError`
+  ile çöküyor, Rust bunu ad olarak okuyup `/RGB` diye yazıyor.
+- `PageObject` artık fontun kendisine referans tutmuyor; font, kaynak adından
+  (`state.font`) yeniden sorulur. Davranış aynı, sahiplik daha basit.
+
+## Python sürümünden devralınan bilinen sınırlar
+
+- Alt küme fontlarda yalnızca belgede zaten bulunan karakterler yazılabilir.
 - Kopyalanan nesne etiketlemeyi (marked content) ve metin kırpmasını (Tr 4-7) taşımaz.
-- Pano: nesneler Windows panosuna PDFTouch biçiminde + düz metin (yalnız metinler, satır satır)
-  + tek seçili görüntünün pikselleri olarak gider. Çizim/dikdörtgen için resim konmaz (kullanıcı kararı).
+- Pano: nesneler PDFTouch biçimi + düz metin + tek görüntünün pikselleri; çizim/dikdörtgen
+  için resim konmaz. Yapıştırma sırası: PDFTouch nesneleri > görüntü > metin.
 - PDFium'un açamadığı sayfalar boş ve salt okunur gösterilir.
