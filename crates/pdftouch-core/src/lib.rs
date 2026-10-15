@@ -6,3 +6,5 @@
 //! touches. Every other byte of the stream stays identical.
 //!
 //! Modules land here one stage at a time; see `docs/RUST_GECIS.md`.
+
+pub mod lexer;
