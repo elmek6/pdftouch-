@@ -15,10 +15,12 @@ python tools\karsilastir_yorumlayici.py %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_editor.py      %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_fontlar.py     %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_objinfo.py    %TEMP%\pdftouch-dogrulama
+python tools\karsilastir_truetype.py   %TEMP%\pdftouch-dogrulama
 ```
 
 Verilen klasöre vaka dosyaları yazılır (`corpus*`), sonra Rust tarafı
-`cargo run --release --example dump_{tokens,objects,edits,fonts,objinfo}` ile çağrılır. Argüman
+`cargo run --release --example dump_{tokens,objects,edits,fonts,objinfo,truetype}` ile
+çağrılır. Argüman
 verilmezse geçerli klasör kullanılır — **proje klasörüne çöp bırakmamak için bir
 geçici klasör ver.**
 
@@ -30,6 +32,7 @@ karsilastir_yorumlayici.py  -> "FARK YOK"
 karsilastir_editor.py       -> "FARK YOK"
 karsilastir_fontlar.py      -> "bilinen sapma (docs/DURUM.md): 1050 satir" + "GERCEK FARK YOK"
 karsilastir_objinfo.py      -> "FARK YOK"
+karsilastir_truetype.py     -> "FARK YOK"
 ```
 
 Bilinen sapmalar `docs/DURUM.md`'de listelidir ve lexer betiğindeki
@@ -37,8 +40,8 @@ Bilinen sapmalar `docs/DURUM.md`'de listelidir ve lexer betiğindeki
 olarak saymaz. Gerçek bir fark çıkarsa vakanın içeriğini, Python satırını ve Rust
 satırını yan yana basar.
 
-`karsilastir_editor.py`, `karsilastir_fontlar.py` ve `karsilastir_objinfo.py` için
-`pikepdf` gerekir (Python
+`karsilastir_editor.py`, `karsilastir_fontlar.py`, `karsilastir_objinfo.py` ve
+`karsilastir_truetype.py` için `pikepdf` gerekir (Python
 sürümünün ortamında kurulu); diğer ikisi yalnızca standart kütüphaneyle çalışır.
 
 `karsilastir_fontlar.py` vakaları **blok blok** karşılaştırır (bilinen sapmada Rust
@@ -54,3 +57,10 @@ saklamıyor, bkz. `fonts.rs` içindeki `put_width`).
 olmayan iki şey var, ikisi de Python'u çökertir: sayı olmayan `/Width` ve sayı olmayan
 `/ca`. Rust ikisini de bir görüntüleyicinin yaptığı gibi atlar; `docs/DURUM.md`'de
 bilinen sapma olarak duruyorlar.
+
+`karsilastir_truetype.py` fontlarını Python tarafındaki `tests/ttf_util.py` ile **kodla**
+üretir (`build_ttf` / `build_ttc`); sistemden ya da dışarıdan hiçbir font okunmaz. Bozuk
+vakalar bu fontların kırpılması ya da tek tek baytlarının değiştirilmesiyle kurulur.
+Yüklenemeyen fontta yalnızca **başarısızlık** karşılaştırılır, gerekçesi değil.
+`find_embedded`'in sayfa gezen kısmı PDF nesne modeli istediği için derlemde yok; kuralı
+Rust'ta `Type0Embedding::matches` olarak duruyor ve birim testleriyle korunuyor.

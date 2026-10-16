@@ -1,4 +1,4 @@
-# DURUM — nerede kaldık (2026-10-16)
+# DURUM — nerede kaldık (2026-10-16, A4/3 sonrası)
 
 Yeni bir oturum bu dosyayı okuyarak kaldığı yerden devam edebilir. Sıra:
 **.claude/CLAUDE.md** (kurallar) → **bu dosya** (durum) → **RUST_GECIS.md** (şartname).
@@ -7,8 +7,8 @@ Yeni bir oturum bu dosyayı okuyarak kaldığı yerden devam edebilir. Sıra:
 
 Python/PySide6 PDF nesne düzenleyicisinin (`C:\DEPO-1\FIXED\pl\Phyton\PDFTouch`,
 ~7.900 satır) Rust'a yeniden yazımı. Qt'siz çekirdeğin **lexer, interpreter, editor**,
-**fonts** ve **objinfo** katmanları bitti ve Python sürümüyle davranış olarak birebir
-aynı olduğu karşılaştırmayla kanıtlandı. **203 test** geçiyor. Henüz çalıştırılabilir bir program
+**fonts**, **objinfo** ve **truetype** katmanları bitti ve Python sürümüyle davranış
+olarak birebir aynı olduğu karşılaştırmayla kanıtlandı. **230 test** geçiyor. Henüz çalıştırılabilir bir program
 **yok** — arayüz Yol B'de yazılacak. Python sürümü çalışan yedek olarak duruyor ve
 **değiştirilmiyor** (tek istisna: istenerek eklenen rapor dosyası, aşağıda).
 
@@ -34,8 +34,9 @@ aynı olduğu karşılaştırmayla kanıtlandı. **203 test** geçiyor. Henüz �
 | A3/2 `editor` (331 satır) | `f12911e` | 1.100 senaryo / 5.786 satır, **bayt birebir fark yok** |
 | A4/1 `fonts` kalanı (185 → 581 satır) + `encodings` | `498f3e2` | 1.404 vaka / 24.588 satır, 1 bilinen sapma |
 | A4/2 `objinfo` (94 → 249 satır) | `1223736` | 858 vaka / 880 satır, **fark yok** |
+| A4/3 `truetype` (317 → 744 satır) | bu commit | 46 font / 580 satır, **fark yok** |
 
-A2 iptal edildiği için sıra A0 → A1 → A3 → **A4** (2/5 bitti) → A5 → Yol B.
+A2 iptal edildiği için sıra A0 → A1 → A3 → **A4** (3/5 bitti) → A5 → Yol B.
 
 ## Dosya düzeni
 
@@ -57,11 +58,12 @@ crates/pdftouch-core/
                                 + Resources trait'i (xobject_dict, ext_gstate, font)
   src/editor.rs                  PageEditor, TextEdit, PathStyle, Rgb, PageModel trait'i
   src/objinfo.rs                ImageInfo / base_size / opacity, DictResources
-  examples/dump_{tokens,objects,edits,fonts,objinfo}.rs  karşılaştırma dökümcüleri
-  tests/{lexer,interpreter,editor,fonts,objinfo}.rs      203 testin çoğu
+  src/truetype.rs               TTF/TTC okuma, scan_file/scan_folder, Type0Embedding
+  examples/dump_*.rs            karşılaştırma dökümcüleri (6 tane)
+  tests/*.rs                    230 testin çoğu (7 dosya)
 ```
 
-## Sırada: A4'ün kalanı (3 madde)
+## Sırada: A4'ün kalanı (2 madde)
 
 `core/`'dan kalanlar. Her modül kendi commit'i, her modülden sonra `tools/` betikleriyle
 (ya da yeni bir dökümcüyle) Python karşılaştırması:
@@ -80,9 +82,16 @@ crates/pdftouch-core/
    `ext_gstate`; `xobject_kind` artık `xobject_dict`'ten türüyor, yani B0'da `lopdf`
    yalnızca sözlük vermekle yükümlü. `PageModel::opacity`'nin saplaması kalktı, varsayılanı
    gerçek uygulama. Testler için `DictResources` (elle kurulan sayfa kaynakları).
-3. **`truetype.py`** — TTF/TTC tablo okuma, fontun tamamını Type0 olarak gömme.
-   `ttf-parser 0.25` ya da doğrudan çeviri. Karşılaştırma fontu `tests/ttf_util.py`'nin
-   ürettiği fonttan gelir; **dışarıdan font arama yasak.**
+3. ~~`truetype.py`~~ — **bitti** (A4/3). TTF/TTC tablo dizini, `name`/`head`/`hhea`/
+   `hmtx`/`maxp`/`OS2`/`post`, cmap biçim 4 ve 12, `.ttc` yüzünün ayrı bir `.ttf` olarak
+   yeniden kurulması (`program()`), `scan_file`/`scan_folder`, `/ToUnicode` CMap üretimi.
+   **`ttf-parser` kullanılmadı, doğrudan çevrildi**: cmap tercih sırası, `.ttc` yeniden
+   kurma ve PostScript ad süzgeci bu programın kendi kararları; bir crate bunları
+   taşımaz ve karşılaştırma bozulurdu. Bağımlılık hâlâ sıfır.
+   `embed()`'in PDF nesnesi yazan kısmı B0'a bırakıldı: `embedding()` **bütün sayıları**
+   hesaplıyor (`Type0Embedding`), `find_embedded`'in kuralı `Type0Embedding::matches`
+   olarak duruyor, sayfaları gezmek B0'da. Fontlar `tests/ttf_util.py` ile **kodla**
+   üretildi; dışarıdan hiçbir font okunmadı.
 4. **`insert.py`** — yeni metin/görüntü/çizgi/dikdörtgen (`append_isolated` hazır).
 5. **`clipboard.py`** — nesne kopyala/yapıştır, grafik durumu + kaynak taşıma, ad
    çakışmasında yeniden adlandırma. PDF nesne modeli ister.
@@ -113,6 +122,10 @@ ile. Sonra **A5**: ölçüm raporu (Python vs Rust hız, test süresi, dağıtı
 6. **`/ColorSpace` ya da `/Filter`'da ad/tamsayı olmayan değer** (gerçek dosyada
    görülmez): Python `str()`'ini basar, Rust PDF sözdizimi olarak yazar — `true` ↔
    `True`, `(x)` ↔ `x`. Derlemde ad, ad dizisi ve tamsayı var; gerisi konmadı.
+
+7. **`/ToUnicode` üretiminde tek başına vekil karakter** (bir cmap `0xD800`'ü bir glife
+   eşlerse): Python `chr(cp).encode('utf-16-be')` ile `UnicodeEncodeError` atıp çöker,
+   Rust o girdiyi atlar. Geçerli bir fontta vekil aralığı eşlenmez.
 
 ## A5'ten sonra düzeltilecek (şimdi bilinçli olarak Python'la aynı bırakıldı)
 
@@ -149,13 +162,14 @@ var; her biri tek satırlık yeniden üretme komutuyla.
 ## Nasıl doğrulanır
 
 ```
-Derle.bat                                     (fmt + clippy -D warnings + 203 test + release)
+Derle.bat                                     (fmt + clippy -D warnings + 230 test + release)
 python tools\karsilastir_lexer.py       %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_yorumlayici.py %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_editor.py      %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_fontlar.py     %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_objinfo.py    %TEMP%\pdftouch-dogrulama
+python tools\karsilastir_truetype.py   %TEMP%\pdftouch-dogrulama
 ```
-Beşi de `FARK YOK` demeli; `lexer` ve `fontlar` ek olarak "bilinen sapma" satırı basar
+Altısı da `FARK YOK` demeli; `lexer` ve `fontlar` ek olarak "bilinen sapma" satırı basar
 (2 satır / 1050 satır) ve `GERCEK FARK YOK` ile biter.
 `cargo` PATH'te değilse: `$env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"`.

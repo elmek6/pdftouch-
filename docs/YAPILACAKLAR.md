@@ -15,7 +15,8 @@ Biten işler `git log`'da ve testlerde. Python sürümü (`C:\DEPO-1\FIXED\pl\Ph
 | A3 `editor` | **bitti** | 1.100 senaryoda bayt birebir aynı; nesne modeli `PageModel` trait'inde |
 | A4/1 `fonts` (kalanı) | **bitti** | 1.404 vakada karşılaştırıldı, 1 belgelenmiş sapma |
 | A4/2 `objinfo` | **bitti** | 858 vakada karşılaştırıldı, fark yok |
-| A4 `truetype`, `insert`, `clipboard` | **sırada** | ayrıntı: `docs/DURUM.md` |
+| A4/3 `truetype` | **bitti** | 46 fontta karşılaştırıldı, fark yok |
+| A4 `insert`, `clipboard` | **sırada** | ayrıntı: `docs/DURUM.md` |
 | A5 ölçüm ve rapor | bekliyor | Python vs Rust hız, test süresi, boyut |
 | Yol B (B0–B8) | bekliyor | `egui` arayüz, `lopdf`, yazdırma, paketleme |
 
@@ -35,9 +36,14 @@ arkasında duruyor ve gerçek uygulaması `lopdf` ile B0'da gelecek:
 Okuma tarafı A4/2'de kapandı: `Resources::xobject_dict` ve `ext_gstate` sözlüğü verince
 `xobject_kind`, `image_info`, `base_size` ve `opacity` kendiliğinden çalışıyor.
 
+A4/3 buna bir kalem daha ekledi: **font gömme**. `truetype::embedding()` Type0 sözlüğünün
+bütün sayılarını hesaplıyor, `Type0Embedding::matches` eski gömüyü tanıma kuralını
+tutuyor; B0'da yapılacak tek şey sözlükleri yazmak ve sayfaları gezerek `matches`'i
+sormak (`find_embedded`).
+
 ## Çekirdekte henüz karşılığı olmayanlar
 
-- `truetype.py`, `insert.py`, `clipboard.py`.
+- `insert.py`, `clipboard.py`, `imagedoc.py`.
 - Tüm arayüz (`ui/`, ~3.700 satır) ve yazdırma.
 
 ## Tekrarlanmayanlar

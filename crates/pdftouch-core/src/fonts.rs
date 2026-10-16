@@ -477,7 +477,7 @@ fn hex_value(digit: u8) -> u32 {
 ///
 /// An unpaired surrogate becomes one replacement character, and so does a trailing odd
 /// byte -- exactly what Python's decoder does.
-fn utf16be_lossy(data: &[u8]) -> String {
+pub(crate) fn utf16be_lossy(data: &[u8]) -> String {
     let units = data
         .as_chunks::<2>()
         .0
