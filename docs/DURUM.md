@@ -34,7 +34,7 @@ olarak birebir aynı olduğu karşılaştırmayla kanıtlandı. **230 test** ge�
 | A3/2 `editor` (331 satır) | `f12911e` | 1.100 senaryo / 5.786 satır, **bayt birebir fark yok** |
 | A4/1 `fonts` kalanı (185 → 581 satır) + `encodings` | `498f3e2` | 1.404 vaka / 24.588 satır, 1 bilinen sapma |
 | A4/2 `objinfo` (94 → 249 satır) | `1223736` | 858 vaka / 880 satır, **fark yok** |
-| A4/3 `truetype` (317 → 744 satır) | bu commit | 46 font / 580 satır, **fark yok** |
+| A4/3 `truetype` (317 → 744 satır) | `7c067ca` | 46 font / 580 satır, **fark yok** |
 
 A2 iptal edildiği için sıra A0 → A1 → A3 → **A4** (3/5 bitti) → A5 → Yol B.
 
