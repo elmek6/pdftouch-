@@ -10,6 +10,7 @@
 pub mod editor;
 pub mod encodings;
 pub mod fonts;
+pub mod insert;
 pub mod interpreter;
 pub mod kinds;
 pub mod lexer;

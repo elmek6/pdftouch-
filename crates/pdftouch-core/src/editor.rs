@@ -25,6 +25,31 @@ use crate::lexer::{
 use crate::matrix::{IDENTITY, Matrix};
 use crate::objinfo;
 
+/// What a newly inserted object was meant to be, for the errors that name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NewObject {
+    /// Text added with [`crate::insert::add_text`].
+    Text,
+    /// An image added with [`crate::insert::add_image`].
+    Image,
+    /// A line added with [`crate::insert::add_line`].
+    Line,
+    /// A rectangle added with [`crate::insert::add_rect`].
+    Rect,
+}
+
+impl NewObject {
+    /// The word the message uses.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Image => "image",
+            Self::Line => "line",
+            Self::Rect => "rectangle",
+        }
+    }
+}
+
 /// An edit that cannot be made.
 #[derive(Debug, Clone, PartialEq)]
 pub enum EditError {
@@ -56,6 +81,12 @@ pub enum EditError {
     },
     /// The font could not be loaded.
     FontNotLoaded(String),
+    /// A new object was given a size of zero or less.
+    NonPositiveSize(NewObject),
+    /// A new text object has no text at all.
+    NoText,
+    /// The content was appended but drew nothing a viewer would show.
+    NothingDrawn(NewObject),
     /// Vertical text, which this program cannot edit yet.
     VerticalText,
     /// The text could not be read, so it cannot be moved to another font.
@@ -92,6 +123,11 @@ impl std::fmt::Display for EditError {
                 f,
                 "path {index} is also a clipping path; moving it would change the clip"
             ),
+            Self::NonPositiveSize(what) => write!(f, "the {} has no size", what.label()),
+            Self::NoText => f.write_str("no text"),
+            Self::NothingDrawn(what) => {
+                write!(f, "the {} produced no visible object", what.label())
+            }
             Self::FontNotLoaded(name) => write!(f, "font {name} could not be loaded"),
             Self::VerticalText => f.write_str("vertical text is not supported yet"),
             Self::UnreadableText => {
@@ -146,7 +182,7 @@ impl Rgb {
         Self { r, g, b }
     }
 
-    fn operands(self) -> [Object; 3] {
+    pub(crate) fn operands(self) -> [Object; 3] {
         [self.r, self.g, self.b].map(|v| Object::Real(v.clamp(0.0, 1.0)))
     }
 }
@@ -225,12 +261,52 @@ pub struct Splice {
     pub new: Vec<u8>,
 }
 
+/// A category of the page's resource dictionary that new objects add to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ResourceCategory {
+    /// `/Font`.
+    Font,
+    /// `/XObject`.
+    XObject,
+}
+
+impl ResourceCategory {
+    /// The key in `/Resources`, without the slash.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Font => "Font",
+            Self::XObject => "XObject",
+        }
+    }
+
+    /// The prefix a name this program adds gets: `/Fpe1`, `/Impe1`, ...
+    pub fn prefix(self) -> &'static str {
+        match self {
+            Self::Font => "Fpe",
+            Self::XObject => "Impe",
+        }
+    }
+}
+
 /// What the editor needs from the PDF object model.
 ///
 /// `lopdf` implements this in stage B0; tests supply their own. The content stream itself
 /// is read by the caller and handed to [`PageEditor::new`], because joining a page's
 /// several `/Contents` streams is also object-model work.
 pub trait PageModel: Resources {
+    /// How this model names a PDF object it owns.
+    ///
+    /// The core never looks inside one; it hands the value straight back to
+    /// [`PageModel::add_resource`]. `lopdf` will use its object id in stage B0.
+    type Resource: Copy;
+
+    /// Name of a resource in the page's dictionary, putting it there under a new name
+    /// (`Fpe1`, `Impe1`, ...) when it is not already one of them.
+    ///
+    /// A font added this way must be readable through [`Resources::font`] straight
+    /// after, the way the Python original reloads the page's fonts.
+    fn add_resource(&mut self, category: ResourceCategory, resource: Self::Resource) -> Name;
+
     /// Make (or reuse) an `/ExtGState` with these fill and stroke alphas and return its
     /// resource name.
     ///
@@ -322,6 +398,11 @@ impl<M: PageModel> PageEditor<M> {
     /// The replacements applied so far.
     pub fn history(&self) -> &[Splice] {
         &self.history
+    }
+
+    /// The page model, for the resources a new object needs (see [`crate::insert`]).
+    pub fn model_mut(&mut self) -> &mut M {
+        &mut self.model
     }
 
     /// The page's object model.
@@ -735,7 +816,7 @@ fn glues(a: u8, b: u8) -> bool {
 }
 
 /// A matrix as the operands of `cm` or `Tm`.
-fn matrix_op(m: Matrix, name: &str) -> Vec<u8> {
+pub(crate) fn matrix_op(m: Matrix, name: &str) -> Vec<u8> {
     let operands = m.values().map(Object::Real);
     op(name, &operands)
 }

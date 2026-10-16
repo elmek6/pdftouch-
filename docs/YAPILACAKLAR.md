@@ -16,7 +16,8 @@ Biten işler `git log`'da ve testlerde. Python sürümü (`C:\DEPO-1\FIXED\pl\Ph
 | A4/1 `fonts` (kalanı) | **bitti** | 1.404 vakada karşılaştırıldı, 1 belgelenmiş sapma |
 | A4/2 `objinfo` | **bitti** | 858 vakada karşılaştırıldı, fark yok |
 | A4/3 `truetype` | **bitti** | 46 fontta karşılaştırıldı, fark yok |
-| A4 `insert`, `clipboard` | **sırada** | ayrıntı: `docs/DURUM.md` |
+| A4/4 `insert` | **bitti** | 1.560 eklemede bayt birebir aynı |
+| A4/5 `clipboard` | **sırada** | ayrıntı: `docs/DURUM.md` |
 | A5 ölçüm ve rapor | bekliyor | Python vs Rust hız, test süresi, boyut |
 | Yol B (B0–B8) | bekliyor | `egui` arayüz, `lopdf`, yazdırma, paketleme |
 
@@ -28,6 +29,8 @@ bağlıydı) ve `fonts`'un veri kısmı (`FontInfo` sorguları; kurulum kısmı 
 `editor.rs` taşındı; PDF **nesne modeline** bağlı dört yer `PageModel` trait'inin
 arkasında duruyor ve gerçek uygulaması `lopdf` ile B0'da gelecek:
 
+0. `add_resource`: yeni fontu/XObject'i sayfanın `/Font`, `/XObject` kovasına koymak
+   (A4/4'te `PageModel`'e eklendi, uygulaması B0'da).
 1. Kurucu: sayfanın `/Contents` akışlarını okumak, `/Resources`'ı bulmak.
 2. `_alpha_state`: `/ExtGState` içine `/GSaN` sözlüğü eklemek (opaklık, 3. değişmez).
 3. `set_page_box`: `/MediaBox`, `/CropBox`.
@@ -43,7 +46,7 @@ sormak (`find_embedded`).
 
 ## Çekirdekte henüz karşılığı olmayanlar
 
-- `insert.py`, `clipboard.py`, `imagedoc.py`.
+- `clipboard.py`, `imagedoc.py`.
 - Tüm arayüz (`ui/`, ~3.700 satır) ve yazdırma.
 
 ## Tekrarlanmayanlar

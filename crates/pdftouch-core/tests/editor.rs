@@ -6,7 +6,9 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use pdftouch_core::editor::{EditError, PageEditor, PageModel, PathStyle, Rgb, TextEdit};
+use pdftouch_core::editor::{
+    EditError, PageEditor, PageModel, PathStyle, ResourceCategory, Rgb, TextEdit,
+};
 use pdftouch_core::fonts::{CodeBytes, FontInfo};
 use pdftouch_core::interpreter::{Operator, PageObject, Resources};
 use pdftouch_core::kinds::Kind;
@@ -80,6 +82,13 @@ impl Resources for TestModel {
 }
 
 impl PageModel for TestModel {
+    // these tests never insert a new object; tests/insert.rs has a model that does
+    type Resource = usize;
+
+    fn add_resource(&mut self, _category: ResourceCategory, _resource: usize) -> Name {
+        unreachable!("these tests add no resources")
+    }
+
     fn alpha_state(&mut self, fill: f64, stroke: f64) -> Name {
         let mut gstates = self.gstates.borrow_mut();
         for n in 1usize.. {

@@ -12,7 +12,9 @@
 use std::collections::BTreeMap;
 use std::{env, fs, path::PathBuf};
 
-use pdftouch_core::editor::{EditError, PageEditor, PageModel, PathStyle, Rgb, TextEdit};
+use pdftouch_core::editor::{
+    EditError, PageEditor, PageModel, PathStyle, ResourceCategory, Rgb, TextEdit,
+};
 use pdftouch_core::fonts::{CodeBytes, FontInfo};
 use pdftouch_core::interpreter::{Operator, PageObject, Resources};
 use pdftouch_core::kinds::Kind;
@@ -86,6 +88,13 @@ impl Resources for TestModel {
 }
 
 impl PageModel for TestModel {
+    // the comparison corpus never inserts a new object, so no resource is ever added
+    type Resource = usize;
+
+    fn add_resource(&mut self, _category: ResourceCategory, _resource: usize) -> Name {
+        unreachable!("the edit corpus adds no resources")
+    }
+
     fn alpha_state(&mut self, fill: f64, stroke: f64) -> Name {
         // the Python original walks /GSa1, /GSa2, ... and stops at the first free number
         for n in 1usize.. {

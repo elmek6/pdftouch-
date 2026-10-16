@@ -16,10 +16,11 @@ python tools\karsilastir_editor.py      %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_fontlar.py     %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_objinfo.py    %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_truetype.py   %TEMP%\pdftouch-dogrulama
+python tools\karsilastir_insert.py     %TEMP%\pdftouch-dogrulama
 ```
 
 Verilen klasöre vaka dosyaları yazılır (`corpus*`), sonra Rust tarafı
-`cargo run --release --example dump_{tokens,objects,edits,fonts,objinfo,truetype}` ile
+`cargo run --release --example dump_{tokens,objects,edits,fonts,objinfo,truetype,inserts}` ile
 çağrılır. Argüman
 verilmezse geçerli klasör kullanılır — **proje klasörüne çöp bırakmamak için bir
 geçici klasör ver.**
@@ -33,6 +34,7 @@ karsilastir_editor.py       -> "FARK YOK"
 karsilastir_fontlar.py      -> "bilinen sapma (docs/DURUM.md): 1050 satir" + "GERCEK FARK YOK"
 karsilastir_objinfo.py      -> "FARK YOK"
 karsilastir_truetype.py     -> "FARK YOK"
+karsilastir_insert.py       -> "FARK YOK"
 ```
 
 Bilinen sapmalar `docs/DURUM.md`'de listelidir ve lexer betiğindeki
@@ -40,8 +42,8 @@ Bilinen sapmalar `docs/DURUM.md`'de listelidir ve lexer betiğindeki
 olarak saymaz. Gerçek bir fark çıkarsa vakanın içeriğini, Python satırını ve Rust
 satırını yan yana basar.
 
-`karsilastir_editor.py`, `karsilastir_fontlar.py`, `karsilastir_objinfo.py` ve
-`karsilastir_truetype.py` için `pikepdf` gerekir (Python
+`karsilastir_editor.py`, `karsilastir_fontlar.py`, `karsilastir_objinfo.py`,
+`karsilastir_truetype.py` ve `karsilastir_insert.py` için `pikepdf` gerekir (Python
 sürümünün ortamında kurulu); diğer ikisi yalnızca standart kütüphaneyle çalışır.
 
 `karsilastir_fontlar.py` vakaları **blok blok** karşılaştırır (bilinen sapmada Rust
@@ -64,3 +66,9 @@ vakalar bu fontların kırpılması ya da tek tek baytlarının değiştirilmesi
 Yüklenemeyen fontta yalnızca **başarısızlık** karşılaştırılır, gerekçesi değil.
 `find_embedded`'in sayfa gezen kısmı PDF nesne modeli istediği için derlemde yok; kuralı
 Rust'ta `Type0Embedding::matches` olarak duruyor ve birim testleriyle korunuyor.
+
+`karsilastir_insert.py` vakaları sayfa kurulumu x içerik akışı x ekleme işleminin çapraz
+çarpımıdır. Sayfa kurulumları `/Fpe1`, `/Impe1` adlarını dolu bırakarak yeni kaynağın
+doğru adı almasını da sınar. Sonuçta oluşan **bütün içerik akışı** hex olarak
+karşılaştırılır; yüklenemeyen eklemede yalnızca hatanın türü (eksik glif mi, başka bir
+düzenleme hatası mı) karşılaştırılır.
