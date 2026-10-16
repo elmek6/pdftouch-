@@ -14,7 +14,8 @@ Biten işler `git log`'da ve testlerde. Python sürümü (`C:\DEPO-1\FIXED\pl\Ph
 | A3 `interpreter` | **bitti** | 4069 vakada karşılaştırıldı, fark yok (1. ve 2. değişmez) |
 | A3 `editor` | **bitti** | 1.100 senaryoda bayt birebir aynı; nesne modeli `PageModel` trait'inde |
 | A4/1 `fonts` (kalanı) | **bitti** | 1.404 vakada karşılaştırıldı, 1 belgelenmiş sapma |
-| A4 `objinfo`, `truetype`, `insert`, `clipboard` | **sırada** | ayrıntı: `docs/DURUM.md` |
+| A4/2 `objinfo` | **bitti** | 858 vakada karşılaştırıldı, fark yok |
+| A4 `truetype`, `insert`, `clipboard` | **sırada** | ayrıntı: `docs/DURUM.md` |
 | A5 ölçüm ve rapor | bekliyor | Python vs Rust hız, test süresi, boyut |
 | Yol B (B0–B8) | bekliyor | `egui` arayüz, `lopdf`, yazdırma, paketleme |
 
@@ -31,26 +32,18 @@ arkasında duruyor ve gerçek uygulaması `lopdf` ile B0'da gelecek:
 3. `set_page_box`: `/MediaBox`, `/CropBox`.
 4. `commit`: düzenlenmiş baytları akışa geri yazmak.
 
+Okuma tarafı A4/2'de kapandı: `Resources::xobject_dict` ve `ext_gstate` sözlüğü verince
+`xobject_kind`, `image_info`, `base_size` ve `opacity` kendiliğinden çalışıyor.
+
 ## Çekirdekte henüz karşılığı olmayanlar
 
-- `objinfo.py`, `truetype.py`, `insert.py`, `clipboard.py`.
+- `truetype.py`, `insert.py`, `clipboard.py`.
 - Tüm arayüz (`ui/`, ~3.700 satır) ve yazdırma.
 
-## Bilinen sapmalar (Python ↔ Rust, bilinçli ve test edilmiş)
+## Tekrarlanmayanlar
 
-- `i64`'ü aşan tamsayı: Python tam değeri korur, Rust `f64`'e düşer. PDF'te tamsayılar
-  32 bit olduğu için böyle bir akış zaten geçersiz.
-- Eğik çizgisi düşmüş sözlük değeri (`<< /CS RGB >>`): Python'un `serialize`'ı `TypeError`
-  ile çöküyor, Rust bunu ad olarak okuyup `/RGB` diye yazıyor.
-- `PageObject` artık fontun kendisine referans tutmuyor; font, kaynak adından
-  (`state.font`) yeniden sorulur. Davranış aynı, sahiplik daha basit.
-- `/ToUnicode` CMap'inde **32 bitten geniş karakter kodu** (`<1000000000>`): Python
-  haritasında tutar, Rust fontu yüklemez. Yasal bir CMap'te kod en çok 4 bayttır.
+Bu dosya yalnızca **açık kalemleri** tutar. Tekrar etmemek için:
 
-## Python sürümünden devralınan bilinen sınırlar
-
-- Alt küme fontlarda yalnızca belgede zaten bulunan karakterler yazılabilir.
-- Kopyalanan nesne etiketlemeyi (marked content) ve metin kırpmasını (Tr 4-7) taşımaz.
-- Pano: nesneler PDFTouch biçimi + düz metin + tek görüntünün pikselleri; çizim/dikdörtgen
-  için resim konmaz. Yapıştırma sırası: PDFTouch nesneleri > görüntü > metin.
-- PDFium'un açamadığı sayfalar boş ve salt okunur gösterilir.
+- Python ↔ Rust **bilinen sapmaları** ve A5'ten sonra düzeltilecekler: `docs/DURUM.md`.
+- Python sürümünden devralınan **bilinen sınırlar**: `.claude/CLAUDE.md`.
+- Biten işler: `git log` ve testler.

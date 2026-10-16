@@ -23,6 +23,7 @@ use crate::lexer::{
     ContentError, DELIMITERS, Instruction, Name, Object, PdfString, WHITESPACE, op, tokenize,
 };
 use crate::matrix::{IDENTITY, Matrix};
+use crate::objinfo;
 
 /// An edit that cannot be made.
 #[derive(Debug, Clone, PartialEq)]
@@ -238,9 +239,11 @@ pub trait PageModel: Resources {
     fn alpha_state(&mut self, fill: f64, stroke: f64) -> Name;
 
     /// The fill and stroke alpha in effect for an object, 1.0 when nothing sets it.
+    ///
+    /// The default reads the page's `/ExtGState` dictionaries, so a model that supplies
+    /// [`Resources::ext_gstate`] needs nothing more.
     fn opacity(&self, object: &PageObject) -> (f64, f64) {
-        let _ = object;
-        (1.0, 1.0)
+        objinfo::opacity(self, object)
     }
 
     /// Set the page boxes, each `[left, bottom, right, top]`.

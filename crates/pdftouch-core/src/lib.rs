@@ -14,3 +14,4 @@ pub mod interpreter;
 pub mod kinds;
 pub mod lexer;
 pub mod matrix;
+pub mod objinfo;

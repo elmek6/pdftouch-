@@ -577,13 +577,34 @@ impl PageObject {
 /// The PDF object model arrives with `lopdf` in stage B0; until then tests supply their
 /// own implementation and a page without resources uses [`NoResources`].
 pub trait Resources {
+    /// The dictionary of an XObject resource: an image's `/Width`, a form's `/BBox`.
+    ///
+    /// Everything the content stream itself does not say comes from here; see
+    /// [`crate::objinfo`].
+    fn xobject_dict(&self, name: &str) -> Option<&Dict> {
+        let _ = name;
+        None
+    }
+
+    /// A named `/ExtGState` dictionary, which is where opacity lives.
+    fn ext_gstate(&self, name: &str) -> Option<&Dict> {
+        let _ = name;
+        None
+    }
+
     /// The kind of an XObject by resource name.
     ///
     /// Anything that is not `/Subtype /Image`, including a missing or unreadable entry,
     /// counts as a form, as in the Python original.
     fn xobject_kind(&self, name: &str) -> Kind {
-        let _ = name;
-        Kind::Form
+        match self
+            .xobject_dict(name)
+            .and_then(|dict| dict.get("Subtype"))
+            .and_then(Object::as_name)
+        {
+            Some("Image") => Kind::Image,
+            _ => Kind::Form,
+        }
     }
 
     /// The font with this resource name, if it loaded.

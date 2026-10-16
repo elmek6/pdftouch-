@@ -14,10 +14,11 @@ python tools\karsilastir_lexer.py       %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_yorumlayici.py %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_editor.py      %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_fontlar.py     %TEMP%\pdftouch-dogrulama
+python tools\karsilastir_objinfo.py    %TEMP%\pdftouch-dogrulama
 ```
 
 Verilen klasöre vaka dosyaları yazılır (`corpus*`), sonra Rust tarafı
-`cargo run --release --example dump_{tokens,objects,edits,fonts}` ile çağrılır. Argüman
+`cargo run --release --example dump_{tokens,objects,edits,fonts,objinfo}` ile çağrılır. Argüman
 verilmezse geçerli klasör kullanılır — **proje klasörüne çöp bırakmamak için bir
 geçici klasör ver.**
 
@@ -28,6 +29,7 @@ karsilastir_lexer.py        -> "bilinen sapma (docs/DURUM.md): 2 satir" + "GERCE
 karsilastir_yorumlayici.py  -> "FARK YOK"
 karsilastir_editor.py       -> "FARK YOK"
 karsilastir_fontlar.py      -> "bilinen sapma (docs/DURUM.md): 1050 satir" + "GERCEK FARK YOK"
+karsilastir_objinfo.py      -> "FARK YOK"
 ```
 
 Bilinen sapmalar `docs/DURUM.md`'de listelidir ve lexer betiğindeki
@@ -35,7 +37,8 @@ Bilinen sapmalar `docs/DURUM.md`'de listelidir ve lexer betiğindeki
 olarak saymaz. Gerçek bir fark çıkarsa vakanın içeriğini, Python satırını ve Rust
 satırını yan yana basar.
 
-`karsilastir_editor.py` ve `karsilastir_fontlar.py` için `pikepdf` gerekir (Python
+`karsilastir_editor.py`, `karsilastir_fontlar.py` ve `karsilastir_objinfo.py` için
+`pikepdf` gerekir (Python
 sürümünün ortamında kurulu); diğer ikisi yalnızca standart kütüphaneyle çalışır.
 
 `karsilastir_fontlar.py` vakaları **blok blok** karşılaştırır (bilinen sapmada Rust
@@ -45,3 +48,9 @@ gerekçe değil — Python hangi istisnayı fırlatırsa onu saklıyor, Rust ise
 `FontError` ile adlandırıyor; (2) Python tarafında `0..2^32` dışındaki kodlar
 basılmaz, çünkü böyle bir kod hiçbir gösterme işleminden gelemez (Rust onları hiç
 saklamıyor, bkz. `fonts.rs` içindeki `put_width`).
+
+`karsilastir_objinfo.py` vakaları bir grafik durumu öneki ile bir çizimin çapraz
+çarpımıdır (opaklık, çizilen nesnenin türünden bağımsız olmalı). Derlemde bilerek
+olmayan iki şey var, ikisi de Python'u çökertir: sayı olmayan `/Width` ve sayı olmayan
+`/ca`. Rust ikisini de bir görüntüleyicinin yaptığı gibi atlar; `docs/DURUM.md`'de
+bilinen sapma olarak duruyorlar.

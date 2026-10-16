@@ -1,4 +1,4 @@
-# DURUM — nerede kaldık (2026-10-15)
+# DURUM — nerede kaldık (2026-10-16)
 
 Yeni bir oturum bu dosyayı okuyarak kaldığı yerden devam edebilir. Sıra:
 **.claude/CLAUDE.md** (kurallar) → **bu dosya** (durum) → **RUST_GECIS.md** (şartname).
@@ -6,9 +6,9 @@ Yeni bir oturum bu dosyayı okuyarak kaldığı yerden devam edebilir. Sıra:
 ## Tek paragrafta
 
 Python/PySide6 PDF nesne düzenleyicisinin (`C:\DEPO-1\FIXED\pl\Phyton\PDFTouch`,
-~7.900 satır) Rust'a yeniden yazımı. Qt'siz çekirdeğin **lexer, interpreter, editor** ve
-**fonts** katmanları bitti ve Python sürümüyle davranış olarak birebir aynı olduğu
-karşılaştırmayla kanıtlandı. **183 test** geçiyor. Henüz çalıştırılabilir bir program
+~7.900 satır) Rust'a yeniden yazımı. Qt'siz çekirdeğin **lexer, interpreter, editor**,
+**fonts** ve **objinfo** katmanları bitti ve Python sürümüyle davranış olarak birebir
+aynı olduğu karşılaştırmayla kanıtlandı. **203 test** geçiyor. Henüz çalıştırılabilir bir program
 **yok** — arayüz Yol B'de yazılacak. Python sürümü çalışan yedek olarak duruyor ve
 **değiştirilmiyor** (tek istisna: istenerek eklenen rapor dosyası, aşağıda).
 
@@ -33,8 +33,9 @@ karşılaştırmayla kanıtlandı. **183 test** geçiyor. Henüz çalıştırıl
 | A3/1 `interpreter` (244 satır) | `121b61c` | 4.069 vaka / 14.046 satır, **fark yok** |
 | A3/2 `editor` (331 satır) | `f12911e` | 1.100 senaryo / 5.786 satır, **bayt birebir fark yok** |
 | A4/1 `fonts` kalanı (185 → 581 satır) + `encodings` | `498f3e2` | 1.404 vaka / 24.588 satır, 1 bilinen sapma |
+| A4/2 `objinfo` (94 → 249 satır) | bu commit | 858 vaka / 880 satır, **fark yok** |
 
-A2 iptal edildiği için sıra A0 → A1 → A3 → **A4** (1/5 bitti) → A5 → Yol B.
+A2 iptal edildiği için sıra A0 → A1 → A3 → **A4** (2/5 bitti) → A5 → Yol B.
 
 ## Dosya düzeni
 
@@ -53,12 +54,14 @@ crates/pdftouch-core/
   src/fonts.rs                  FontInfo: sorgular + font sözlüğünden kurma, ToUnicode CMap
   src/encodings.rs              cp1252 / mac_roman tabloları, /Differences glif adları
   src/interpreter.rs            Operator / Paint / ClipRule / GState / PageObject / ObjectData
+                                + Resources trait'i (xobject_dict, ext_gstate, font)
   src/editor.rs                  PageEditor, TextEdit, PathStyle, Rgb, PageModel trait'i
-  examples/dump_{tokens,objects,edits,fonts}.rs  karşılaştırma dökümcüleri
-  tests/{lexer,interpreter,editor,fonts}.rs      183 testin çoğu
+  src/objinfo.rs                ImageInfo / base_size / opacity, DictResources
+  examples/dump_{tokens,objects,edits,fonts,objinfo}.rs  karşılaştırma dökümcüleri
+  tests/{lexer,interpreter,editor,fonts,objinfo}.rs      203 testin çoğu
 ```
 
-## Sırada: A4'ün kalanı
+## Sırada: A4'ün kalanı (3 madde)
 
 `core/`'dan kalanlar. Her modül kendi commit'i, her modülden sonra `tools/` betikleriyle
 (ya da yeni bir dökümcüyle) Python karşılaştırması:
@@ -71,8 +74,12 @@ crates/pdftouch-core/
    atlanıyor. (Kendi `lexer`'ımız burada **daha katı** olurdu: Python'un okuduğu bozuk bir
    CMap'i reddeder, tek haneli hex'i de hata yerine sıfırla doldurur — karşılaştırma
    bozulurdu.) Font sözlüğü `FontDict` ile geliyor; `lopdf` onu B0'da dolduracak.
-2. **`objinfo.py`** — `ImageInfo`, `base_size`, `opacity`. `opacity` zaten `PageModel`
-   trait'inde imzalı; gerçek uygulaması PDF nesne modeli isteyecek.
+2. ~~`objinfo.py`~~ — **bitti** (A4/2). `ImageInfo` (piksel, renk uzayı, bit, sıkıştırma,
+   maske), `base_size` (görüntü 1x1, form `/BBox`), `opacity` (`/ExtGState` → `ca`/`CA`).
+   Nesne modeli `Resources` trait'ine iki sorgu eklenerek karşılandı: `xobject_dict` ve
+   `ext_gstate`; `xobject_kind` artık `xobject_dict`'ten türüyor, yani B0'da `lopdf`
+   yalnızca sözlük vermekle yükümlü. `PageModel::opacity`'nin saplaması kalktı, varsayılanı
+   gerçek uygulama. Testler için `DictResources` (elle kurulan sayfa kaynakları).
 3. **`truetype.py`** — TTF/TTC tablo okuma, fontun tamamını Type0 olarak gömme.
    `ttf-parser 0.25` ya da doğrudan çeviri. Karşılaştırma fontu `tests/ttf_util.py`'nin
    ürettiği fonttan gelir; **dışarıdan font arama yasak.**
@@ -97,6 +104,15 @@ ile. Sonra **A5**: ölçüm raporu (Python vs Rust hız, test süresi, dağıtı
    haritasında tutar (oraya hiçbir gösterme işlemi ulaşamaz), Rust fontu hiç yüklemez.
    Yasal bir CMap'te kod en çok 4 bayt olduğu için böyle bir CMap zaten geçersiz.
    `karsilastir_fontlar.py` bunu bilinen sapma olarak ayrı sayar (42 vaka).
+
+5. **`objinfo`'da sayı beklenen yerde sayı olmayan değer**: `/Width`, `/Height`,
+   `/BitsPerComponent` için Python `int()` ile, `/ca`, `/CA` için `float()` ile
+   `TypeError` atıp çöker. Rust bir görüntüleyicinin yaptığını yapar: ilk üçünü 0 sayar,
+   son ikisini atlayıp önceki değeri korur. Yalnızca bozuk dosyalarda görülür;
+   karşılaştırma derlemine konmadı.
+6. **`/ColorSpace` ya da `/Filter`'da ad/tamsayı olmayan değer** (gerçek dosyada
+   görülmez): Python `str()`'ini basar, Rust PDF sözdizimi olarak yazar — `true` ↔
+   `True`, `(x)` ↔ `x`. Derlemde ad, ad dizisi ve tamsayı var; gerisi konmadı.
 
 ## A5'ten sonra düzeltilecek (şimdi bilinçli olarak Python'la aynı bırakıldı)
 
@@ -133,12 +149,13 @@ var; her biri tek satırlık yeniden üretme komutuyla.
 ## Nasıl doğrulanır
 
 ```
-Derle.bat                                     (fmt + clippy -D warnings + 183 test + release)
+Derle.bat                                     (fmt + clippy -D warnings + 203 test + release)
 python tools\karsilastir_lexer.py       %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_yorumlayici.py %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_editor.py      %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_fontlar.py     %TEMP%\pdftouch-dogrulama
+python tools\karsilastir_objinfo.py    %TEMP%\pdftouch-dogrulama
 ```
-Dördü de `FARK YOK` demeli; `lexer` ve `fontlar` ek olarak "bilinen sapma" satırı basar
+Beşi de `FARK YOK` demeli; `lexer` ve `fontlar` ek olarak "bilinen sapma" satırı basar
 (2 satır / 1050 satır) ve `GERCEK FARK YOK` ile biter.
 `cargo` PATH'te değilse: `$env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"`.
