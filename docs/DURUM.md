@@ -2,6 +2,7 @@
 
 Yeni bir oturum bu dosyayı okuyarak kaldığı yerden devam edebilir. Sıra:
 **.claude/CLAUDE.md** (kurallar) → **bu dosya** (durum) → **RUST_GECIS.md** (şartname).
+Kısa yol: tek sayfalık devir özeti **docs/SONRAKI_OTURUM.md**'de.
 
 ## Tek paragrafta
 
