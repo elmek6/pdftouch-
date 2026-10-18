@@ -72,9 +72,6 @@ AV-1…AV-6 bitti (`ff3fcea`); taşınan kod aşamasına bağlanırken tamamlana
   aritmetiğini tutuyor, çizim ve yazıcı sürücüsü B6'da `windows` crate'i ile gelir.
 - **B5:** ayarların depolaması (kayıt defteri / `%LOCALAPPDATA%`) ve `QSettings`
   devralması — `pdftouch-settings` yalnızca anahtar adlarını ve tipleri tutuyor.
-- **Sapma (küçük):** `parse_page_range` Python'un `int()`'i gibi **unicode rakam**
-  kabul etmiyor (`'١٢'`). Python'da çalışır, Rust'ta "Invalid page range" olur.
-  Arayüzden gelmesi beklenmez, düzeltilmesi B2'ye bırakıldı.
 
 ## Paralel çalışan agent'lara iş verilirse (kurallar)
 
