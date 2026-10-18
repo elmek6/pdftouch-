@@ -5,8 +5,9 @@ sürümü**. `C:\DEPO-1\FIXED\pl\Phyton\PDFTouch` içindeki Python/PySide6 sür�
 yeniden yazımı.
 
 **Oturuma başlarken önce `docs/DURUM.md`'yi oku** — nerede kaldığımız, ne doğrulandığı
-ve sıradaki iş orada. Aşama şartnamesi: **docs/RUST_GECIS.md** (iş emri), açık kalemler:
-**docs/YAPILACAKLAR.md**, doğrulama betikleri: **tools/README.md**.
+ve sıradaki iş orada; açık kalemler ve bilinen sapmalar da aynı dosyada. Kalan
+aşamaların şartnamesi: **docs/RUST_GECIS.md** (iş emri), paralel agent'lara
+verilebilecek küçük işler: **docs/avare.md**, doğrulama betikleri: **tools/README.md**.
 
 ## Kullanıcı kararları (2026-10-15, tartışmaya kapalı)
 
@@ -39,7 +40,7 @@ Derle.bat             # kullanıcının çift tıkladığı tek giriş: fmt + cl
 Cargo.toml            # workspace (resolver 3, edition 2024, paylaşılan lint'ler)
 Cargo.lock            # commit edilir, sürümler sabit
 crates/pdftouch-core/ # Qt'siz çekirdek (lexer, kinds, matrix, interpreter, editor, ...)
-docs/                 # DURUM.md (önce bunu oku), RUST_GECIS.md, YAPILACAKLAR.md
+docs/                 # DURUM.md (önce bunu oku), RUST_GECIS.md, avare.md
 tools/                # Python ile karşılaştırma betikleri (geçişin güvenlik ağı)
 vendor/               # pdfium.dll (git dışı, B0'da gelir)
 ```

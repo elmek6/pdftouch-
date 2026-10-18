@@ -3,14 +3,14 @@
 Bu dosya **ana oturumun yolunu kesmeyen** işleri tutar. Her iş tek başına anlaşılır,
 tek başına doğrulanır ve tek bir commit'le kapanır. Aşama işleri (B0/4 PDFium, B1–B8
 arayüz) buraya **girmez**, onlar ana oturumda yapılır; sıradaki aşama için
-`docs/YAPILACAKLAR.md`'ye bakın.
+`docs/DURUM.md`'ye bakın.
 
 ---
 
 ## Kurallar (bir işe başlamadan önce oku, hepsi zorunlu)
 
 1. **Önce şu üçünü oku:** `.claude/CLAUDE.md` (kurallar ve 7 değişmez) →
-   `docs/DURUM.md` (nerede kaldığımız) → `docs/YAPILACAKLAR.md` (açık kalemler).
+   `docs/DURUM.md` (nerede kaldığımız + açık kalemler + bilinen sapmalar).
    Doğrulama betikleri için `tools/README.md`.
 2. **Türkçe konuş, commit mesajı Türkçe.** Arayüz metinleri basit İngilizce.
 3. **İşi üstlendiğini yaz.** Aşağıdaki listede işin satırındaki `Durum: boş` ifadesini
@@ -72,7 +72,7 @@ Her işin başındaki zorluk: **kolay** (mekanik), **orta** (biraz tasarım kara
 **Durum: bitti (95faa1a)**
 
 Python'un `int()`'i `'١٢'` gibi unicode rakamları kabul eder, bizim ayrıştırıcımız
-etmiyor; `docs/YAPILACAKLAR.md`'de "düzeltilmesi B2'ye bırakıldı" diye duruyor. Artık
+etmiyor; bilinen sapma olarak "düzeltilmesi B2'ye bırakıldı" diye duruyordu. Artık
 düzeltilebilir.
 
 - Nerede: `crates/pdftouch-core/src/pagerange.rs`, `digits`/sayı okuyan yardımcı.
@@ -80,11 +80,11 @@ düzeltilebilir.
   `char::to_digit(10)` her unicode ondalık rakamı çözer. Boşluk kırpma, `+`/`-`,
   alt çizgi davranışı **değişmeyecek** (şu an Python'u taklit ediyor).
 - Test: `'١٢-٣٤'`, karışık (`'1-٣'`), rakam olmayan unicode (`'½'`) reddedilir.
-- Bitince `docs/YAPILACAKLAR.md`'deki "Sapma (küçük)" maddesini sil.
+- Bitince `docs/DURUM.md`'deki ilgili sapma maddesini güncelle.
 
 **Dokunulacak dosyalar:** `crates/pdftouch-core/src/pagerange.rs`,
 `crates/pdftouch-core/tests/` (yeni test dosyası ya da var olana ek),
-`docs/YAPILACAKLAR.md`.
+`docs/DURUM.md`.
 
 ---
 
@@ -176,7 +176,7 @@ tabloyu gerçek sayılarla yenile.
 - Her biri `exit=0` vermeli. Vermeyen olursa **düzeltmeye kalkma**: çıktıyı bu dosyanın
   altındaki "Takıldı" bölümüne yaz ve işi bırak.
 - Tabloya her betiğin bastığı vaka/satır sayısını ve sonucunu yaz, tarihi güncelle.
-- `docs/DURUM.md`'de yazan test sayısının (`373`) `cargo test` toplamıyla aynı olduğunu
+- `docs/DURUM.md`'de yazan test sayısının (`375`) `cargo test` toplamıyla aynı olduğunu
   da doğrula; farklıysa düzelt.
 
 **Dokunulacak dosyalar:** `tools/README.md`, `docs/DURUM.md` (yalnızca sayı/tarih),
@@ -207,7 +207,7 @@ devralır** (bir kez, dosya yoksa).
   korunur (ileride eklenen bir anahtar silinmesin); harf büyüklüğü duyarsız çözümleme.
 
 **Dokunulacak dosyalar:** `crates/pdftouch-settings/src/` (yeni `store.rs` + `lib.rs`'e
-`pub mod store;`), `crates/pdftouch-settings/tests/`, `docs/YAPILACAKLAR.md` (B5 satırı).
+`pub mod store;`), `crates/pdftouch-settings/tests/`, `docs/DURUM.md` (B5 satırı).
 
 ---
 
@@ -220,11 +220,11 @@ kodla uyumlu mu? Uyumsuz olanları düzelt — **yalnızca sayıları ve dosya a
 anlatıyı değiştirme.
 
 - Denetle: `docs/DURUM.md`'deki "Dosya düzeni" ağacı gerçek `crates/*/src/*` ile aynı mı;
-  test sayısı `cargo test` toplamıyla aynı mı; `docs/YAPILACAKLAR.md`'deki aşama
-  tablosu `docs/DURUM.md`'deki "Biten aşamalar" ile çelişiyor mu.
+  test sayısı `cargo test` toplamıyla aynı mı; "Aşama durumu" tablosu ile "Açık
+  kalemler" listesi birbiriyle çelişiyor mu.
 - Bulduğun her uyumsuzluğu commit mesajında tek tek yaz.
 
-**Dokunulacak dosyalar:** `docs/DURUM.md`, `docs/YAPILACAKLAR.md`.
+**Dokunulacak dosyalar:** `docs/DURUM.md`, `docs/RUST_GECIS.md`.
 
 ---
 
