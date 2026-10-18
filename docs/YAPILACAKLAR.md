@@ -18,7 +18,7 @@ Biten işler `git log`'da ve testlerde. Python sürümü (`C:\DEPO-1\FIXED\pl\Ph
 | A4/3 `truetype` | **bitti** | 46 fontta karşılaştırıldı, fark yok |
 | A4/4 `insert` | **bitti** | 1.560 eklemede bayt birebir aynı |
 | A4/5 `clipboard` | **bitti** | 198 vakada karşılaştırıldı, fark yok — **A4 kapandı** |
-| A5 ölçüm ve rapor | **sırada** | Python vs Rust hız, test süresi, boyut |
+| A5 ölçüm ve rapor | **bitti** | Sentetik derlemde Python/Rust hız ve satır sayısı ölçüldü; dağıtım boyutu B8'e bırakıldı |
 | Yol B (B0–B8) | bekliyor | `egui` arayüz, `lopdf`, yazdırma, paketleme |
 
 Ön koşul olarak sırası dışında taşınanlar: `matrix`, `kinds` (yorumlayıcı bunlara

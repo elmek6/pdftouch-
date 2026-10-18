@@ -118,14 +118,17 @@ A4'ün büyük kısmı PDF nesne modeline dayandığı için `editor.rs`'teki `P
 yaklaşımı sürdürüldü: saf mantık + trait sınırı burada, gerçek uygulama B0'da `lopdf` ile.
 B0'ın borçlu olduğu şeyler `docs/YAPILACAKLAR.md`'de madde madde duruyor.
 
-## Sırada: A5 — ölçüm raporu
+## A5 bitti — ölçüm raporu
 
-A4 bittiğine göre sıradaki tek A işi **A5**: Python ile Rust çekirdeğini ölçüp raporlamak
-(sohbette, harici doküman açmadan): aynı girdide çözümleme/düzenleme hızı, test süresi,
-satır sayısı ve (Yol B'den sonra) dağıtım boyutu. Ölçüm derlemi `tools/` betiklerinin
-ürettiği sentetik sayfalardan gelir, gerçek belge kullanılmaz.
+Ölçüm, `tools/karsilastir_yorumlayici.py` ve `tools/karsilastir_editor.py` içindeki
+üreticilerden gelen sentetik derlemde yapıldı; gerçek belge kullanılmadı. Derlem 4.069
+çözümleme vakası / 284.002 bayt ve 1.100 düzenleme senaryosundan oluşur. Beş sıcak tur
+medyanında uçtan uca çözümleme Python'da 2,11 sn, Rust'ta 0,67 sn (3,2×); düzenleme
+Python'da 3,30 sn, Rust'ta 0,36 sn (9,1×) sürdü. Python çekirdeği 12 dosyada 1.844,
+Rust çekirdeği 12 dosyada 6.110 fiziksel satırdır. Dağıtım boyutu, çalıştırılabilir
+program henüz olmadığından B8'e bırakıldı.
 
-Ondan sonra **Yol B** başlar: **B0**, `lopdf` + `pdfium` ile gerçek nesne modeli —
+Sıradaki aşama kullanıcı kararıyla **B0**: `lopdf` + `pdfium` ile gerçek nesne modeli —
 `Resources` ve `PageModel` trait'lerinin gerçek uygulaması, A4 boyunca ertelenen her şey
 (kaynak sözlükleri, font gömme, görüntü çözme, `copy_foreign`) orada bağlanır.
 

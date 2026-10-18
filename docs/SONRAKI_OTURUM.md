@@ -37,11 +37,10 @@ cerrahisi, font gömme, 7 değişmez), arayüz hacimli ama daha düz bir iş.
 
 ## Sırada ne var
 
-1. **A5 — ölçüm raporu.** Yol A'nın son maddesi. Python ile Rust çekirdeğini aynı girdide
-   ölçüp **sohbette** raporlamak (harici doküman/sayfa açma): çözümleme + düzenleme hızı,
-   test süresi, satır sayısı. Dağıtım boyutu ancak Yol B'den sonra anlam taşır, o zamana
-   bırakılabilir. Ölçüm derlemi `tools/` betiklerinin ürettiği **sentetik** sayfalardan
-   gelir; gerçek belge kullanılmaz (7. değişmez).
+1. **A5 — ölçüm raporu bitti.** Sentetik derlem: 4.069 çözümleme vakası / 284.002 bayt ve
+   1.100 düzenleme senaryosu. Beş sıcak tur medyanı çözümlemede Python 2,11 sn / Rust
+   0,67 sn (3,2×), düzenlemede Python 3,30 sn / Rust 0,36 sn (9,1×). Dağıtım boyutu B8'e
+   bırakıldı. B0'a geçmeden önce kullanıcı kararı beklenir.
 2. **B0 — gerçek PDF nesne modeli** (`lopdf` + `pdfium`). A4 boyunca bilinçli olarak
    ertelenen her şey burada bağlanır. Çekirdek bunları zaten trait sınırında bekliyor:
    - `interpreter::Resources`: `xobject_dict`, `ext_gstate`, `font`.
