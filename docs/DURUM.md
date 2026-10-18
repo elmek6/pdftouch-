@@ -1,4 +1,4 @@
-# DURUM — nerede kaldık (2026-10-18, A4 bitti)
+# DURUM — nerede kaldık (2026-10-18, B0/1 bitti)
 
 Yeni bir oturum bu dosyayı okuyarak kaldığı yerden devam edebilir. Sıra:
 **.claude/CLAUDE.md** (kurallar) → **bu dosya** (durum) → **RUST_GECIS.md** (şartname).
@@ -10,8 +10,10 @@ Python/PySide6 PDF nesne düzenleyicisinin (`C:\DEPO-1\FIXED\pl\Phyton\PDFTouch`
 ~7.900 satır) Rust'a yeniden yazımı. Qt'siz çekirdeğin **lexer, interpreter, editor**,
 **fonts**, **objinfo**, **truetype**, **insert** ve **clipboard** katmanları bitti, yani
 **A4 kapandı**; hepsinin Python sürümüyle davranış olarak birebir aynı olduğu
-karşılaştırmayla kanıtlandı. **285 test** geçiyor. Henüz çalıştırılabilir bir program
-**yok** — arayüz Yol B'de yazılacak. Python sürümü çalışan yedek olarak duruyor ve
+karşılaştırmayla kanıtlandı. **308 test** geçiyor. A5 ölçümü de bitti; Yol B başladı:
+**B0/1** ile PDF nesne modeli `lopdf` üzerinden bağlandı, yani A4 boyunca trait
+sınırında bekleyen `Resources` ve `PageModel` artık gerçek bir dosyayla çalışıyor.
+Henüz çalıştırılabilir bir program **yok** — arayüz B1'de gelir. Python sürümü çalışan yedek olarak duruyor ve
 **değiştirilmiyor** (tek istisna: istenerek eklenen rapor dosyası, aşağıda).
 
 ## Kullanıcı kararları (tartışmaya kapalı)
@@ -39,8 +41,11 @@ karşılaştırmayla kanıtlandı. **285 test** geçiyor. Henüz çalıştırıl
 | A4/3 `truetype` (317 → 744 satır) | `7c067ca` | 46 font / 580 satır, **fark yok** |
 | A4/4 `insert` (172 → 320 satır) | `b323081` | 1.560 ekleme / 4.460 satır, **bayt birebir** |
 | A4/5 `clipboard` (268 → 428 satır) | `96cb360` | 198 vaka / 1.095 satır, **fark yok** |
+| A5 ölçüm raporu | `cdd9461` | sentetik derlem; çözümleme 3,2×, düzenleme 9,1× |
+| B0/1 nesne modeli (`pdftouch-pdf`) | `176e057` | 22 test; dosyalar test içinde kodla üretiliyor |
 
-A2 iptal edildiği için sıra A0 → A1 → A3 → A4 (**bitti**) → **A5** → Yol B.
+A2 iptal edildiği için sıra A0 → A1 → A3 → A4 → A5 (**hepsi bitti**) → **Yol B**,
+şu an B0/1 bitti, sırada B0/2.
 
 ## Dosya düzeni
 
@@ -51,6 +56,7 @@ Cargo.toml / Cargo.lock         workspace (edition 2024, resolver 3), lock commi
 docs/DURUM.md                   bu dosya
 docs/RUST_GECIS.md              aşama şartnamesi (iş emri)
 docs/YAPILACAKLAR.md            aşama durumu + açık kalemler
+docs/AVARE_ISLER.md             paralel agent'lara verilebilecek, iskeleti bloklamayan işler
 tools/                          Python ile karşılaştırma betikleri (güvenlik ağı, bkz. tools/README.md)
 crates/pdftouch-core/
   src/lexer.rs                  bayt aralıklı tokenizasyon + serileştirme
@@ -128,9 +134,37 @@ Python'da 3,30 sn, Rust'ta 0,36 sn (9,1×) sürdü. Python çekirdeği 12 dosyad
 Rust çekirdeği 12 dosyada 6.110 fiziksel satırdır. Dağıtım boyutu, çalıştırılabilir
 program henüz olmadığından B8'e bırakıldı.
 
-Sıradaki aşama kullanıcı kararıyla **B0**: `lopdf` + `pdfium` ile gerçek nesne modeli —
-`Resources` ve `PageModel` trait'lerinin gerçek uygulaması, A4 boyunca ertelenen her şey
-(kaynak sözlükleri, font gömme, görüntü çözme, `copy_foreign`) orada bağlanır.
+## B0/1 bitti — gerçek nesne modeli
+
+Yeni crate **`crates/pdftouch-pdf`** (`176e057`), dört modül:
+
+- **`convert`** — `lopdf` nesnesi → çekirdeğin `Object`'i. Referanslar çözülür
+  (32 derinlik sınırı; döngü ya da olmayan nesne `null` olur, şartnamenin dediği gibi),
+  akış kendi sözlüğüne iner (`/Width`, `/Subtype`, `/BBox` oradadır).
+- **`workspace`** — taşıyıcı dosya ve `ResourceHandle`. Python'un `holder` yaklaşımı
+  birebir: kopyalanan kaynak taşıyıcı dosyaya park eder (`copy_foreign`), böylece pano
+  kaynak belge kapandıktan sonra da yaşar. `PageModel::Resource` `Copy` olmak zorunda
+  olduğu için tutamaç `(DocumentId, ObjectId)` çiftinden oluşuyor — nesnenin kendisi
+  taşınmıyor, 6. değişmez korunuyor.
+- **`page`** — `Resources` + `PageModel`'in tamamı. Miras alınan `/Resources`
+  `/Parent` zinciri izlenerek bulunur; **eklemeden önce** sayfa kendi kopyasını alır,
+  yani bir sayfaya kaynak eklemek kardeş sayfayı değiştirmez (Python'un kuralı, testli).
+  `alpha_state` `/GSa1`, `/GSa2`... diye yürür, anahtarları yalnızca `/Type`/`/ca`/`/CA`
+  olan ve değerleri eşleşen ilkini yeniden kullanır, yabancı bir `/GSa1`'i atlar
+  (3. değişmez). Kaynak sözlükleri bir kez okunup çekirdeğin `Dict`'ine çevrilir ve her
+  eklemeden sonra yeniden okunur — Python'un font yeniden yüklemesinin karşılığı, yeni
+  eklenen font anında düzenlenebilir.
+- **`file`** — açma (şifreli dosya dahil), `to_bytes` (render hep bunun ürettiğini görür),
+  diske kaydetme. Kaydetme hedefin yanındaki geçici dosyadan geçer, yarım PDF kalmaz.
+  Tek içerik akışı yerinde yazılır (sıkıştırılmışsa yine sıkıştırılır), çok akışlı sayfa
+  tek akışa iner — Python'un `commit`'i.
+
+**Bağımlılık:** `lopdf 0.45`, varsayılan özellikler kapalı. `image` ve `font_embedding`
+**alınmadı**: görüntü çözme ve font gömme kendi kodumuzda kalmalı, yoksa Python'la aynı
+sonucu vermesi garanti edilemez. Buna rağmen lopdf geçişli olarak **58 crate** getiriyor;
+`pdftouch-core` hâlâ **sıfır bağımlılıkta**.
+
+Sırada **B0/2**: font gömme sözlükleri + `find_embedded`, görüntü çözme ve `imagedoc.py`.
 
 ## Bilinen sapmalar (bilinçli, test edilmiş)
 
@@ -158,6 +192,25 @@ Sıradaki aşama kullanıcı kararıyla **B0**: `lopdf` + `pdfium` ile gerçek n
 7. **`/ToUnicode` üretiminde tek başına vekil karakter** (bir cmap `0xD800`'ü bir glife
    eşlerse): Python `chr(cp).encode('utf-16-be')` ile `UnicodeEncodeError` atıp çöker,
    Rust o girdiyi atlar. Geçerli bir fontta vekil aralığı eşlenmez.
+
+8. **Dosya düzeyinde bayt birebirlik B0'dan sonra yoktur** (yapısal, kabul edilmeli).
+   Python pikepdf ile, Rust `lopdf` ile yazıyor; iki yazıcının nesne sırası, xref biçimi
+   ve sıkıştırma kararları farklıdır. Bayt birebirlik **içerik akışında** korunuyor —
+   onu zaten çekirdek cerrahi olarak üretiyor ve B0 yalnızca taşıyor. B0'ın güvenlik ağı
+   bu yüzden "aç → kaydet → yeniden aç" turunda **içerik akışlarının ve nesne
+   sayısının** değişmemesi; dosya hash'i değil (`objects.rs` iki testle bunu tutuyor).
+
+9. **`lopdf` gerçel sayıyı `f32` tutar.** Nesne modelindeki sayılar (sayfa kutuları,
+   `/BBox`, görüntü ölçüleri) bu hassasiyete iner. Genişletme en kısa ondalık gösterim
+   üzerinden yapılıyor, yani dosyadaki `419.53` yine `419.53` okunuyor; 7 anlamlı
+   haneden uzun bir sayı (`419.527559055`) kısalır. İçerik akışı sayıları **buradan
+   geçmez** (editör baytla çalışır), 3 pt'nin yüz binde biri görsel fark yaratmaz.
+   Tam sayı olan değer tam sayı olarak yazılır (`0`, `0.0` değil).
+
+10. **Sıkıştırma bombası sınırı** (`MAX_STREAM`, 512 MiB): Python'da sınır yok, Rust
+    hem dosya açılırken (nesne/xref akışları) hem içerik akışı okunurken sınır koyuyor.
+    Gerçek bir belgenin çok üstünde; bu, Rust'ın bilinçli olarak **daha katı** olduğu
+    tek yer.
 
 ## A5'ten sonra düzeltilecek (şimdi bilinçli olarak Python'la aynı bırakıldı)
 
