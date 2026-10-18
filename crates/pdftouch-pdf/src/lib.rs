@@ -29,6 +29,7 @@ pub mod embed;
 pub mod file;
 pub mod page;
 pub mod pages;
+pub mod single;
 pub mod workspace;
 
 pub use embed::{embed, find_embedded};

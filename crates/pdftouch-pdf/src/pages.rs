@@ -579,7 +579,11 @@ impl PdfFile {
 }
 
 /// The value of an inherited attribute, found by following `/Parent`.
-fn inherited(file: &lopdf::Document, page: lopdf::ObjectId, key: &[u8]) -> Option<lopdf::Object> {
+pub(crate) fn inherited(
+    file: &lopdf::Document,
+    page: lopdf::ObjectId,
+    key: &[u8],
+) -> Option<lopdf::Object> {
     let mut node = file.get_dictionary(page).ok()?;
     for _ in 0..MAX_PARENTS {
         if let Ok(value) = node.get(key) {
