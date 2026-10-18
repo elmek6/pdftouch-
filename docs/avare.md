@@ -69,7 +69,7 @@ Her işin başındaki zorluk: **kolay** (mekanik), **orta** (biraz tasarım kara
 
 ### AV-7 — `parse_page_range` unicode rakamları kabul etsin · kolay
 
-**Durum: alındı (Copilot)**
+**Durum: bitti (95faa1a)**
 
 Python'un `int()`'i `'١٢'` gibi unicode rakamları kabul eder, bizim ayrıştırıcımız
 etmiyor; `docs/YAPILACAKLAR.md`'de "düzeltilmesi B2'ye bırakıldı" diye duruyor. Artık
