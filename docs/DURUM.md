@@ -3,7 +3,7 @@
 Yeni bir oturum bu dosyayı okuyarak kaldığı yerden devam edebilir. Sıra:
 **.claude/CLAUDE.md** (kurallar ve 7 değişmez) → **bu dosya** (durum + açık kalemler)
 → **RUST_GECIS.md** (kalan aşamaların şartnamesi) → **tools/README.md** (doğrulama).
-Paralel agent'lara verilebilecek küçük işler: **avare.md**.
+Paralel agent'lara verilebilecek küçük işler ve tarifleri: **avare.md** (AV-8…AV-17).
 
 `docs/` yalnızca bu üç dosyayı tutar (+ iş panosu `avare.md`). 2026-10-18'de
 `SONRAKI_OTURUM.md`, `AVARE_ISLER.md`, `TEST_ENVANTERI.md` ve `YAPILACAKLAR.md` bu
@@ -91,12 +91,32 @@ yol, 29 yol, yalnızca metin, form XObject, geçiş) her sayfanın boyutu, aygı
 nesne türleri, sınırları ve düzenlenebilirliği **ham bit** karşılaştırıldı, ayrıca
 düzenlemeden sonra kaplamadan gelen aynı değerler: 273 satır, **fark yok**.
 
-## Sırada: B1 (arayüz kabuğu)
+## Sıradaki adımlar
 
-B0 kapandığı için sıra Yol B'nin arayüz yarısına geçti. B1: `eframe`/`egui` penceresi,
-Foxit menü sırası (File, Edit, Object, Document, View, Filter, Window, Help), araç ve
-durum çubuğu, çoklu belge listesi; bu aşama sonunda dosya açılıp sayfa sayısı
-görülebilmeli. Şartname: `RUST_GECIS.md`.
+B0 kapandığı için sıra Yol B'nin arayüz yarısına geçti. Aşağıdaki sıra **ana oturumun**
+yol haritası; "avare" yazanlar paralel bir agent'a verilebilir ve `docs/avare.md`'de
+tarifleri duruyor (bir iş alınırken o dosyadaki satır `alındı` yapılıp commit edilir).
+
+| # | Adım | Kim | Not |
+|---|---|---|---|
+| 1 | **B1 — `egui` kabuğu** | **ana oturum** | pencere, Foxit menü sırası, araç ve durum çubuğu, çoklu belge; sonunda dosya açılıp sayfa sayısı görünür. İlk `.exe` burada çıkar, `Derle.bat` kısayolu üretmeye başlar. |
+| 2 | **B2 — sayfa görünümü** | **ana oturum** (saf yarısı avare: AV-16, AV-17) | PDFium bitmap'i `egui` dokusu, zoom/kaydırma, seçim, sürükleme, tutamaçla boyutlandırma. Hit-test ve tutamaç geometrisi saf fonksiyon olarak ayrı test edilmeli — AV-16 onu önceden getirirse B2 yalnızca çizimi bağlar. |
+| 3 | B3 — paneller | ana oturum | özellikler ağacı, küçük resimler (AV-17'nin aritmetiği işe yarar). |
+| 4 | B4 — düzenleme akışı ve diyaloglar | ana oturum | ekleme araçları, metin düzenleme, opaklık (3. değişmez), geri al/yinele, sayfa diyalogları. |
+| 5 | B5 — ayarlar | ana oturum (yarısı avare: AV-12) | `pdftouch-settings` adları tutuyor; depolama + `QSettings` devralma. |
+| 6 | B6 — yazdırma | ana oturum (betiği avare: AV-9) | yerleşim aritmetiği `pdftouch-print`'te hazır; GDI/winspool ve Print Setup penceresi. |
+| 7 | B7 — pano ve kabuk entegrasyonu | ana oturum | `CLIP_MIME`, düz metin, tek görüntü; "ile birlikte aç". |
+| 8 | B8 — paketleme | ana oturum | release, `pdfium.dll` dağıtımı, kısayol, boyut raporu. |
+| — | **B0/2b — görüntü çözme** | **ana oturum, karar bekliyor** | aşağıdaki açık karar verilmeden başlanmaz; B1–B2'yi engellemez. |
+| — | Doğrulama betikleri: AV-8 (sayfa aralığı), AV-9 (yazdırma), AV-10 (ayarlar), AV-14 (tek sayfalık PDF), AV-15 (bitmap) | **avare** | hepsi bağımsız; güvenlik ağını kalınlaştırır. |
+| — | AV-11 (doğrulama turu + tablo), AV-13 (belge/kod sayı tutarlılığı) | **avare** | bakım işleri, aşamaya bağlı değil. |
+
+**Ana oturumun yapması daha iyi olanlar** B1–B8'in kendisi: `egui` kodu tek elden
+çıkmalı (kabuk, görünüm ve paneller birbirinin tipine bağlı), aşama sonunda çalışan bir
+program ve tek bir commit gerekiyor, bir de kullanıcıya sorulacak kararlar (B0/2b
+çözücüsü, yeni bağımlılık) oradan geçiyor. Avare işler ya **saf aritmetik** (AV-16,
+AV-17, AV-12) ya **karşılaştırma betiği** (AV-8…AV-10, AV-14, AV-15) ya da **belge
+bakımı** (AV-11, AV-13) — hiçbiri arayüz tipine dokunmuyor.
 
 **B0/2b'nin açık kararı** (başlamadan kullanıcıya sorulacak): `insert::add_image`'in
 beklediği görüntü XObject'i için `image` crate'i alınsın mı (bağımlılık artar, Pillow
