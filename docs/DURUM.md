@@ -37,7 +37,7 @@ karşılaştırmayla kanıtlandı. **285 test** geçiyor. Henüz çalıştırıl
 | A4/2 `objinfo` (94 → 249 satır) | `1223736` | 858 vaka / 880 satır, **fark yok** |
 | A4/3 `truetype` (317 → 744 satır) | `7c067ca` | 46 font / 580 satır, **fark yok** |
 | A4/4 `insert` (172 → 320 satır) | `b323081` | 1.560 ekleme / 4.460 satır, **bayt birebir** |
-| A4/5 `clipboard` (268 → 428 satır) | (bu commit) | 198 vaka / 1.095 satır, **fark yok** |
+| A4/5 `clipboard` (268 → 428 satır) | `96cb360` | 198 vaka / 1.095 satır, **fark yok** |
 
 A2 iptal edildiği için sıra A0 → A1 → A3 → A4 (**bitti**) → **A5** → Yol B.
 
