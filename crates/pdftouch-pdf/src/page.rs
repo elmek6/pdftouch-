@@ -446,7 +446,10 @@ fn own_resources_id(file: &lopdf::Document, page: lopdf::ObjectId) -> Option<lop
 }
 
 /// The resource dictionary in effect for a page, following `/Parent` the way a viewer does.
-fn inherited_resources(file: &lopdf::Document, page: lopdf::ObjectId) -> Option<lopdf::Dictionary> {
+pub(crate) fn inherited_resources(
+    file: &lopdf::Document,
+    page: lopdf::ObjectId,
+) -> Option<lopdf::Dictionary> {
     let mut node = file.get_dictionary(page).ok()?;
     for _ in 0..convert::MAX_DEPTH {
         if let Ok(object) = node.get(RESOURCES)

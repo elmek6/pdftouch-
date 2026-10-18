@@ -1,4 +1,4 @@
-# DURUM — nerede kaldık (2026-10-18, B0/1 + avare işler bitti)
+# DURUM — nerede kaldık (2026-10-18, B0/2a font gömme bitti)
 
 Yeni bir oturum bu dosyayı okuyarak kaldığı yerden devam edebilir. Sıra:
 **.claude/CLAUDE.md** (kurallar) → **bu dosya** (durum) → **RUST_GECIS.md** (şartname)
@@ -14,9 +14,11 @@ Python/PySide6 PDF nesne düzenleyicisinin (`C:\DEPO-1\FIXED\pl\Phyton\PDFTouch`
 ~7.900 satır) Rust'a yeniden yazımı. Qt'siz çekirdeğin **lexer, interpreter, editor**,
 **fonts**, **objinfo**, **truetype**, **insert** ve **clipboard** katmanları bitti, yani
 **A4 kapandı**; hepsinin Python sürümüyle davranış olarak birebir aynı olduğu
-karşılaştırmayla kanıtlandı. **328 test** geçiyor. A5 ölçümü de bitti; Yol B başladı:
+karşılaştırmayla kanıtlandı. **341 test** geçiyor. A5 ölçümü de bitti; Yol B başladı:
 **B0/1** ile PDF nesne modeli `lopdf` üzerinden bağlandı, yani A4 boyunca trait
-sınırında bekleyen `Resources` ve `PageModel` artık gerçek bir dosyayla çalışıyor.
+sınırında bekleyen `Resources` ve `PageModel` artık gerçek bir dosyayla çalışıyor;
+**B0/2a** ile de font gömme kapandı — bir TrueType fontu artık gerçekten dosyaya
+yazılıyor ve eski gömü bulunup yeniden kullanılıyor.
 Henüz çalıştırılabilir bir program **yok** — arayüz B1'de gelir. Python sürümü çalışan yedek olarak duruyor ve
 **değiştirilmiyor** (tek istisna: istenerek eklenen rapor dosyası, aşağıda).
 
@@ -47,10 +49,12 @@ Henüz çalıştırılabilir bir program **yok** — arayüz B1'de gelir. Python
 | A4/5 `clipboard` (268 → 428 satır) | `96cb360` | 198 vaka / 1.095 satır, **fark yok** |
 | A5 ölçüm raporu | `cdd9461` | sentetik derlem; çözümleme 3,2×, düzenleme 9,1× |
 | B0/1 nesne modeli (`pdftouch-pdf`) | `176e057` | 22 test; dosyalar test içinde kodla üretiliyor |
+| B0/2a font gömme (`embed.rs`) | bu commit | `karsilastir_gomme.py`: 7 font + 11 vaka / 304 satır, 1 bilinen sapma |
 | Avare işler AV-1…AV-6 (B6 yazdırma yerleşimi, B5 ayar anahtarları, `pagerange`, doğrulama turu, ikon iskeleti, test envanteri) | `ff3fcea` | +19 test; yerleşim ve anahtar adları Python'la karşılaştırıldı |
 
 A2 iptal edildiği için sıra A0 → A1 → A3 → A4 → A5 (**hepsi bitti**) → **Yol B**,
-şu an B0/1 bitti, sırada B0/2.
+şu an B0/2a bitti, sırada **B0/3** (belge katmanı); B0/2b (görüntü çözme) bilinçli
+olarak sonraya bırakıldı.
 
 ## Dosya düzeni
 
@@ -78,7 +82,7 @@ crates/pdftouch-core/
   src/pagerange.rs              parse_page_range, PageSize, Anchor, InfoField (AV-3)
   examples/dump_*.rs            karşılaştırma dökümcüleri (7 tane)
   tests/*.rs                    testlerin çoğu (9 dosya)
-crates/pdftouch-pdf/            lopdf üzerine nesne modeli (convert, workspace, page, file)
+crates/pdftouch-pdf/            lopdf üzerine nesne modeli (convert, workspace, page, file, embed)
 crates/pdftouch-print/          Qt'siz yazdırma yerleşimi — B6'nın yarısı (AV-1)
 crates/pdftouch-settings/       tipli ayar anahtarları, Python'daki saklanan adlar (AV-2)
 assets/icons/                   FatCow atıf metni; ikon dosyaları kullanıcı onayıyla gelir (AV-5)
@@ -168,12 +172,48 @@ Yeni crate **`crates/pdftouch-pdf`** (`176e057`), dört modül:
   Tek içerik akışı yerinde yazılır (sıkıştırılmışsa yine sıkıştırılır), çok akışlı sayfa
   tek akışa iner — Python'un `commit`'i.
 
+## B0/2a bitti — font gömme
+
+`crates/pdftouch-pdf/src/embed.rs`: `truetype::embedding()`'in hesapladığı bütün sayılar
+artık gerçek PDF nesnesi oluyor. Yazılanlar Python'un `embed()`'iyle aynı: Type0
+(Identity-H) font sözlüğü → `/DescendantFonts[0]` CIDFontType2 (`/W [0 [...]]`, `/DW`,
+`/CIDToGIDMap /Identity`) → font tanımlayıcısı (`/Flags`, `/FontBBox`, `/ItalicAngle`,
+`/Ascent`, `/Descent`, `/CapHeight`, `/StemV`, `/FontFile2` + `/Length1`, bir de bizim
+işaretimiz `/PDFTouchEmbedded`) ve `/ToUnicode` akışı. Font programı ile CMap akışı
+sıkıştırılıyor (`/Length1` sıkıştırmadan **önceki** uzunluk, PDF'in istediği gibi).
+
+`find_embedded` sayfaları gezer, her sayfanın `/Font` kovasındaki her indirekt girdiyi
+çekirdeğin kuralına (`Type0Embedding::matches`) sorar ve ilk kabul edileni döndürür —
+Python'un araması birebir bu. `PdfFile::embed_font` bu ikisini birleştirir ve
+`insert::add_text`'in beklediği tutamacı verir, yani aynı fontla ikinci kez metin
+yazmak font programını ikinci kez taşımaz.
+
+Doğrulama yeni bir betikte: `tools/karsilastir_gomme.py` + `examples/dump_gomme.rs`
+(yazılan sözlük ağacı + 11 vakada `find_embedded`), bkz. `tools/README.md`.
+
 **Bağımlılık:** `lopdf 0.45`, varsayılan özellikler kapalı. `image` ve `font_embedding`
 **alınmadı**: görüntü çözme ve font gömme kendi kodumuzda kalmalı, yoksa Python'la aynı
 sonucu vermesi garanti edilemez. Buna rağmen lopdf geçişli olarak **58 crate** getiriyor;
 `pdftouch-core` hâlâ **sıfır bağımlılıkta**.
 
-Sırada **B0/2**: font gömme sözlükleri + `find_embedded`, görüntü çözme ve `imagedoc.py`.
+Sırada (bu commit'ten sonra) **B0/3**: belge katmanı.
+
+## B0/2b bilinçli olarak sonraya bırakıldı — görüntü çözme
+
+Kullanıcı kararı (2026-10-18): proje tamamen Rust'a geçecek, ama her şey tek seferde
+geçirilmek zorunda değil; bazı parçalar sonraya bırakılabilir. Görüntü çözme bu yüzden
+B0/2'den ayrıldı ve **B0/2b** diye beklemeye alındı.
+
+Kapsamı: `insert::add_image`'in beklediği görüntü XObject'ini kurmak (`image_xobject`:
+JPEG'i olduğu gibi `DCTDecode` gömme, gerisini piksele çözüp `FlateDecode` + alfa varsa
+`/SMask`) ve `imagedoc.py` (bir görüntü dosyasını kare başına bir sayfa olan PDF gibi
+göstermek). Çekirdek tarafı hazır: `insert::add_image` ve `objinfo::ImageInfo` duruyor,
+eksik olan tek şey piksel veren bir çözücü.
+
+**Açık karar** (B0/2b'ye başlamadan sorulacak): `image` crate'i alınsın mı (bağımlılık
+artar, Python/Pillow ile aynı sonucu vermesi garanti değil), yoksa JPEG olduğu gibi
+gömülüp yalnızca PNG kendimiz mi çözülsün? B0/3 ve B0/4 bu karara bağlı değil, o yüzden
+sıra onlara geçti.
 
 ## Ne kadarı kaldı
 
@@ -181,7 +221,7 @@ Python tarafında program kodu ~8.075 satır (çekirdek 2.121 + arayüz 5.944 + 
 
 | Alan | Durum |
 |---|---|
-| Çekirdek (`core/`, 2.121 satır) | **%96 bitti** — yalnızca `imagedoc.py` (92 satır) kaldı, B0/2'ye bağlı |
+| Çekirdek (`core/`, 2.121 satır) | **%96 bitti** — yalnızca `imagedoc.py` (92 satır) kaldı, B0/2b'ye bağlı |
 | Belge katmanı (`ui/document.py`) | saf parçaları bitti (`pagerange.rs`); `Document` B0/3, PDFium B0/4 |
 | Yazdırma (`ui/printing.py`, 198 satır) | yerleşim aritmetiği **bitti** (`pdftouch-print`); Qt/yazıcı yarısı B6 |
 | Ayarlar (`ui/settings.py`, 88 satır) | anahtar adları **bitti** (`pdftouch-settings`); depolama B5 |
@@ -198,7 +238,7 @@ Python testlerinin gerçek konumu `src/tests/`. Satır sayıları Python dosyala
 | Python testi | Satır | Rust karşılığı / bağlı aşama |
 |---|---:|---|
 | `test_clipboard.py` | 216 | `pdftouch-core/tests/clipboard.rs` |
-| `test_image.py` | 186 | yok — B0/2 (görüntü çözme); yapıştırma kısımları B6/B7 |
+| `test_image.py` | 186 | yok — B0/2b (görüntü çözme); yapıştırma kısımları B6/B7 |
 | `test_insert.py` | 197 | `pdftouch-core/tests/insert.rs`, `tests/truetype.rs` |
 | `test_lexer.py` | 51 | `pdftouch-core/tests/lexer.rs`, `tests/interpreter.rs` |
 | `test_overlay.py` | 115 | yok — B0/4 (PDFium render, kaplamalar) |
@@ -255,6 +295,11 @@ Python testlerinin gerçek konumu `src/tests/`. Satır sayıları Python dosyala
     Gerçek bir belgenin çok üstünde; bu, Rust'ın bilinçli olarak **daha katı** olduğu
     tek yer.
 
+11. **Sayfanın `/Font` kovasındaki dolaysız font sözlüğü** (indirekt olmayan): Python
+    onu da kendi gömüsü sayıp yeniden kullanır, Rust atlar ve yeni bir gömü yazar. Kaynak
+    tutamacı nesne numarasıdır (6. değişmez: `Copy` olmak zorunda), dolaysız bir sözlüğün
+    numarası yoktur. Zararı gömünün bir kez daha yazılması; testle korunuyor.
+
 ## A5'ten sonra düzeltilecek (şimdi bilinçli olarak Python'la aynı bırakıldı)
 
 Bunlar Python'da da var; şimdi düzeltilse bayt birebir karşılaştırma bozulur ve
@@ -290,7 +335,7 @@ var; her biri tek satırlık yeniden üretme komutuyla.
 ## Nasıl doğrulanır
 
 ```
-Derle.bat                                     (fmt + clippy -D warnings + 328 test + release)
+Derle.bat                                     (fmt + clippy -D warnings + 341 test + release)
 python tools\karsilastir_lexer.py       %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_yorumlayici.py %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_editor.py      %TEMP%\pdftouch-dogrulama
@@ -299,7 +344,8 @@ python tools\karsilastir_objinfo.py    %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_truetype.py   %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_insert.py     %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_clipboard.py %TEMP%\pdftouch-dogrulama
+python tools\karsilastir_gomme.py     %TEMP%\pdftouch-dogrulama
 ```
-Sekizi de `FARK YOK` demeli; `lexer` ve `fontlar` ek olarak "bilinen sapma" satırı basar
-(2 satır / 1050 satır) ve `GERCEK FARK YOK` ile biter.
+Dokuzu da `FARK YOK` demeli; `lexer`, `fontlar` ve `gomme` ek olarak "bilinen sapma" satırı basar
+(2 / 1050 / 6 satır) ve `GERCEK FARK YOK` ile biter.
 `cargo` PATH'te değilse: `$env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"`.

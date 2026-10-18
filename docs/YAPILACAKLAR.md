@@ -20,7 +20,8 @@ Biten işler `git log`'da ve testlerde. Python sürümü (`C:\DEPO-1\FIXED\pl\Ph
 | A4/5 `clipboard` | **bitti** | 198 vakada karşılaştırıldı, fark yok — **A4 kapandı** |
 | A5 ölçüm ve rapor | **bitti** | Sentetik derlemde Python/Rust hız ve satır sayısı ölçüldü; dağıtım boyutu B8'e bırakıldı |
 | B0/1 nesne modeli | **bitti** | `pdftouch-pdf` crate'i: `Resources` + `PageModel`'in `lopdf` uygulaması, 22 test |
-| B0/2 font gömme + görüntü | bekliyor | `truetype::embedding()` sözlüklerinin yazılması, `find_embedded`, `imagedoc.py` |
+| B0/2a font gömme | **bitti** | `embed.rs`: Type0/CIDFont/tanımlayıcı sözlükleri + `find_embedded`; 13 test, `karsilastir_gomme.py` |
+| B0/2b görüntü | **sonraya bırakıldı** | görüntü XObject'i (`image_xobject`) + `imagedoc.py`; çözücü kararı açık (aşağıda) |
 | B0/3 belge katmanı | bekliyor | `Document`: sürüm/`epoch`, geri alma, sayfa işlemleri, kaydetme |
 | B0/4 PDFium | bekliyor | render, nesne sınırları, `_single_page` kaplamaları, `vendor/pdfium.dll` |
 | B1–B8 arayüz | bekliyor | `egui` kabuk, sayfa görünümü, paneller, yazdırma, pano, paketleme |
@@ -40,12 +41,13 @@ izleyerek bulur), `add_resource`, `resource`, `add_clip_resource`, `alpha_state`
 
 **B0/1'de bilinçli olarak yapılmayanlar** (sırası geldi, aşağıdaki maddelerde):
 
-- **Font gömme.** `truetype::embedding()` Type0 sözlüğünün bütün sayılarını hesaplıyor,
-  `Type0Embedding::matches` eski gömüyü tanıma kuralını tutuyor; kalan iş sözlükleri
-  `lopdf` nesnesi olarak **yazmak** ve sayfaları gezerek `matches`'i sormak
-  (`find_embedded`). → **B0/2**
-- **Görüntü dosyasını çözüp XObject kurmak** (Pillow → `image` crate) ve `imagedoc.py`.
-  → **B0/2**
+- ~~**Font gömme.**~~ **bitti** (B0/2a): `embed.rs` sözlükleri yazıyor, `find_embedded`
+  sayfaları gezip çekirdeğin `Type0Embedding::matches` kuralını soruyor,
+  `PdfFile::embed_font` ikisini birleştirip `insert::add_text`'in tutamacını veriyor.
+- **Görüntü dosyasını çözüp XObject kurmak** ve `imagedoc.py`. → **B0/2b**, bilinçli
+  olarak sonraya bırakıldı (kullanıcı kararı 2026-10-18: her şey tek seferde geçmek
+  zorunda değil). **Açık karar:** `image` crate'i mi alınacak, yoksa JPEG olduğu gibi
+  gömülüp yalnızca PNG mi kendimiz çözeceğiz? Ayrıntı: `docs/DURUM.md`.
 - **Sayfa işlemleri** (ekle/sil/çoğalt/taşı/döndür/sayfa düzeni), geri alma yığınları,
   `page_version`/`epoch`, belge bilgisi (`/Info`), sayfa çıkarma. → **B0/3**
 - **PDFium**: render, nesne sınırları, `editable()` (1. değişmez: nesne sırası),
@@ -55,7 +57,7 @@ izleyerek bulur), `add_resource`, `resource`, `add_clip_resource`, `alpha_state`
 
 ## Çekirdekte henüz karşılığı olmayanlar
 
-- `imagedoc.py` (B0/2).
+- `imagedoc.py` ve görüntü XObject'i (B0/2b, sonraya bırakıldı).
 - `document.py`'nin belge katmanı: geri alma, sayfa işlemleri, kaplamalar (B0/3, B0/4).
   Saf parçaları (`parse_page_range`, `PageSize`, `Anchor`, `InfoField`) bitti:
   `crates/pdftouch-core/src/pagerange.rs`.

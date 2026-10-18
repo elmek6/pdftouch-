@@ -11,9 +11,10 @@ use std::rc::Rc;
 
 use pdftouch_core::clipboard::DocumentId;
 use pdftouch_core::editor::{EditError, PageEditor};
+use pdftouch_core::truetype::{TrueTypeError, TrueTypeFont};
 
 use crate::page::PageSurface;
-use crate::workspace::{PdfWorkspace, SharedDocument};
+use crate::workspace::{PdfWorkspace, ResourceHandle, SharedDocument};
 
 /// What can go wrong between a file on disk and a page the core can edit.
 #[derive(Debug)]
@@ -26,6 +27,8 @@ pub enum FileError {
     NoSuchPage(usize),
     /// The page's content stream could not be read as PDF content.
     Content(EditError),
+    /// The font cannot be read or its licence forbids embedding.
+    Font(TrueTypeError),
 }
 
 impl std::fmt::Display for FileError {
@@ -35,6 +38,7 @@ impl std::fmt::Display for FileError {
             Self::Io(error) => write!(f, "{error}"),
             Self::NoSuchPage(page) => write!(f, "the document has no page {}", page + 1),
             Self::Content(error) => write!(f, "{error}"),
+            Self::Font(error) => write!(f, "{error}"),
         }
     }
 }
@@ -50,6 +54,12 @@ impl From<lopdf::Error> for FileError {
 impl From<io::Error> for FileError {
     fn from(error: io::Error) -> Self {
         Self::Io(error)
+    }
+}
+
+impl From<TrueTypeError> for FileError {
+    fn from(error: TrueTypeError) -> Self {
+        Self::Font(error)
     }
 }
 
@@ -171,6 +181,17 @@ impl PdfFile {
         let surface = self.surface(page)?;
         let content = surface.content();
         Ok(PageEditor::new(surface, content)?)
+    }
+
+    /// Embed a whole TrueType font as a Type0 font and hand back the resource handle
+    /// [`pdftouch_core::insert::add_text`] takes.
+    ///
+    /// A font this program already embedded in this file is used again, so inserting text
+    /// twice with the same font does not carry the font program twice.
+    pub fn embed_font(&self, font: &TrueTypeFont) -> Result<ResourceHandle> {
+        let embedding = pdftouch_core::truetype::embedding(font)?;
+        let object = crate::embed::embed(&mut self.file.borrow_mut(), &embedding);
+        Ok(ResourceHandle::new(self.id, object))
     }
 
     /// The file as bytes, which is exactly what a save would write.

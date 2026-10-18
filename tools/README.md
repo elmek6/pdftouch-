@@ -18,12 +18,12 @@ python tools\karsilastir_objinfo.py    %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_truetype.py   %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_insert.py     %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_clipboard.py %TEMP%\pdftouch-dogrulama
+python tools\karsilastir_gomme.py     %TEMP%\pdftouch-dogrulama
 ```
 
 Verilen klasöre vaka dosyaları yazılır (`corpus*`), sonra Rust tarafı
-`cargo run --release --example dump_{tokens,objects,edits,fonts,objinfo,truetype,inserts,clips}`
-ile
-çağrılır. Argüman
+`cargo run --release --example dump_{tokens,objects,edits,fonts,objinfo,truetype,inserts,clips,gomme}`
+ile çağrılır (`dump_gomme` `pdftouch-pdf` crate'inde, `-p pdftouch-pdf` ile). Argüman
 verilmezse geçerli klasör kullanılır — **proje klasörüne çöp bırakmamak için bir
 geçici klasör ver.**
 
@@ -38,6 +38,7 @@ karsilastir_objinfo.py      -> "FARK YOK"
 karsilastir_truetype.py     -> "FARK YOK"
 karsilastir_insert.py       -> "FARK YOK"
 karsilastir_clipboard.py    -> "FARK YOK"
+karsilastir_gomme.py        -> "bilinen sapma (docs/DURUM.md): 6 satir" + "GERCEK FARK YOK"
 ```
 
 Bilinen sapmalar `docs/DURUM.md`'de listelidir ve lexer betiğindeki
@@ -68,8 +69,8 @@ bilinen sapma olarak duruyorlar.
 üretir (`build_ttf` / `build_ttc`); sistemden ya da dışarıdan hiçbir font okunmaz. Bozuk
 vakalar bu fontların kırpılması ya da tek tek baytlarının değiştirilmesiyle kurulur.
 Yüklenemeyen fontta yalnızca **başarısızlık** karşılaştırılır, gerekçesi değil.
-`find_embedded`'in sayfa gezen kısmı PDF nesne modeli istediği için derlemde yok; kuralı
-Rust'ta `Type0Embedding::matches` olarak duruyor ve birim testleriyle korunuyor.
+`find_embedded`'in sayfa gezen kısmı ve yazılan sözlükler bu betikte değil,
+`karsilastir_gomme.py`'de karşılaştırılır (B0/2'de geldi).
 
 `karsilastir_insert.py` vakaları sayfa kurulumu x içerik akışı x ekleme işleminin çapraz
 çarpımıdır. Sayfa kurulumları `/Fpe1`, `/Impe1` adlarını dolu bırakarak yeni kaynağın
@@ -89,6 +90,19 @@ burada **hangi** kaynağın **hangi adı** aldığı karşılaştırılır. Dök
 Python'un `_alpha_state` kuralını birebir taklit eder (`/GSaN` yürü, eşleşeni yeniden
 kullan, yoksa ekle) — yoksa üç kez yapıştırmada adlar ayrışır.
 
+`karsilastir_gomme.py` (B0/2) iki şeyi karşılaştırır: (1) bir fontun boş bir PDF'e
+gömülmesiyle **yazılan sözlük ağacı** — Type0 fontu, soyundan gelen CIDFont, font
+tanımlayıcısı, `/FontFile2` ve `/ToUnicode` akışları, anahtarlar sıralanmış ve akışlar
+çözülmüş olarak; (2) içinde zaten bir gömü olan 11 dosyada `find_embedded`'in cevabı
+(işaret yok, eski sürümün işaret adı, bozulmuş `/Length1`, soyu olmayan Type0, Type1,
+başka font, iki font, yalnızca ikinci sayfa, `/Pages`'ten miras). Fontlar `ttf_util.py`
+ile kodla üretilir, vaka PDF'leri betikte pikepdf ile kurulur. Üç sözleşmesi var:
+`/Length`, `/Filter` ve `/DecodeParms` karşılaştırılmaz (Rust font programını kendisi
+sıkıştırıyor, pikepdf bunu kaydetmeye bırakıyor — önemli olan akışın baytları); nesne
+numaraları karşılaştırılmaz, bulunan gömü `/BaseFont` + `/Length1` ile adlandırılır;
+gömülemeyen fontta yalnızca başarısızlık karşılaştırılır. Bilinen sapma: tam sayı olan
+`/ItalicAngle` Rust'ta tam sayı yazılır (DURUM.md'deki 9. sapma, 6 satır).
+
 ## Son doğrulama turu (2026-10-18)
 
 Sekiz betik sırasıyla çalıştırıldı; tümü `exit=0` ile tamamlandı. Bilinen sapmalar ayrı
@@ -104,3 +118,4 @@ sayılmıştır, gerçek fark yoktur.
 | `karsilastir_truetype.py` | 46 vaka / 580 satır | **FARK YOK** |
 | `karsilastir_insert.py` | 1.560 vaka / 4.460 satır | **FARK YOK** |
 | `karsilastir_clipboard.py` | 198 vaka / 1.095 satır | **FARK YOK** |
+| `karsilastir_gomme.py` (B0/2'de eklendi) | 7 font + 11 vaka / 304 satır | 6 bilinen sapma satırı; **GERCEK FARK YOK** |
