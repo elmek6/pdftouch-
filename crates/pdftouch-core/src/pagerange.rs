@@ -57,7 +57,7 @@ pub enum Anchor {
 }
 
 /// A standard PDF document information field.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum InfoField {
     /// Document title.
     Title,
@@ -74,6 +74,16 @@ pub enum InfoField {
 }
 
 impl InfoField {
+    /// Every field, in the order a document information panel lists them.
+    pub const ALL: [Self; 6] = [
+        Self::Title,
+        Self::Author,
+        Self::Subject,
+        Self::Keywords,
+        Self::Producer,
+        Self::Creator,
+    ];
+
     /// The field's title-cased display label.
     pub const fn label(self) -> &'static str {
         match self {

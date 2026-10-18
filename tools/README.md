@@ -19,10 +19,11 @@ python tools\karsilastir_truetype.py   %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_insert.py     %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_clipboard.py %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_gomme.py     %TEMP%\pdftouch-dogrulama
+python tools\karsilastir_belge.py     %TEMP%\pdftouch-dogrulama
 ```
 
 Verilen klasöre vaka dosyaları yazılır (`corpus*`), sonra Rust tarafı
-`cargo run --release --example dump_{tokens,objects,edits,fonts,objinfo,truetype,inserts,clips,gomme}`
+`cargo run --release --example dump_{tokens,objects,edits,fonts,objinfo,truetype,inserts,clips,gomme,belge}`
 ile çağrılır (`dump_gomme` `pdftouch-pdf` crate'inde, `-p pdftouch-pdf` ile). Argüman
 verilmezse geçerli klasör kullanılır — **proje klasörüne çöp bırakmamak için bir
 geçici klasör ver.**
@@ -39,6 +40,7 @@ karsilastir_truetype.py     -> "FARK YOK"
 karsilastir_insert.py       -> "FARK YOK"
 karsilastir_clipboard.py    -> "FARK YOK"
 karsilastir_gomme.py        -> "bilinen sapma (docs/DURUM.md): 6 satir" + "GERCEK FARK YOK"
+karsilastir_belge.py        -> "bilinen sapma (docs/DURUM.md): 10 satir" + "GERCEK FARK YOK"
 ```
 
 Bilinen sapmalar `docs/DURUM.md`'de listelidir ve lexer betiğindeki
@@ -103,6 +105,19 @@ numaraları karşılaştırılmaz, bulunan gömü `/BaseFont` + `/Length1` ile a
 gömülemeyen fontta yalnızca başarısızlık karşılaştırılır. Bilinen sapma: tam sayı olan
 `/ItalicAngle` Rust'ta tam sayı yazılır (DURUM.md'deki 9. sapma, 6 satır).
 
+`karsilastir_belge.py` (B0/3) bir PDF ile bir **işlem listesini** iki tarafta da işler
+(`NNNNN.pdf` + `NNNNN.txt`) ve her işlemden sonra belgenin bütün durumunu basar: sayfa
+sayısı, her sayfanın içerik akışı (hex, bayt birebir), kutuları, `/Rotate`'i, sayfa
+sürümü, belge bilgisi alanları, kirlilik, sürüm, epoch ve geri al/ileri al durumu.
+17 vaka: düzenleme + geri al/ileri al, boş sayfa, silme, çoğaltma, taşıma, döndürme, üç
+çapa, sığdırma, dönmüş sayfada kurulum, sayfa düzeni, belge bilgisi, mirasla gelen
+kutular, karışık uzun senaryo. Dört sözleşmesi var: **PDFium yok** (render ve nesne
+sınırları B0/4'te gelir, karşılaştırmaya girmez); başarısız işlemde yalnızca
+başarısızlık karşılaştırılır; nesne numaraları ve dosya baytları karşılaştırılmaz
+(DURUM.md'deki 8. sapma) ama içerik akışları bayt birebir karşılaştırılır; kutular dört
+ondalığa yuvarlanır. Bilinen sapma: tam kopya iki sayfanın yer değiştirmesi
+(DURUM.md'deki 12. sapma, 10 satır).
+
 ## Son doğrulama turu (2026-10-18)
 
 Sekiz betik sırasıyla çalıştırıldı; tümü `exit=0` ile tamamlandı. Bilinen sapmalar ayrı
@@ -119,3 +134,4 @@ sayılmıştır, gerçek fark yoktur.
 | `karsilastir_insert.py` | 1.560 vaka / 4.460 satır | **FARK YOK** |
 | `karsilastir_clipboard.py` | 198 vaka / 1.095 satır | **FARK YOK** |
 | `karsilastir_gomme.py` (B0/2'de eklendi) | 7 font + 11 vaka / 304 satır | 6 bilinen sapma satırı; **GERCEK FARK YOK** |
+| `karsilastir_belge.py` (B0/3'te eklendi) | 17 vaka / 633 satır | 10 bilinen sapma satırı; **GERCEK FARK YOK** |

@@ -1,4 +1,4 @@
-# DURUM — nerede kaldık (2026-10-18, B0/2a font gömme bitti)
+# DURUM — nerede kaldık (2026-10-18, B0/3 belge katmanı bitti)
 
 Yeni bir oturum bu dosyayı okuyarak kaldığı yerden devam edebilir. Sıra:
 **.claude/CLAUDE.md** (kurallar) → **bu dosya** (durum) → **RUST_GECIS.md** (şartname)
@@ -14,11 +14,12 @@ Python/PySide6 PDF nesne düzenleyicisinin (`C:\DEPO-1\FIXED\pl\Phyton\PDFTouch`
 ~7.900 satır) Rust'a yeniden yazımı. Qt'siz çekirdeğin **lexer, interpreter, editor**,
 **fonts**, **objinfo**, **truetype**, **insert** ve **clipboard** katmanları bitti, yani
 **A4 kapandı**; hepsinin Python sürümüyle davranış olarak birebir aynı olduğu
-karşılaştırmayla kanıtlandı. **341 test** geçiyor. A5 ölçümü de bitti; Yol B başladı:
+karşılaştırmayla kanıtlandı. **373 test** geçiyor. A5 ölçümü de bitti; Yol B başladı:
 **B0/1** ile PDF nesne modeli `lopdf` üzerinden bağlandı, yani A4 boyunca trait
 sınırında bekleyen `Resources` ve `PageModel` artık gerçek bir dosyayla çalışıyor;
-**B0/2a** ile de font gömme kapandı — bir TrueType fontu artık gerçekten dosyaya
-yazılıyor ve eski gömü bulunup yeniden kullanılıyor.
+**B0/2a** ile font gömme kapandı — bir TrueType fontu artık gerçekten dosyaya
+yazılıyor ve eski gömü bulunup yeniden kullanılıyor — **B0/3** ile de belge katmanı:
+sayfa işlemleri, geri alma yığınları, sürüm sayaçları ve kaydetme.
 Henüz çalıştırılabilir bir program **yok** — arayüz B1'de gelir. Python sürümü çalışan yedek olarak duruyor ve
 **değiştirilmiyor** (tek istisna: istenerek eklenen rapor dosyası, aşağıda).
 
@@ -50,10 +51,11 @@ Henüz çalıştırılabilir bir program **yok** — arayüz B1'de gelir. Python
 | A5 ölçüm raporu | `cdd9461` | sentetik derlem; çözümleme 3,2×, düzenleme 9,1× |
 | B0/1 nesne modeli (`pdftouch-pdf`) | `176e057` | 22 test; dosyalar test içinde kodla üretiliyor |
 | B0/2a font gömme (`embed.rs`) | bu commit | `karsilastir_gomme.py`: 7 font + 11 vaka / 304 satır, 1 bilinen sapma |
+| B0/3 belge katmanı (`pdftouch-doc`) | bu commit | `karsilastir_belge.py`: 17 vaka / 633 satır, 1 bilinen sapma |
 | Avare işler AV-1…AV-6 (B6 yazdırma yerleşimi, B5 ayar anahtarları, `pagerange`, doğrulama turu, ikon iskeleti, test envanteri) | `ff3fcea` | +19 test; yerleşim ve anahtar adları Python'la karşılaştırıldı |
 
 A2 iptal edildiği için sıra A0 → A1 → A3 → A4 → A5 (**hepsi bitti**) → **Yol B**,
-şu an B0/2a bitti, sırada **B0/3** (belge katmanı); B0/2b (görüntü çözme) bilinçli
+şu an B0/3 bitti, sırada **B0/4** (PDFium); B0/2b (görüntü çözme) bilinçli
 olarak sonraya bırakıldı.
 
 ## Dosya düzeni
@@ -82,7 +84,8 @@ crates/pdftouch-core/
   src/pagerange.rs              parse_page_range, PageSize, Anchor, InfoField (AV-3)
   examples/dump_*.rs            karşılaştırma dökümcüleri (7 tane)
   tests/*.rs                    testlerin çoğu (9 dosya)
-crates/pdftouch-pdf/            lopdf üzerine nesne modeli (convert, workspace, page, file, embed)
+crates/pdftouch-pdf/            lopdf üzerine nesne modeli (convert, workspace, page, pages, file, embed)
+crates/pdftouch-doc/            belge katmanı: geri alma, sayfa işlemleri, sürüm sayaçları (B0/3)
 crates/pdftouch-print/          Qt'siz yazdırma yerleşimi — B6'nın yarısı (AV-1)
 crates/pdftouch-settings/       tipli ayar anahtarları, Python'daki saklanan adlar (AV-2)
 assets/icons/                   FatCow atıf metni; ikon dosyaları kullanıcı onayıyla gelir (AV-5)
@@ -196,7 +199,49 @@ Doğrulama yeni bir betikte: `tools/karsilastir_gomme.py` + `examples/dump_gomme
 sonucu vermesi garanti edilemez. Buna rağmen lopdf geçişli olarak **58 crate** getiriyor;
 `pdftouch-core` hâlâ **sıfır bağımlılıkta**.
 
-Sırada (bu commit'ten sonra) **B0/3**: belge katmanı.
+Bunun üstüne B0/3'te belge katmanı geldi (aşağıda).
+
+## B0/3 bitti — belge katmanı
+
+Yeni crate **`crates/pdftouch-doc`** (`Document`) ve nesne modeli tarafında
+**`pdftouch-pdf/src/pages.rs`**. İş bölümü: sayfa ağacı cerrahisi `pages.rs`'te,
+geri alma/sürüm/kaydetme `Document`'ta — `lib.rs`'in B0/1'de verdiği söz böyleydi.
+
+**İki tür değişiklik, iki tür geri alma adımı** (4. ve 5. değişmez):
+
+- **Tek sayfa düzenlemesi** (`Document::edit`): adım o sayfanın içerik akışı baytları +
+  kendi sayfa kutuları. Yalnızca o sayfanın sürümü artar, epoch artmaz, öteki sayfaların
+  render önbelleği geçerli kalır. Değişiklik hata verirse sayfa eski haline döner.
+- **Sayfa işlemi** (`Document::page_op`): adım bütün dosyanın baytları. Sayfa indeksleri
+  kaydığı için **bütün editörler atılır** ve epoch artar. Hiçbir şey değişmediyse
+  (kaydedilen baytlar aynıysa) adım kaydedilmez — Python'un kuralı.
+
+Sayfa işlemleri: boş sayfa ekleme, başka dosyadan sayfa ekleme (diskten de), silme
+(en az bir sayfa kalır), çoğaltma (kopya kendi içerik akışını sahiplenir, biri
+düzenlenince öteki değişmez), taşıma, döndürme (yalnızca 90'ın katları), sayfa kurulumu
+(üç çapa + içeriği `q ... cm`/`Q` ile sığdırma), sayfa düzeni, belge bilgisi (`/Info`,
+Latin-1 dışı metin UTF-16'ya gider), sayfa çıkarma ve kaydetme.
+
+**Sayfa ağacı düzleştirilir**: bir işlemden önce sayfanın miras aldığı `/Resources`,
+`/MediaBox`, `/CropBox`, `/Rotate` sayfanın kendisine yazılır, sonra tek bir `/Pages`
+düğümü kurulur. Böylece bir sayfa taşındığında ya da kardeşi silindiğinde aynı görünür.
+pikepdf (qpdf) bunu dosyayı açar açmaz yapıyor; biz ilk işlemde yapıyoruz — görünen kutu
+ikisinde de aynı, `page_boxes_effective` bu soruyu soruyor.
+
+**`PdfFile::reload`** eklendi: geri alma dosyayı baytlardan yeniden kuruyor ama
+**kimliğini korumak zorunda** — pano bir belgeden kopyalandığını hatırlıyor, geri
+almadan sonra o belge hâlâ aynı belge. Testle korunuyor.
+
+Render tarafı **`Viewer` trait'inin** arkasında duruyor (`page_changed`/`file_changed`);
+B0/4'te PDFium onu dolduracak. `page_changed` "tek sayfayı kendi başıma gösteremedim"
+diyebilir, o zaman belge bütün dosyayı yeniden yükletir — Python'un kaplama (overlay)
+başarısız olunca yaptığı şey.
+
+Doğrulama: `tools/karsilastir_belge.py` + `examples/dump_belge.rs`. 17 vakada
+(düzenleme, geri al/ileri al, ekle/sil/çoğalt/taşı/döndür, çapa, sığdırma, dönmüş sayfa,
+düzen, bilgi, miras, karışık) her işlemden sonra sayfa sayısı, her sayfanın içerik akışı
+(bayt birebir), kutuları, `/Rotate`'i, sayfa sürümü, bilgi alanları, kirlilik, sürüm,
+epoch ve geri al/ileri al durumu karşılaştırıldı: 633 satır, 1 bilinen sapma.
 
 ## B0/2b bilinçli olarak sonraya bırakıldı — görüntü çözme
 
@@ -212,8 +257,8 @@ eksik olan tek şey piksel veren bir çözücü.
 
 **Açık karar** (B0/2b'ye başlamadan sorulacak): `image` crate'i alınsın mı (bağımlılık
 artar, Python/Pillow ile aynı sonucu vermesi garanti değil), yoksa JPEG olduğu gibi
-gömülüp yalnızca PNG kendimiz mi çözülsün? B0/3 ve B0/4 bu karara bağlı değil, o yüzden
-sıra onlara geçti.
+gömülüp yalnızca PNG kendimiz mi çözülsün? B0/3 bu karara bağlı değildi ve bitti; B0/4
+de değil, sıra ona geçti.
 
 ## Ne kadarı kaldı
 
@@ -222,11 +267,11 @@ Python tarafında program kodu ~8.075 satır (çekirdek 2.121 + arayüz 5.944 + 
 | Alan | Durum |
 |---|---|
 | Çekirdek (`core/`, 2.121 satır) | **%96 bitti** — yalnızca `imagedoc.py` (92 satır) kaldı, B0/2b'ye bağlı |
-| Belge katmanı (`ui/document.py`) | saf parçaları bitti (`pagerange.rs`); `Document` B0/3, PDFium B0/4 |
+| Belge katmanı (`ui/document.py`) | **Qt'siz yarısı bitti** (`pdftouch-doc`); PDFium yarısı (render, nesne sınırları, kaplamalar) B0/4 |
 | Yazdırma (`ui/printing.py`, 198 satır) | yerleşim aritmetiği **bitti** (`pdftouch-print`); Qt/yazıcı yarısı B6 |
 | Ayarlar (`ui/settings.py`, 88 satır) | anahtar adları **bitti** (`pdftouch-settings`); depolama B5 |
 | Arayüzün geri kalanı (`ui/`, ~5.600 satır) | **%0** — B1–B8 |
-| **Toplam** | kabaca **%30** |
+| **Toplam** | kabaca **%35** |
 
 Satır sayısı yanıltıcı olabilir: çekirdek işin **zor** kısmıydı (PDF içerik akışı
 cerrahisi, font gömme, 7 değişmez), arayüz hacimli ama daha düz bir iş.
@@ -242,7 +287,7 @@ Python testlerinin gerçek konumu `src/tests/`. Satır sayıları Python dosyala
 | `test_insert.py` | 197 | `pdftouch-core/tests/insert.rs`, `tests/truetype.rs` |
 | `test_lexer.py` | 51 | `pdftouch-core/tests/lexer.rs`, `tests/interpreter.rs` |
 | `test_overlay.py` | 115 | yok — B0/4 (PDFium render, kaplamalar) |
-| `test_pages.py` | 192 | kısmi — `src/pagerange.rs` birim testleri; sayfa işlemleri B0/3 |
+| `test_pages.py` | 192 | `pdftouch-doc/tests/document.rs` + `src/pagerange.rs` |
 | `test_printing.py` | 253 | kısmi — `pdftouch-print/tests/printing.rs`; yazıcı/iletişim kutusu B6 |
 | `test_shell_integration.py` | 117 | yok — B8 (Windows kabuk/kayıt defteri) |
 | `test_surgical.py` | 239 | kısmi — `tests/editor.rs`, `tests/interpreter.rs`; PDFium sırası B0/4 |
@@ -300,6 +345,13 @@ Python testlerinin gerçek konumu `src/tests/`. Satır sayıları Python dosyala
     tutamacı nesne numarasıdır (6. değişmez: `Copy` olmak zorunda), dolaysız bir sözlüğün
     numarası yoktur. Zararı gömünün bir kez daha yazılması; testle korunuyor.
 
+12. **Birbirinin bayt birebir kopyası olan iki sayfanın yerini değiştirmek**: "hiçbir şey
+    değişmedi" sınavı iki tarafta da kaydedilen dosya baytlarının karşılaştırılmasıdır,
+    ama yazıcılar farklı. qpdf nesneleri sayfa sırasına göre yeniden numaralandırdığı
+    için aynı iki sayfanın yeri değişince dosya aynı kalır (Python adım kaydetmez),
+    `lopdf`'te kalmaz (Rust adım kaydeder). Kuralın kendisi aynı; yalnızca tam kopya
+    sayfalarda görülür. `karsilastir_belge.py` bunu bilinen sapma olarak ayrı sayar.
+
 ## A5'ten sonra düzeltilecek (şimdi bilinçli olarak Python'la aynı bırakıldı)
 
 Bunlar Python'da da var; şimdi düzeltilse bayt birebir karşılaştırma bozulur ve
@@ -335,7 +387,7 @@ var; her biri tek satırlık yeniden üretme komutuyla.
 ## Nasıl doğrulanır
 
 ```
-Derle.bat                                     (fmt + clippy -D warnings + 341 test + release)
+Derle.bat                                     (fmt + clippy -D warnings + 373 test + release)
 python tools\karsilastir_lexer.py       %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_yorumlayici.py %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_editor.py      %TEMP%\pdftouch-dogrulama
@@ -345,7 +397,8 @@ python tools\karsilastir_truetype.py   %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_insert.py     %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_clipboard.py %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_gomme.py     %TEMP%\pdftouch-dogrulama
+python tools\karsilastir_belge.py     %TEMP%\pdftouch-dogrulama
 ```
-Dokuzu da `FARK YOK` demeli; `lexer`, `fontlar` ve `gomme` ek olarak "bilinen sapma" satırı basar
-(2 / 1050 / 6 satır) ve `GERCEK FARK YOK` ile biter.
+Onu da `FARK YOK` demeli; `lexer`, `fontlar`, `gomme` ve `belge` ek olarak "bilinen sapma" satırı basar
+(2 / 1050 / 6 / 10 satır) ve `GERCEK FARK YOK` ile biter.
 `cargo` PATH'te değilse: `$env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"`.

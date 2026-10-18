@@ -28,9 +28,11 @@ pub mod convert;
 pub mod embed;
 pub mod file;
 pub mod page;
+pub mod pages;
 pub mod workspace;
 
 pub use embed::{embed, find_embedded};
 pub use file::{FileError, PdfFile, Result};
 pub use page::PageSurface;
+pub use pages::{BlankPage, PageSetup};
 pub use workspace::{PdfWorkspace, ResourceHandle};

@@ -22,7 +22,7 @@ Biten işler `git log`'da ve testlerde. Python sürümü (`C:\DEPO-1\FIXED\pl\Ph
 | B0/1 nesne modeli | **bitti** | `pdftouch-pdf` crate'i: `Resources` + `PageModel`'in `lopdf` uygulaması, 22 test |
 | B0/2a font gömme | **bitti** | `embed.rs`: Type0/CIDFont/tanımlayıcı sözlükleri + `find_embedded`; 13 test, `karsilastir_gomme.py` |
 | B0/2b görüntü | **sonraya bırakıldı** | görüntü XObject'i (`image_xobject`) + `imagedoc.py`; çözücü kararı açık (aşağıda) |
-| B0/3 belge katmanı | bekliyor | `Document`: sürüm/`epoch`, geri alma, sayfa işlemleri, kaydetme |
+| B0/3 belge katmanı | **bitti** | `pdftouch-doc`: `Document` (geri alma, sayfa işlemleri, sürüm/`epoch`, kaydetme) + `pdftouch-pdf/pages.rs`; 32 test, `karsilastir_belge.py` |
 | B0/4 PDFium | bekliyor | render, nesne sınırları, `_single_page` kaplamaları, `vendor/pdfium.dll` |
 | B1–B8 arayüz | bekliyor | `egui` kabuk, sayfa görünümü, paneller, yazdırma, pano, paketleme |
 | Avare AV-1…AV-6 | **bitti** | `pdftouch-print` (B6 yerleşimi), `pdftouch-settings` (B5 adları), `pagerange.rs`, doğrulama turu, `assets/icons/` iskeleti, test envanteri |
@@ -48,8 +48,9 @@ izleyerek bulur), `add_resource`, `resource`, `add_clip_resource`, `alpha_state`
   olarak sonraya bırakıldı (kullanıcı kararı 2026-10-18: her şey tek seferde geçmek
   zorunda değil). **Açık karar:** `image` crate'i mi alınacak, yoksa JPEG olduğu gibi
   gömülüp yalnızca PNG mi kendimiz çözeceğiz? Ayrıntı: `docs/DURUM.md`.
-- **Sayfa işlemleri** (ekle/sil/çoğalt/taşı/döndür/sayfa düzeni), geri alma yığınları,
-  `page_version`/`epoch`, belge bilgisi (`/Info`), sayfa çıkarma. → **B0/3**
+- ~~**Sayfa işlemleri**, geri alma yığınları, `page_version`/`epoch`, belge bilgisi,
+  sayfa çıkarma.~~ **bitti** (B0/3): `pdftouch-pdf/src/pages.rs` + `pdftouch-doc`.
+  Render `Viewer` trait'inin arkasında bekliyor.
 - **PDFium**: render, nesne sınırları, `editable()` (1. değişmez: nesne sırası),
   `_single_page` kaplamaları ve `MAX_OVERLAYS`. → **B0/4**
 - Panonun Windows tarafı (`to_bytes`/`from_bytes`, düz metin ve tek görüntü biçimleri)
@@ -58,9 +59,8 @@ izleyerek bulur), `add_resource`, `resource`, `add_clip_resource`, `alpha_state`
 ## Çekirdekte henüz karşılığı olmayanlar
 
 - `imagedoc.py` ve görüntü XObject'i (B0/2b, sonraya bırakıldı).
-- `document.py`'nin belge katmanı: geri alma, sayfa işlemleri, kaplamalar (B0/3, B0/4).
-  Saf parçaları (`parse_page_range`, `PageSize`, `Anchor`, `InfoField`) bitti:
-  `crates/pdftouch-core/src/pagerange.rs`.
+- `document.py`'nin PDFium yarısı: render, nesne sınırları, `editable()`, kaplamalar
+  (B0/4). Qt'siz yarısı bitti (`pdftouch-doc`), saf parçaları `pagerange.rs`'te.
 - Arayüzün tamamı (`ui/`, ~5.600 satır). Yazdırmanın yerleşim yarısı ve ayar
   anahtarları avare işlerde geldi, kalanı B5/B6.
 

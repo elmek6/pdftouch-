@@ -29,6 +29,12 @@ pub enum FileError {
     Content(EditError),
     /// The font cannot be read or its licence forbids embedding.
     Font(TrueTypeError),
+    /// Every page would be gone; a document keeps at least one.
+    LastPage,
+    /// A document that was never saved needs a file name first.
+    NoPath,
+    /// A page can only be turned by a multiple of 90 degrees.
+    Rotation(i64),
 }
 
 impl std::fmt::Display for FileError {
@@ -39,6 +45,14 @@ impl std::fmt::Display for FileError {
             Self::NoSuchPage(page) => write!(f, "the document has no page {}", page + 1),
             Self::Content(error) => write!(f, "{error}"),
             Self::Font(error) => write!(f, "{error}"),
+            Self::LastPage => f.write_str("Cannot delete all pages; at least one must remain."),
+            Self::NoPath => f.write_str("A new document needs a file name"),
+            Self::Rotation(degrees) => {
+                write!(
+                    f,
+                    "Rotation must be a multiple of 90 degrees, not {degrees}"
+                )
+            }
         }
     }
 }
@@ -89,6 +103,7 @@ pub struct PdfFile {
     file: SharedDocument,
     workspace: PdfWorkspace,
     id: DocumentId,
+    password: String,
 }
 
 impl PdfFile {
@@ -112,10 +127,12 @@ impl PdfFile {
             max_decompressed_size: Some(MAX_STREAM),
             ..Default::default()
         };
-        Ok(Self::of(
+        let mut file = Self::of(
             workspace,
             lopdf::Document::load_mem_with_options(data, options)?,
-        ))
+        );
+        file.password = password.to_owned();
+        Ok(file)
     }
 
     /// Read a file from disk.
@@ -129,6 +146,7 @@ impl PdfFile {
             file: Rc::new(RefCell::new(file)),
             workspace: workspace.clone(),
             id: workspace.next_id(),
+            password: String::new(),
         }
     }
 
@@ -181,6 +199,30 @@ impl PdfFile {
         let surface = self.surface(page)?;
         let content = surface.content();
         Ok(PageEditor::new(surface, content)?)
+    }
+
+    /// Replace the file's contents with other bytes, keeping its identity.
+    ///
+    /// This is the Python original's `_load_bytes`, which undo of a page operation goes
+    /// through. The identity has to survive it: a clip remembers the document it was
+    /// copied from, and after an undo it is still the same document. Every surface and
+    /// editor built before this call is stale — the fifth invariant — so the document
+    /// layer drops them around it.
+    pub fn reload(&mut self, data: &[u8]) -> Result<()> {
+        let options = lopdf::LoadOptions {
+            password: (!self.password.is_empty()).then(|| self.password.clone()),
+            strict: false,
+            max_decompressed_size: Some(MAX_STREAM),
+            ..Default::default()
+        };
+        let fresh = lopdf::Document::load_mem_with_options(data, options)?;
+        *self.file.borrow_mut() = fresh;
+        Ok(())
+    }
+
+    /// The password the file was opened with, which a reload needs again.
+    pub fn password(&self) -> &str {
+        &self.password
     }
 
     /// Embed a whole TrueType font as a Type0 font and hand back the resource handle

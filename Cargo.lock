@@ -338,6 +338,15 @@ name = "pdftouch-core"
 version = "0.1.0"
 
 [[package]]
+name = "pdftouch-doc"
+version = "0.1.0"
+dependencies = [
+ "lopdf",
+ "pdftouch-core",
+ "pdftouch-pdf",
+]
+
+[[package]]
 name = "pdftouch-pdf"
 version = "0.1.0"
 dependencies = [

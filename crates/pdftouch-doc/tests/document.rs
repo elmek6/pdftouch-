@@ -1,0 +1,760 @@
+//! The open document: page operations, undo steps, the version counters and saving.
+//!
+//! Every file these tests read is built here in code; nothing is read from disk except
+//! files these tests have just written themselves.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use pdftouch_core::editor::PathStyle;
+use pdftouch_core::pagerange::{Anchor, InfoField, PageSize};
+use pdftouch_doc::{Document, NoViewer, Viewer};
+use pdftouch_pdf::pages::{BlankPage, PageSetup};
+use pdftouch_pdf::{FileError, PdfFile, PdfWorkspace};
+
+// --------------------------------------------------------------------- building files
+
+/// A content stream that draws one visible object, told apart by its coordinates.
+fn drawing(n: i64) -> String {
+    format!("0 0 1 RG {n} {n} m {} {} l S", n + 10, n + 10)
+}
+
+/// A file of `count` pages, each with its own resources and one drawn line.
+fn file_of(count: usize) -> Vec<u8> {
+    build(count, false)
+}
+
+/// A file of `count` pages whose `/Resources` sit on the `/Pages` node, so they inherit
+/// them — which is what the flattening has to deal with.
+fn file_inheriting(count: usize) -> Vec<u8> {
+    build(count, true)
+}
+
+fn build(count: usize, shared: bool) -> Vec<u8> {
+    let mut doc = lopdf::Document::with_version("1.7");
+    let pages_id = doc.new_object_id();
+    let mut page_ids = Vec::new();
+    for index in 0..count {
+        let content = doc.add_object(lopdf::Object::Stream(lopdf::Stream::new(
+            lopdf::Dictionary::new(),
+            drawing(index as i64 * 100).into_bytes(),
+        )));
+        let mut page = lopdf::Dictionary::new();
+        page.set("Type", lopdf::Object::Name(b"Page".to_vec()));
+        page.set("Parent", lopdf::Object::Reference(pages_id));
+        page.set("Contents", lopdf::Object::Reference(content));
+        if !shared {
+            page.set(
+                "MediaBox",
+                pdftouch_pdf::convert::box_array([0.0, 0.0, 200.0, 100.0]),
+            );
+            page.set(
+                "Resources",
+                lopdf::Object::Dictionary(lopdf::Dictionary::new()),
+            );
+        }
+        page_ids.push(doc.add_object(lopdf::Object::Dictionary(page)));
+    }
+    let mut tree = lopdf::Dictionary::new();
+    if shared {
+        tree.set(
+            "MediaBox",
+            pdftouch_pdf::convert::box_array([0.0, 0.0, 200.0, 100.0]),
+        );
+        let mut resources = lopdf::Dictionary::new();
+        resources.set("ProcSet", lopdf::Object::Name(b"PDF".to_vec()));
+        tree.set(
+            "Resources",
+            lopdf::Object::Reference(doc.add_object(lopdf::Object::Dictionary(resources))),
+        );
+    }
+    tree.set("Type", lopdf::Object::Name(b"Pages".to_vec()));
+    tree.set(
+        "Kids",
+        lopdf::Object::Array(
+            page_ids
+                .iter()
+                .map(|id| lopdf::Object::Reference(*id))
+                .collect(),
+        ),
+    );
+    tree.set("Count", lopdf::Object::Integer(page_ids.len() as i64));
+    doc.objects
+        .insert(pages_id, lopdf::Object::Dictionary(tree));
+    let mut catalog = lopdf::Dictionary::new();
+    catalog.set("Type", lopdf::Object::Name(b"Catalog".to_vec()));
+    catalog.set("Pages", lopdf::Object::Reference(pages_id));
+    let catalog_id = doc.add_object(lopdf::Object::Dictionary(catalog));
+    doc.trailer
+        .set("Root", lopdf::Object::Reference(catalog_id));
+    let mut out = Vec::new();
+    doc.save_to(&mut out).expect("a built file saves");
+    out
+}
+
+// ------------------------------------------------------------------------ helpers
+
+fn open(data: &[u8]) -> (PdfWorkspace, Document) {
+    let workspace = PdfWorkspace::new();
+    let document = Document::open(&workspace, data).expect("the built file opens");
+    (workspace, document)
+}
+
+/// A page's content stream as text.
+fn content(document: &mut Document, page: usize) -> String {
+    String::from_utf8_lossy(document.editor(page).expect("the page opens").data()).into_owned()
+}
+
+/// A page's own `/MediaBox`, as four numbers.
+fn media(document: &Document, page: usize) -> [f64; 4] {
+    document
+        .file()
+        .page_boxes(page)
+        .expect("the page is there")
+        .media
+        .expect("the page has its own media box")
+}
+
+fn rotation(document: &Document, page: usize) -> i64 {
+    let id = document.file().page_id(page).expect("the page is there");
+    let file = document.file().shared();
+    let file = file.borrow();
+    file.get_dictionary(id)
+        .and_then(|dict| dict.get(b"Rotate"))
+        .and_then(lopdf::Object::as_i64)
+        .unwrap_or(0)
+}
+
+/// A scratch file path inside the system temporary folder, for the save tests.
+fn scratch(name: &str) -> std::path::PathBuf {
+    let path = std::env::temp_dir().join(format!("pdftouch-doc-test-{name}.pdf"));
+    let _ = std::fs::remove_file(&path);
+    path
+}
+
+/// A viewer that writes down what it was told.
+#[derive(Default)]
+struct Recorder {
+    calls: Vec<String>,
+    refuse: bool,
+}
+
+/// The recorder is shared, because the document owns the viewer.
+type Shared = Rc<RefCell<Recorder>>;
+
+struct Watching(Shared);
+
+impl Viewer for Watching {
+    fn page_changed(&mut self, page: usize, _file: &PdfFile) -> bool {
+        let mut recorder = self.0.borrow_mut();
+        recorder.calls.push(format!("page {page}"));
+        !recorder.refuse
+    }
+
+    fn file_changed(&mut self, _file: &PdfFile) {
+        self.0.borrow_mut().calls.push(String::from("file"));
+    }
+}
+
+fn watched(data: &[u8], refuse: bool) -> (PdfWorkspace, Document<Watching>, Shared) {
+    let shared: Shared = Rc::new(RefCell::new(Recorder {
+        calls: Vec::new(),
+        refuse,
+    }));
+    let workspace = PdfWorkspace::new();
+    let document = Document::open_with(&workspace, data, "", Watching(Rc::clone(&shared)))
+        .expect("the built file opens");
+    (workspace, document, shared)
+}
+
+// --------------------------------------------------------------------- a new document
+
+#[test]
+fn a_new_document_is_one_empty_page_that_was_never_saved() {
+    let workspace = PdfWorkspace::new();
+    let document = Document::new(&workspace, PageSize::A4).expect("a new document");
+    assert_eq!(document.page_count(), 1);
+    assert_eq!(document.path(), None);
+    assert_eq!(document.name(), "Untitled.pdf");
+    assert!(document.dirty(), "a new document still has to be saved");
+    let [left, bottom, right, top] = media(&document, 0);
+    assert_eq!((left, bottom), (0.0, 0.0));
+    assert!((right - 595.28).abs() < 0.01 && (top - 841.89).abs() < 0.01);
+}
+
+#[test]
+fn an_opened_document_is_clean_and_knows_its_name() {
+    let (_workspace, document) = open(&file_of(2));
+    assert_eq!(document.page_count(), 2);
+    assert!(!document.dirty());
+    assert_eq!(document.version(), 0);
+    assert_eq!(document.epoch(), 0);
+}
+
+// ------------------------------------------------------------------------ editing a page
+
+#[test]
+fn an_edit_is_one_undo_step_and_only_that_page_changes_version() {
+    let (_workspace, mut document) = open(&file_of(3));
+    let before = content(&mut document, 1);
+    let (_, changed) = document
+        .edit(1, |editor| {
+            editor.set_path_style(
+                0,
+                &PathStyle {
+                    line_width: Some(4.0),
+                    ..PathStyle::default()
+                },
+            )
+        })
+        .expect("the edit runs");
+    assert!(changed);
+    assert_ne!(content(&mut document, 1), before);
+    assert!(content(&mut document, 1).contains("4 w"));
+    assert!(document.dirty());
+    assert_eq!(document.epoch(), 0, "one page's edit is not an epoch");
+    assert_eq!(document.page_version(1).page, 1);
+    assert_eq!(document.page_version(0).page, 0);
+    assert!(document.can_undo() && !document.can_redo());
+
+    assert_eq!(document.undo().expect("undo runs"), Some(1));
+    assert_eq!(content(&mut document, 1), before);
+    assert!(document.can_redo());
+    assert_eq!(document.redo().expect("redo runs"), Some(1));
+    assert!(content(&mut document, 1).contains("4 w"));
+}
+
+#[test]
+fn an_edit_that_changes_nothing_is_no_undo_step() {
+    let (_workspace, mut document) = open(&file_of(1));
+    let (value, changed) = document
+        .edit(0, |editor| Ok(editor.objects().len()))
+        .expect("runs");
+    assert_eq!(value, 1);
+    assert!(!changed);
+    assert!(!document.can_undo());
+    assert!(!document.dirty());
+}
+
+#[test]
+fn a_failed_edit_leaves_the_page_as_it_was() {
+    let (_workspace, mut document) = open(&file_of(1));
+    let before = content(&mut document, 0);
+    let error = document
+        .edit(0, |editor| {
+            editor.set_path_style(
+                0,
+                &PathStyle {
+                    line_width: Some(3.0),
+                    ..PathStyle::default()
+                },
+            )?;
+            editor.delete_object(9) // no such object: the whole edit is rolled back
+        })
+        .expect_err("the edit fails");
+    assert!(matches!(error, FileError::Content(_)), "{error}");
+    assert_eq!(content(&mut document, 0), before);
+    assert!(!document.can_undo());
+}
+
+#[test]
+fn the_page_boxes_are_part_of_a_page_s_undo_step() {
+    let (_workspace, mut document) = open(&file_of(1));
+    document
+        .edit(0, |editor| {
+            editor.set_page_box(Some([0.0, 0.0, 300.0, 300.0]), None);
+            Ok(())
+        })
+        .expect("the edit runs");
+    assert_eq!(media(&document, 0), [0.0, 0.0, 300.0, 300.0]);
+    document.undo().expect("undo runs");
+    assert_eq!(media(&document, 0), [0.0, 0.0, 200.0, 100.0]);
+}
+
+// ------------------------------------------------------------------------ page operations
+
+#[test]
+fn a_blank_page_goes_in_where_it_is_asked_for() {
+    let (_workspace, mut document) = open(&file_of(2));
+    let focus = document
+        .insert_blank(1, BlankPage::of_size(100.0, 50.0), 2)
+        .expect("the pages go in");
+    assert_eq!((focus, document.page_count()), (1, 4));
+    assert_eq!(media(&document, 1), [0.0, 0.0, 100.0, 50.0]);
+    assert_eq!(content(&mut document, 1), "");
+    // the pages that were there keep their content, in order
+    assert_eq!(content(&mut document, 0), drawing(0));
+    assert_eq!(content(&mut document, 3), drawing(100));
+    assert_eq!(document.epoch(), 1, "a page operation is an epoch");
+}
+
+#[test]
+fn deleting_pages_keeps_the_rest_in_order() {
+    let (_workspace, mut document) = open(&file_of(4));
+    let focus = document.delete_pages(&[1, 2]).expect("the pages go");
+    assert_eq!((focus, document.page_count()), (1, 2));
+    assert_eq!(content(&mut document, 0), drawing(0));
+    assert_eq!(content(&mut document, 1), drawing(300));
+}
+
+#[test]
+fn the_last_page_cannot_be_deleted() {
+    let (_workspace, mut document) = open(&file_of(2));
+    let error = document
+        .delete_pages(&[0, 1])
+        .expect_err("deleting every page is refused");
+    assert!(matches!(error, FileError::LastPage), "{error}");
+    assert_eq!(document.page_count(), 2, "the document is untouched");
+    assert!(!document.can_undo());
+}
+
+#[test]
+fn a_duplicated_page_has_its_own_content_stream() {
+    let (_workspace, mut document) = open(&file_of(2));
+    let focus = document.duplicate_page(0).expect("the page is copied");
+    assert_eq!((focus, document.page_count()), (1, 3));
+    assert_eq!(content(&mut document, 1), drawing(0));
+    // editing the copy leaves the original alone
+    document
+        .edit(1, |editor| {
+            editor.set_path_style(
+                0,
+                &PathStyle {
+                    line_width: Some(7.0),
+                    ..PathStyle::default()
+                },
+            )
+        })
+        .expect("the edit runs");
+    assert!(content(&mut document, 1).contains("7 w"));
+    assert_eq!(content(&mut document, 0), drawing(0));
+}
+
+#[test]
+fn a_moved_page_lands_where_it_was_sent() {
+    let (_workspace, mut document) = open(&file_of(3));
+    assert_eq!(document.move_page(0, 2).expect("the page moves"), 2);
+    assert_eq!(content(&mut document, 0), drawing(100));
+    assert_eq!(content(&mut document, 1), drawing(200));
+    assert_eq!(content(&mut document, 2), drawing(0));
+}
+
+#[test]
+fn rotation_adds_up_and_stays_inside_a_turn() {
+    let (_workspace, mut document) = open(&file_of(2));
+    document.rotate_pages(&[0, 1], 90).expect("the pages turn");
+    assert_eq!((rotation(&document, 0), rotation(&document, 1)), (90, 90));
+    document.rotate_pages(&[0], 270).expect("the page turns");
+    assert_eq!(rotation(&document, 0), 0, "360 degrees is none at all");
+    document.rotate_pages(&[1], -180).expect("the page turns");
+    assert_eq!(rotation(&document, 1), 270, "a negative turn counts back");
+}
+
+#[test]
+fn a_page_only_turns_by_quarters() {
+    let (_workspace, mut document) = open(&file_of(1));
+    let error = document
+        .rotate_pages(&[0], 30)
+        .expect_err("a thirty degree turn is refused");
+    assert!(matches!(error, FileError::Rotation(30)), "{error}");
+    assert_eq!(rotation(&document, 0), 0);
+    assert!(!document.can_undo(), "a refused operation is no undo step");
+}
+
+#[test]
+fn pages_of_another_file_are_copied_in() {
+    let (workspace, mut document) = open(&file_of(1));
+    let source = PdfFile::open(&workspace, &file_of(3)).expect("the source opens");
+    document
+        .insert_pages_from(1, &source, &[2, 0])
+        .expect("the pages go in");
+    assert_eq!(document.page_count(), 3);
+    assert_eq!(content(&mut document, 1), drawing(200));
+    assert_eq!(content(&mut document, 2), drawing(0));
+    // and they survive the source being dropped, because they were copied
+    drop(source);
+    assert_eq!(content(&mut document, 1), drawing(200));
+}
+
+#[test]
+fn a_file_on_disk_is_inserted_whole_when_no_pages_are_named() {
+    let path = scratch("insert-source");
+    std::fs::write(&path, file_of(2)).expect("the source file writes");
+    let (_workspace, mut document) = open(&file_of(1));
+    document
+        .insert_file(1, &path, None, "")
+        .expect("the file goes in");
+    assert_eq!(document.page_count(), 3);
+    let _ = std::fs::remove_file(&path);
+}
+
+// --------------------------------------------------------------------- page setup
+
+#[test]
+fn an_anchor_says_which_corner_of_the_old_box_stays() {
+    let box_of = |anchor| {
+        let (_workspace, mut document) = open(&file_of(1));
+        document
+            .set_page_setup(
+                &[0],
+                PageSetup {
+                    size: Some((100.0, 50.0)),
+                    anchor,
+                    ..PageSetup::default()
+                },
+            )
+            .expect("the page is resized");
+        media(&document, 0)
+    };
+    // the page is 0 0 200 100
+    assert_eq!(box_of(Anchor::TopLeft), [0.0, 50.0, 100.0, 100.0]);
+    assert_eq!(box_of(Anchor::BottomLeft), [0.0, 0.0, 100.0, 50.0]);
+    assert_eq!(box_of(Anchor::Center), [50.0, 25.0, 150.0, 75.0]);
+}
+
+#[test]
+fn fitting_scales_the_old_content_into_the_new_box() {
+    let (_workspace, mut document) = open(&file_of(1));
+    document
+        .set_page_setup(
+            &[0],
+            PageSetup {
+                size: Some((100.0, 100.0)),
+                fit: true,
+                ..PageSetup::default()
+            },
+        )
+        .expect("the page is resized");
+    assert_eq!(media(&document, 0), [0.0, 0.0, 100.0, 100.0]);
+    let text = content(&mut document, 0);
+    // 200x100 into 100x100 is a half, and the content is centred in what is left
+    assert!(
+        text.starts_with("q 0.500000 0 0 0.500000 0.0000 25.0000 cm"),
+        "{text}"
+    );
+    assert!(text.ends_with("Q"), "{text}");
+    assert!(text.contains(&drawing(0)), "{text}");
+}
+
+#[test]
+fn a_size_given_for_a_sideways_page_is_turned_with_it() {
+    let (_workspace, mut document) = open(&file_of(1));
+    document.rotate_pages(&[0], 90).expect("the page turns");
+    document
+        .set_page_setup(
+            &[0],
+            PageSetup {
+                size: Some((100.0, 300.0)),
+                anchor: Anchor::BottomLeft,
+                ..PageSetup::default()
+            },
+        )
+        .expect("the page is resized");
+    // the view is 100 wide and 300 high, so the stored box is 300 by 100
+    assert_eq!(media(&document, 0), [0.0, 0.0, 300.0, 100.0]);
+}
+
+#[test]
+fn a_layout_sets_the_boxes_and_the_rotation_outright() {
+    let (_workspace, mut document) = open(&file_of(1));
+    document
+        .set_layout(
+            &[0],
+            [0.0, 0.0, 300.0, 400.0],
+            Some([10.0, 10.0, 290.0, 390.0]),
+            450,
+        )
+        .expect("the layout is set");
+    assert_eq!(media(&document, 0), [0.0, 0.0, 300.0, 400.0]);
+    assert_eq!(
+        document
+            .file()
+            .page_boxes(0)
+            .expect("the page is there")
+            .crop,
+        Some([10.0, 10.0, 290.0, 390.0])
+    );
+    assert_eq!(rotation(&document, 0), 90);
+    document
+        .set_layout(&[0], [0.0, 0.0, 300.0, 400.0], None, 0)
+        .expect("the layout is set");
+    assert_eq!(
+        document
+            .file()
+            .page_boxes(0)
+            .expect("the page is there")
+            .crop,
+        None,
+        "a layout without a content box removes the one that was there"
+    );
+}
+
+// --------------------------------------------------------------------- inheritance
+
+#[test]
+fn an_inherited_resource_survives_a_page_operation() {
+    let (_workspace, mut document) = open(&file_inheriting(3));
+    document.delete_pages(&[0]).expect("the page goes");
+    assert_eq!(document.page_count(), 2);
+    // the pages inherited their box and resources from the node that has just been
+    // rewritten; every page still has both, and still draws what it drew
+    assert_eq!(media(&document, 0), [0.0, 0.0, 200.0, 100.0]);
+    assert_eq!(content(&mut document, 0), drawing(100));
+    let id = document.file().page_id(1).expect("the page is there");
+    let file = document.file().shared();
+    let file = file.borrow();
+    assert!(
+        file.get_dictionary(id)
+            .is_ok_and(|dict| dict.has(b"Resources")),
+        "the inherited resources were written into the page"
+    );
+}
+
+// --------------------------------------------------------------------- undo of page ops
+
+#[test]
+fn undoing_a_page_operation_puts_every_page_back() {
+    let (_workspace, mut document) = open(&file_of(3));
+    document.delete_pages(&[0]).expect("the page goes");
+    assert_eq!(document.page_count(), 2);
+    let epoch = document.epoch();
+
+    assert_eq!(document.undo().expect("undo runs"), Some(0));
+    assert_eq!(document.page_count(), 3);
+    assert_eq!(content(&mut document, 0), drawing(0));
+    assert_eq!(content(&mut document, 2), drawing(200));
+    assert!(
+        document.epoch() > epoch,
+        "an undo of a page operation is an epoch"
+    );
+
+    assert_eq!(document.redo().expect("redo runs"), Some(0));
+    assert_eq!(document.page_count(), 2);
+    assert_eq!(content(&mut document, 0), drawing(100));
+}
+
+#[test]
+fn the_document_keeps_its_identity_across_an_undo() {
+    // a clip remembers the document it was copied from; an undo reloads the file, and
+    // the clip has to still be able to come back to it
+    let (_workspace, mut document) = open(&file_of(2));
+    let id = document.id();
+    let mut clip = document
+        .copy_object(0, 0, [0.0, 0.0, 10.0, 10.0])
+        .expect("the object is copied");
+    document.duplicate_page(0).expect("the page is copied");
+    document.undo().expect("undo runs");
+    assert_eq!(document.id(), id, "the document is still the same document");
+    let index = document.paste(1, &mut clip).expect("the clip pastes");
+    assert_eq!(index, 1);
+    assert!(content(&mut document, 1).contains(" l S"));
+}
+
+#[test]
+fn an_edit_and_a_page_operation_undo_in_the_order_they_were_made() {
+    let (_workspace, mut document) = open(&file_of(2));
+    document
+        .edit(0, |editor| {
+            editor.set_path_style(
+                0,
+                &PathStyle {
+                    line_width: Some(5.0),
+                    ..PathStyle::default()
+                },
+            )
+        })
+        .expect("the edit runs");
+    document
+        .insert_blank(2, BlankPage::of_size(10.0, 10.0), 1)
+        .expect("the page goes in");
+    assert_eq!(document.page_count(), 3);
+
+    document.undo().expect("undo runs"); // the inserted page
+    assert_eq!(document.page_count(), 2);
+    assert!(
+        content(&mut document, 0).contains("5 w"),
+        "the edit is still there"
+    );
+    document.undo().expect("undo runs"); // the edit
+    assert_eq!(content(&mut document, 0), drawing(0));
+    assert!(!document.can_undo());
+}
+
+// --------------------------------------------------------------------- document information
+
+#[test]
+fn information_fields_are_written_read_and_removed() {
+    let (_workspace, mut document) = open(&file_of(1));
+    assert_eq!(document.info()[&InfoField::Title], "");
+    assert!(
+        document
+            .set_info(&[
+                (InfoField::Title, String::from("Kutu")),
+                (InfoField::Author, String::from("Şahap")),
+            ])
+            .expect("the fields are set")
+    );
+    assert_eq!(document.info()[&InfoField::Title], "Kutu");
+    assert_eq!(
+        document.info()[&InfoField::Author],
+        "Şahap",
+        "a field outside Latin-1 goes in as UTF-16"
+    );
+    assert!(
+        !document
+            .set_info(&[(InfoField::Title, String::from("Kutu"))])
+            .expect("nothing to do"),
+        "setting a field to what it already says is not a change"
+    );
+    assert!(
+        document
+            .set_info(&[(InfoField::Title, String::new())])
+            .expect("the field is removed")
+    );
+    assert_eq!(document.info()[&InfoField::Title], "");
+    assert_eq!(document.info()[&InfoField::Author], "Şahap");
+}
+
+#[test]
+fn information_survives_a_save_and_a_reopen() {
+    let (_workspace, mut document) = open(&file_of(1));
+    document
+        .set_info(&[(InfoField::Subject, String::from("Deneme"))])
+        .expect("the field is set");
+    let data = document.to_bytes().expect("the document saves");
+    let (_workspace, reopened) = open(&data);
+    assert_eq!(reopened.info()[&InfoField::Subject], "Deneme");
+}
+
+// --------------------------------------------------------------------- saving
+
+#[test]
+fn a_document_that_was_never_saved_needs_a_name() {
+    let workspace = PdfWorkspace::new();
+    let mut document = Document::new(&workspace, PageSize::A5).expect("a new document");
+    let error = document.save(None).expect_err("there is nowhere to save");
+    assert!(matches!(error, FileError::NoPath), "{error}");
+}
+
+#[test]
+fn saving_writes_the_file_and_the_document_is_clean_again() {
+    let path = scratch("save");
+    let (_workspace, mut document) = open(&file_of(2));
+    document
+        .edit(0, |editor| {
+            editor.set_path_style(
+                0,
+                &PathStyle {
+                    line_width: Some(6.0),
+                    ..PathStyle::default()
+                },
+            )
+        })
+        .expect("the edit runs");
+    assert!(document.dirty());
+    document.save(Some(&path)).expect("the document saves");
+    assert!(!document.dirty());
+    assert_eq!(document.path(), Some(path.as_path()));
+    assert_eq!(document.name(), path.file_name().unwrap().to_string_lossy());
+
+    // what was written is what was edited, and saving again goes to the same file
+    let data = std::fs::read(&path).expect("the file reads");
+    let (_workspace, mut reopened) = open(&data);
+    assert_eq!(reopened.page_count(), 2);
+    assert!(content(&mut reopened, 0).contains("6 w"));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn extracted_pages_become_a_file_of_their_own() {
+    let path = scratch("extract");
+    let (_workspace, mut document) = open(&file_of(4));
+    document
+        .extract_pages(&[2, 0], &path)
+        .expect("the pages are written");
+    assert_eq!(document.page_count(), 4, "the open document is not changed");
+
+    let data = std::fs::read(&path).expect("the file reads");
+    let (_workspace, mut extracted) = open(&data);
+    assert_eq!(extracted.page_count(), 2);
+    assert_eq!(content(&mut extracted, 0), drawing(200));
+    assert_eq!(content(&mut extracted, 1), drawing(0));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn a_save_and_a_reopen_keep_every_content_stream() {
+    // the safety net of stage B0: a file written by lopdf is not byte for byte the file
+    // pikepdf would write, but every content stream and the page count come back
+    let (_workspace, mut document) = open(&file_of(3));
+    let data = document.to_bytes().expect("the document saves");
+    let (_workspace, mut reopened) = open(&data);
+    assert_eq!(reopened.page_count(), 3);
+    for page in 0..3 {
+        assert_eq!(content(&mut reopened, page), content(&mut document, page));
+    }
+}
+
+// --------------------------------------------------------------------- the viewer
+
+#[test]
+fn the_viewer_hears_about_one_page_or_about_the_file() {
+    let (_workspace, mut document, recorder) = watched(&file_of(2), false);
+    document
+        .edit(1, |editor| {
+            editor.set_path_style(
+                0,
+                &PathStyle {
+                    line_width: Some(2.0),
+                    ..PathStyle::default()
+                },
+            )
+        })
+        .expect("the edit runs");
+    document.duplicate_page(0).expect("the page is copied");
+    document.undo().expect("undo runs");
+    assert_eq!(
+        recorder.borrow().calls,
+        vec!["page 1", "file", "file"],
+        "an edit is one page, a page operation and its undo are the whole file"
+    );
+}
+
+#[test]
+fn a_viewer_that_cannot_follow_one_page_gets_the_whole_file() {
+    let (_workspace, mut document, recorder) = watched(&file_of(2), true);
+    document
+        .edit(0, |editor| {
+            editor.set_path_style(
+                0,
+                &PathStyle {
+                    line_width: Some(2.0),
+                    ..PathStyle::default()
+                },
+            )
+        })
+        .expect("the edit runs");
+    assert_eq!(recorder.borrow().calls, vec!["page 0", "file"]);
+    // it was still only that page's content: the other pages' cache keys stay put
+    assert_eq!(document.epoch(), 0);
+    assert_eq!(document.page_version(0).page, 1);
+}
+
+#[test]
+fn a_document_without_a_viewer_still_counts_its_versions() {
+    let (_workspace, mut document) = open(&file_of(2));
+    assert_eq!(document.viewer(), &NoViewer);
+    document
+        .edit(0, |editor| {
+            editor.set_path_style(
+                0,
+                &PathStyle {
+                    line_width: Some(2.0),
+                    ..PathStyle::default()
+                },
+            )
+        })
+        .expect("the edit runs");
+    assert_eq!(document.version(), 1);
+    assert_eq!(document.page_version(0), document.page_version(0));
+}

@@ -1,0 +1,689 @@
+//! The open document: what the program holds while a file is being edited.
+//!
+//! This is the half of the Python original's `document.py` that needs no renderer. It
+//! owns the file ([`pdftouch_pdf::PdfFile`]), the page editors, the undo and redo stacks
+//! and the version counters a render cache is keyed by; the renderer itself plugs in
+//! behind [`Viewer`], which stage B0/4 implements with PDFium.
+//!
+//! Two kinds of change, and they are not the same kind of undo step:
+//!
+//! * **An edit of one page** goes through [`Document::edit`]. It is undone by putting
+//!   that page's content stream bytes (and its page boxes) back, and it bumps only that
+//!   page's version — so the fourth invariant holds: the render cache of every other
+//!   page stays valid.
+//! * **A page operation** goes through [`Document::page_op`]: adding, removing,
+//!   reordering, rotating or resizing pages, and the document information. Page indices
+//!   move, so the whole file is the undo step, every page editor is dropped (the fifth
+//!   invariant) and the epoch is bumped, which invalidates every cached page.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use pdftouch_core::clipboard::{
+    Clip, ClipSource, DocumentId, PasteTarget, copy_object, copy_objects, paste,
+};
+use pdftouch_core::editor::{EditError, PageEditor};
+use pdftouch_core::pagerange::{InfoField, PageSize};
+use pdftouch_pdf::pages::{BlankPage, PageBoxes, PageSetup};
+use pdftouch_pdf::{FileError, PageSurface, PdfFile, PdfWorkspace, ResourceHandle};
+
+/// What a change tells the renderer.
+///
+/// The Python original renders one changed page from a small single-page document and
+/// reloads the whole file for anything else; which of the two it can do is the renderer's
+/// own business, so [`Viewer::page_changed`] says whether it managed.
+pub trait Viewer {
+    /// Only this page changed. `false` asks the document for a full reload instead.
+    fn page_changed(&mut self, page: usize, file: &PdfFile) -> bool;
+
+    /// Any page may have changed, so everything is reloaded.
+    fn file_changed(&mut self, file: &PdfFile);
+}
+
+/// A document with nothing watching it, for headless use and for tests.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct NoViewer;
+
+impl Viewer for NoViewer {
+    fn page_changed(&mut self, _page: usize, _file: &PdfFile) -> bool {
+        true
+    }
+
+    fn file_changed(&mut self, _file: &PdfFile) {}
+}
+
+/// What one undo step puts back.
+#[derive(Debug, Clone, PartialEq)]
+enum Snapshot {
+    /// One page's content stream bytes and its own page boxes.
+    Page {
+        page: usize,
+        content: Vec<u8>,
+        boxes: PageBoxes,
+    },
+    /// The whole file, for a change that moves page indices around.
+    File { page: usize, data: Vec<u8> },
+}
+
+impl Snapshot {
+    /// The page to show again once this snapshot is back.
+    fn page(&self) -> usize {
+        match self {
+            Self::Page { page, .. } | Self::File { page, .. } => *page,
+        }
+    }
+
+    /// The page a change was confined to, or `None` when any page may have changed.
+    fn only_page(&self) -> Option<usize> {
+        match self {
+            Self::Page { page, .. } => Some(*page),
+            Self::File { .. } => None,
+        }
+    }
+}
+
+/// One step of the undo stack: the state before a change and the state after it.
+#[derive(Debug, Clone, PartialEq)]
+struct Step {
+    before: Snapshot,
+    after: Snapshot,
+}
+
+/// The counters a render cache keys an entry by.
+///
+/// The epoch changes whenever more than one page may have changed; the page version only
+/// when that one page did. This is the fourth invariant in two numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PageVersion {
+    /// Bumped by every page operation.
+    pub epoch: u64,
+    /// Bumped by every edit of this page alone.
+    pub page: u64,
+}
+
+/// An open document.
+pub struct Document<V: Viewer = NoViewer> {
+    file: PdfFile,
+    workspace: PdfWorkspace,
+    path: Option<PathBuf>,
+    dirty: bool,
+    version: u64,
+    epoch: u64,
+    page_versions: BTreeMap<usize, u64>,
+    editors: BTreeMap<usize, PageEditor<PageSurface>>,
+    undo: Vec<Step>,
+    redo: Vec<Step>,
+    viewer: V,
+}
+
+/// What can go wrong while a document is open.
+pub type Result<T> = std::result::Result<T, FileError>;
+
+impl Document<NoViewer> {
+    /// Open a file from bytes, with nothing watching it.
+    pub fn open(workspace: &PdfWorkspace, data: &[u8]) -> Result<Self> {
+        Self::open_with(workspace, data, "", NoViewer)
+    }
+
+    /// Open a file from disk, with nothing watching it.
+    pub fn open_path(workspace: &PdfWorkspace, path: impl AsRef<Path>) -> Result<Self> {
+        Self::open_path_with(workspace, path, "", NoViewer)
+    }
+
+    /// A new document of one empty page, with nothing watching it.
+    pub fn new(workspace: &PdfWorkspace, size: PageSize) -> Result<Self> {
+        Self::new_with(workspace, size, NoViewer)
+    }
+}
+
+impl<V: Viewer> Document<V> {
+    /// Open a file from bytes.
+    pub fn open_with(
+        workspace: &PdfWorkspace,
+        data: &[u8],
+        password: &str,
+        viewer: V,
+    ) -> Result<Self> {
+        let file = PdfFile::open_with_password(workspace, data, password)?;
+        Ok(Self::of(file, workspace.clone(), None, viewer))
+    }
+
+    /// Open a file from disk. Its path is remembered, so a save goes back to it.
+    pub fn open_path_with(
+        workspace: &PdfWorkspace,
+        path: impl AsRef<Path>,
+        password: &str,
+        viewer: V,
+    ) -> Result<Self> {
+        let path = path.as_ref().to_path_buf();
+        let data = std::fs::read(&path)?;
+        let file = PdfFile::open_with_password(workspace, &data, password)?;
+        Ok(Self::of(file, workspace.clone(), Some(path), viewer))
+    }
+
+    /// A new document of one empty page. It has no path and counts as unsaved.
+    pub fn new_with(workspace: &PdfWorkspace, size: PageSize, viewer: V) -> Result<Self> {
+        let (width, height) = size.size();
+        let file = PdfFile::of(workspace, empty_file(BlankPage::of_size(width, height)));
+        let mut document = Self::of(file, workspace.clone(), None, viewer);
+        document.dirty = true;
+        Ok(document)
+    }
+
+    fn of(file: PdfFile, workspace: PdfWorkspace, path: Option<PathBuf>, viewer: V) -> Self {
+        Self {
+            file,
+            workspace,
+            path,
+            dirty: false,
+            version: 0,
+            epoch: 0,
+            page_versions: BTreeMap::new(),
+            editors: BTreeMap::new(),
+            undo: Vec::new(),
+            redo: Vec::new(),
+            viewer,
+        }
+    }
+
+    // ------------------------------------------------------------------ what it is
+
+    /// The file the document holds.
+    pub fn file(&self) -> &PdfFile {
+        &self.file
+    }
+
+    /// The identity a clip remembers this document by.
+    pub fn id(&self) -> DocumentId {
+        self.file.id()
+    }
+
+    /// The file this document was opened from, or `None` for one never saved.
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
+    /// The name shown for the document.
+    pub fn name(&self) -> String {
+        self.path
+            .as_ref()
+            .and_then(|path| path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| String::from("Untitled.pdf"))
+    }
+
+    /// How many pages the document has.
+    pub fn page_count(&self) -> usize {
+        self.file.page_count()
+    }
+
+    /// Whether there are changes that have not been saved.
+    pub fn dirty(&self) -> bool {
+        self.dirty
+    }
+
+    /// A number that changes with every change, for anything that only has to notice one.
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
+    /// The epoch: it changes whenever more than one page may have changed.
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    /// The render cache key of one page.
+    pub fn page_version(&self, page: usize) -> PageVersion {
+        PageVersion {
+            epoch: self.epoch,
+            page: self.page_versions.get(&page).copied().unwrap_or(0),
+        }
+    }
+
+    /// The renderer behind the document.
+    pub fn viewer(&self) -> &V {
+        &self.viewer
+    }
+
+    /// The renderer behind the document, to ask it for a page.
+    pub fn viewer_mut(&mut self) -> &mut V {
+        &mut self.viewer
+    }
+
+    // ------------------------------------------------------------------ editors
+
+    /// The editor over one page, built on first use and kept until a page operation.
+    pub fn editor(&mut self, page: usize) -> Result<&mut PageEditor<PageSurface>> {
+        if !self.editors.contains_key(&page) {
+            let editor = self.file.editor(page)?;
+            self.editors.insert(page, editor);
+        }
+        Ok(self
+            .editors
+            .get_mut(&page)
+            .expect("the editor was just inserted"))
+    }
+
+    /// Write every editor's bytes into the file, which is what a save or a render sees.
+    fn commit(&mut self) {
+        for editor in self.editors.values_mut() {
+            editor.commit();
+        }
+    }
+
+    /// The document as bytes, exactly as a save would write it.
+    pub fn to_bytes(&mut self) -> Result<Vec<u8>> {
+        self.commit();
+        self.file.to_bytes()
+    }
+
+    // ------------------------------------------------------------------ editing one page
+
+    /// Run one change to one page as a single undo step.
+    ///
+    /// Returns what the change returned and whether anything actually changed. When the
+    /// change fails, the page is put back as it was and the error is passed on.
+    pub fn edit<T, F>(&mut self, page: usize, change: F) -> Result<(T, bool)>
+    where
+        F: FnOnce(&mut PageEditor<PageSurface>) -> std::result::Result<T, EditError>,
+    {
+        let before = self.snapshot(page)?;
+        let value = match change(self.editor(page)?) {
+            Ok(value) => value,
+            Err(error) => {
+                self.restore(&before)?;
+                return Err(FileError::Content(error));
+            }
+        };
+        let after = self.snapshot(page)?;
+        if after == before {
+            return Ok((value, false));
+        }
+        self.undo.push(Step { before, after });
+        self.redo.clear();
+        self.changed(Some(page))?;
+        Ok((value, true))
+    }
+
+    /// Copy one object of a page to a clip.
+    ///
+    /// The bounds come from the renderer in the full program; here they are given, because
+    /// the object model knows nothing about where an object is drawn.
+    pub fn copy_object(
+        &mut self,
+        page: usize,
+        index: usize,
+        bounds: [f64; 4],
+    ) -> Result<Clip<ResourceHandle>> {
+        let source = Some(ClipSource {
+            document: self.id(),
+            page,
+        });
+        let editor = self.editor(page)?;
+        copy_object(editor, index, bounds, source).map_err(FileError::Content)
+    }
+
+    /// Copy several objects of a page to one clip.
+    pub fn copy_objects(
+        &mut self,
+        page: usize,
+        indices: &[usize],
+        bounds: [f64; 4],
+    ) -> Result<Clip<ResourceHandle>> {
+        let source = Some(ClipSource {
+            document: self.id(),
+            page,
+        });
+        let editor = self.editor(page)?;
+        copy_objects(editor, indices, bounds, source).map_err(FileError::Content)
+    }
+
+    /// Paste a clip onto a page as one undo step, and say which object it became.
+    ///
+    /// The clip is given mutably because it counts its own pastes: pasting back onto the
+    /// page it came from shifts each copy ten points, as in the Python original.
+    pub fn paste(&mut self, page: usize, clip: &mut Clip<ResourceHandle>) -> Result<usize> {
+        let into = Some(PasteTarget {
+            document: self.id(),
+            page,
+        });
+        let (index, _) = self.edit(page, |editor| paste(editor, clip, into, None))?;
+        Ok(index)
+    }
+
+    // ------------------------------------------------------------------ undo
+
+    /// Whether there is a change to undo.
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    /// Whether there is an undone change to do again.
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    /// Undo the last change and say which page to show.
+    pub fn undo(&mut self) -> Result<Option<usize>> {
+        let Some(step) = self.undo.pop() else {
+            return Ok(None);
+        };
+        self.restore(&step.before)?;
+        let page = step.before.page();
+        let only = step.before.only_page();
+        self.redo.push(step);
+        self.changed(only)?;
+        Ok(Some(page))
+    }
+
+    /// Do the last undone change again and say which page to show.
+    pub fn redo(&mut self) -> Result<Option<usize>> {
+        let Some(step) = self.redo.pop() else {
+            return Ok(None);
+        };
+        self.restore(&step.after)?;
+        let page = step.after.page();
+        let only = step.after.only_page();
+        self.undo.push(step);
+        self.changed(only)?;
+        Ok(Some(page))
+    }
+
+    /// The state of one page: its content stream bytes and its own page boxes.
+    fn snapshot(&mut self, page: usize) -> Result<Snapshot> {
+        let boxes = self.file.page_boxes(page)?;
+        let content = self.editor(page)?.data().to_vec();
+        Ok(Snapshot::Page {
+            page,
+            content,
+            boxes,
+        })
+    }
+
+    /// Put a snapshot back. A whole-file one reloads the file and drops every editor.
+    fn restore(&mut self, snapshot: &Snapshot) -> Result<()> {
+        match snapshot {
+            Snapshot::Page {
+                page,
+                content,
+                boxes,
+            } => {
+                self.file.set_page_boxes(*page, boxes)?;
+                let editor = self.editor(*page)?;
+                if editor.data() != content.as_slice() {
+                    editor
+                        .restore(content.clone())
+                        .map_err(FileError::Content)?;
+                }
+                Ok(())
+            }
+            Snapshot::File { data, .. } => {
+                // the editors point into the file that is about to go away (Invariant 5)
+                self.editors.clear();
+                self.file.reload(data)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ page operations
+
+    /// Run one change to the file as a whole as a single undo step.
+    ///
+    /// `change` says which page to show afterwards. On failure the document is put back
+    /// as it was and the error is passed on. Every page editor is dropped around the
+    /// change, because page indices may move.
+    pub fn page_op<F>(&mut self, page: usize, change: F) -> Result<usize>
+    where
+        F: FnOnce(&PdfFile) -> Result<usize>,
+    {
+        self.commit();
+        let before = Snapshot::File {
+            page,
+            data: self.file.to_bytes()?,
+        };
+        self.editors.clear();
+        let focus = match change(&self.file) {
+            Ok(focus) => focus,
+            Err(error) => {
+                self.restore(&before)?;
+                return Err(error);
+            }
+        };
+        self.editors.clear();
+        let after = Snapshot::File {
+            page: focus,
+            data: self.file.to_bytes()?,
+        };
+        if let (Snapshot::File { data: old, .. }, Snapshot::File { data: new, .. }) =
+            (&before, &after)
+            && old == new
+        {
+            return Ok(focus); // nothing changed: no undo step
+        }
+        self.undo.push(Step { before, after });
+        self.redo.clear();
+        self.changed(None)?;
+        Ok(focus)
+    }
+
+    /// Add `count` empty pages before `at`.
+    pub fn insert_blank(&mut self, at: usize, page: BlankPage, count: usize) -> Result<usize> {
+        let focus = at.min(self.page_count().saturating_sub(1));
+        self.page_op(focus, |file| {
+            file.insert_blank(at, page, count)?;
+            Ok(at)
+        })
+    }
+
+    /// Add pages of another file before `at`.
+    pub fn insert_pages_from(
+        &mut self,
+        at: usize,
+        source: &PdfFile,
+        pages: &[usize],
+    ) -> Result<usize> {
+        let focus = at.min(self.page_count().saturating_sub(1));
+        self.page_op(focus, |file| {
+            file.insert_pages_from(at, source, pages)?;
+            Ok(at)
+        })
+    }
+
+    /// Add pages of a file on disk before `at`. `pages` of `None` takes all of them.
+    pub fn insert_file(
+        &mut self,
+        at: usize,
+        path: impl AsRef<Path>,
+        pages: Option<&[usize]>,
+        password: &str,
+    ) -> Result<usize> {
+        let data = std::fs::read(path.as_ref())?;
+        let source = PdfFile::open_with_password(&self.workspace, &data, password)?;
+        let all: Vec<usize> = (0..source.page_count()).collect();
+        let chosen = pages.unwrap_or(&all).to_vec();
+        self.insert_pages_from(at, &source, &chosen)
+    }
+
+    /// Remove pages. At least one page has to be left.
+    pub fn delete_pages(&mut self, pages: &[usize]) -> Result<usize> {
+        let first = pages.iter().copied().min().unwrap_or(0);
+        let chosen = pages.to_vec();
+        self.page_op(first, move |file| {
+            file.delete_pages(&chosen)?;
+            Ok(first.min(file.page_count().saturating_sub(1)))
+        })
+    }
+
+    /// Put a copy of a page right after it.
+    pub fn duplicate_page(&mut self, page: usize) -> Result<usize> {
+        self.page_op(page, |file| {
+            file.duplicate_page(page)?;
+            Ok(page + 1)
+        })
+    }
+
+    /// Move a page to another index.
+    pub fn move_page(&mut self, page: usize, to: usize) -> Result<usize> {
+        self.page_op(page, |file| {
+            file.move_page(page, to)?;
+            Ok(to)
+        })
+    }
+
+    /// Turn pages by `delta` degrees on top of the rotation they have.
+    pub fn rotate_pages(&mut self, pages: &[usize], delta: i64) -> Result<usize> {
+        let first = pages.first().copied().unwrap_or(0);
+        let chosen = pages.to_vec();
+        self.page_op(first, move |file| {
+            file.rotate_pages(&chosen, delta)?;
+            Ok(first)
+        })
+    }
+
+    /// Set the size and rotation of pages, and what happens to the content on them.
+    pub fn set_page_setup(&mut self, pages: &[usize], setup: PageSetup) -> Result<usize> {
+        let first = pages.first().copied().unwrap_or(0);
+        let chosen = pages.to_vec();
+        self.page_op(first, move |file| {
+            file.set_page_setup(&chosen, &setup)?;
+            Ok(first)
+        })
+    }
+
+    /// Set the page box, the content box and the rotation of pages outright.
+    pub fn set_layout(
+        &mut self,
+        pages: &[usize],
+        media: [f64; 4],
+        crop: Option<[f64; 4]>,
+        rotation: i64,
+    ) -> Result<usize> {
+        let first = pages.first().copied().unwrap_or(0);
+        let chosen = pages.to_vec();
+        self.page_op(first, move |file| {
+            file.set_layout(&chosen, media, crop, rotation)?;
+            Ok(first)
+        })
+    }
+
+    /// The document information fields, every one of them, missing ones empty.
+    pub fn info(&self) -> BTreeMap<InfoField, String> {
+        self.file.info()
+    }
+
+    /// Change information fields, as one undo step. An empty value removes a field.
+    ///
+    /// Returns whether anything changed; setting a field to what it already says is not
+    /// a change, as in the Python original.
+    pub fn set_info(&mut self, values: &[(InfoField, String)]) -> Result<bool> {
+        let current = self.info();
+        if values
+            .iter()
+            .all(|(field, value)| current.get(field) == Some(value))
+        {
+            return Ok(false);
+        }
+        let chosen = values.to_vec();
+        let before = self.version;
+        self.page_op(0, move |file| {
+            file.set_info(&chosen)?;
+            Ok(0)
+        })?;
+        Ok(self.version != before)
+    }
+
+    /// Write the given pages to a new file. The open document is not changed.
+    pub fn extract_pages(&mut self, pages: &[usize], path: impl AsRef<Path>) -> Result<()> {
+        self.commit();
+        let mut out = self.file.extract_pages(pages)?;
+        let mut data = Vec::new();
+        out.save_to(&mut data)?;
+        std::fs::write(path.as_ref(), &data)?;
+        Ok(())
+    }
+
+    // ------------------------------------------------------------------ saving
+
+    /// Write the document to `path`, or back to the file it was opened from.
+    pub fn save(&mut self, path: Option<&Path>) -> Result<()> {
+        let target = match path.or(self.path.as_deref()) {
+            Some(path) => path.to_path_buf(),
+            None => return Err(FileError::NoPath),
+        };
+        self.commit();
+        self.file.save_path(&target)?;
+        self.path = Some(target);
+        self.dirty = false;
+        Ok(())
+    }
+
+    // ------------------------------------------------------------------ bookkeeping
+
+    /// Tell the renderer, bump the counters and mark the document changed.
+    ///
+    /// `page` is the only page that changed; `None` means any page may have.
+    fn changed(&mut self, page: Option<usize>) -> Result<()> {
+        self.commit();
+        match page {
+            Some(page) if self.viewer.page_changed(page, &self.file) => {
+                let version = self.page_versions.entry(page).or_insert(0);
+                *version += 1;
+            }
+            Some(page) => {
+                // the renderer could not follow one page on its own: everything reloads,
+                // but only this page's content did change, so only its version moves
+                self.viewer.file_changed(&self.file);
+                let version = self.page_versions.entry(page).or_insert(0);
+                *version += 1;
+            }
+            None => {
+                // the per-page counters are left where they are: the epoch already makes
+                // every key different, and the Python original keeps them too
+                self.viewer.file_changed(&self.file);
+                self.epoch += 1;
+            }
+        }
+        self.dirty = true;
+        self.version += 1;
+        Ok(())
+    }
+}
+
+/// A file of one empty page, which is what a new document starts as.
+fn empty_file(page: BlankPage) -> lopdf::Document {
+    let mut file = lopdf::Document::with_version("1.7");
+    let pages_id = file.new_object_id();
+    let content = file.add_object(lopdf::Object::Stream(lopdf::Stream::new(
+        lopdf::Dictionary::new(),
+        Vec::new(),
+    )));
+    let mut dict = lopdf::Dictionary::new();
+    dict.set("Type", lopdf::Object::Name(b"Page".to_vec()));
+    dict.set("Parent", lopdf::Object::Reference(pages_id));
+    dict.set("MediaBox", pdftouch_pdf::convert::box_array(page.media));
+    if let Some(crop) = page.crop {
+        dict.set("CropBox", pdftouch_pdf::convert::box_array(crop));
+    }
+    dict.set(
+        "Resources",
+        lopdf::Object::Dictionary(lopdf::Dictionary::new()),
+    );
+    dict.set("Contents", lopdf::Object::Reference(content));
+    let page_id = file.add_object(lopdf::Object::Dictionary(dict));
+    let mut tree = lopdf::Dictionary::new();
+    tree.set("Type", lopdf::Object::Name(b"Pages".to_vec()));
+    tree.set(
+        "Kids",
+        lopdf::Object::Array(vec![lopdf::Object::Reference(page_id)]),
+    );
+    tree.set("Count", lopdf::Object::Integer(1));
+    file.objects
+        .insert(pages_id, lopdf::Object::Dictionary(tree));
+    let mut catalog = lopdf::Dictionary::new();
+    catalog.set("Type", lopdf::Object::Name(b"Catalog".to_vec()));
+    catalog.set("Pages", lopdf::Object::Reference(pages_id));
+    let catalog_id = file.add_object(lopdf::Object::Dictionary(catalog));
+    file.trailer
+        .set("Root", lopdf::Object::Reference(catalog_id));
+    file
+}
