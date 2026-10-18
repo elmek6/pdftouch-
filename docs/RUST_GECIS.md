@@ -1,10 +1,10 @@
-# Şartname — kalan aşamalar (B0/4 → B8)
+# Şartname — kalan aşamalar (B1 → B8)
 
 Bu dosya sohbet özeti değil, **uygulanacak iş emridir**. Kurallar ve 7 değişmez
 `.claude/CLAUDE.md`'de, nerede kaldığımız `docs/DURUM.md`'de. Aşamalar **sırayla**
 uygulanır, aşama bitmeden sonrakine geçilmez; her aşama kendi commit'i olur.
 
-2026-10-18'de bu dosyadan **biten aşamaların şartnamesi çıkarıldı** (A0–A5 ve B0/1–B0/3:
+2026-10-18'de bu dosyadan **biten aşamaların şartnamesi çıkarıldı** (A0–A5 ve B0/1–B0/4:
 ortam denetimi, kod envanteri, `egui`/`slint` karşılaştırması, çekirdek modüllerin iş
 emirleri). Hepsi uygulandı ve doğrulandı; gerekirse `git log`'da. Kalan aşamalar
 aşağıda, karar gerekçeleri yalnızca **hâlâ geçerli** olduğu ölçüde duruyor.
@@ -15,10 +15,10 @@ aşağıda, karar gerekçeleri yalnızca **hâlâ geçerli** olduğu ölçüde d
 kabuk, pano) + `pdfium-render 0.8` (render) + `lopdf 0.45` (PDF nesne modeli).
 `pdftouch-core` **sıfır bağımlılıkta** kalır; yeni crate eklemek kullanıcı kararıdır.
 
-Çalışma anında `pdfium.dll` gerekir (`pdfium-render` dinamik bağlanır), `vendor/`
-altında durur ve dağıtıma eklenir. `PdfPageObjectType` numaralandırması doğrudan
-`FPDF_PAGEOBJ_*` değerleridir, yani **1. değişmez** (PDFium nesne sırası) birebir
-korunabilir.
+Çalışma anında `pdfium.dll` gerekir (`pdfium-render` dinamik bağlanır); `vendor/`
+altında durur (git dışı) ve B8'de dağıtıma eklenir. B0/4'te bağlandı: `pdfium-render
+0.9.4`, `pdfium_7881` + `thread_safe`, varsayılan özellikler kapalı. **1. değişmez**
+(PDFium nesne sırası) `PdfiumViewer::editable` ile korunuyor ve betikle doğrulandı.
 
 Her aşama sonunda `cargo run` ile açılan, **o aşamaya kadarki işlevi gerçekten yapan**
 bir program olmalı. "Sonra bağlarız" diye boş menü bırakma.
@@ -34,22 +34,6 @@ bir program olmalı. "Sonra bağlarız" diye boş menü bırakma.
   **özel pano biçimi (`CLIP_MIME`) desteklemez**: `clipboard-win` ya da `windows` crate
   ile `RegisterClipboardFormat` gerekir.
 - **Kabuk entegrasyonu** (`shell_integration.py`): `windows` crate + kayıt defteri, elle.
-
-## B0/4 — PDFium: render, nesne sınırları, kaplamalar
-
-`pdftouch-doc`'un `Viewer` trait'i (`page_changed`/`file_changed`) bu aşamada dolar.
-
-- Sayfa render'ı (bitmap), nesne sınırları, `editable()`. **1. değişmez** burada sınanır:
-  yorumlayıcının çıkardığı görünür nesne sırası PDFium `get_objects` ile birebir aynı
-  olmalı; değilse sayfa salt-okunur gösterilir. **2. değişmez** (tek noktalı yollar
-  nesne sayılmaz) aynı sınavın parçasıdır.
-- `_single_page` kaplamaları ve `MAX_OVERLAYS`: tek sayfa düzenlemesinden sonra yalnızca
-  o sayfa tek sayfalık PDF olarak yüklenir; form alanlı sayfada tüm dosya. Kaplama
-  başarısız olursa belge tüm dosyayı yeniden yükler.
-- PDFium'un açamadığı sayfa boş ve salt okunur gösterilir.
-- `vendor/pdfium.dll` git dışıdır; `Derle.bat` varlığını denetler.
-- Python karşılığı: `ui/document.py`'nin PDFium yarısı, `tests/test_overlay.py`,
-  `tests/test_surgical.py`'nin sıra testleri.
 
 ## B0/2b — görüntü çözme (sonraya bırakıldı, kararı açık)
 
@@ -121,7 +105,7 @@ exe'yi üretmesi ve masaüstü kısayolunu yenilemesi. Dağıtım boyutu ölçü
 
 | Risk | Etki | Önlem |
 |---|---|---|
-| `lopdf`, QPDF kadar dayanıklı değil (şifreli, hasarlı, nesne akışlı PDF'ler) | Gerçek dosyalarda açılmama/bozulma | B0 testleri kodla üretilen dosyalarla geçti; B0/4'te gerçek bir dosyayla aç-kaydet-yeniden aç turu yapılır, içerik akışları ve nesne sayısı karşılaştırılır (8. sapma: dosya hash'i değil) |
+| `lopdf`, QPDF kadar dayanıklı değil (şifreli, hasarlı, nesne akışlı PDF'ler) | Gerçek dosyalarda açılmama/bozulma | B0 testleri kodla üretilen dosyalarla geçti ve PDFium hepsini açtı; B1'de gerçek bir dosyayla aç-kaydet-yeniden aç turu yapılır, içerik akışları ve nesne sayısı karşılaştırılır (8. sapma: dosya hash'i değil) |
 | `arboard` özel pano biçimi desteklemiyor | Nesne kopyala/yapıştır (`CLIP_MIME`) çalışmaz | B7'de `clipboard-win` ya da `windows` crate |
 | `egui` sürüm yükseltmelerinde kırıcı değişiklik sık | Bakım yükü | `Cargo.lock` commit edilir, sürüm sabitlenir, yükseltme ayrı commit'te |
 | `pdfium.dll` dağıtımı | Çalışmayan exe | DLL dağıtım klasörüne kopyalanır, `Derle.bat` denetler |

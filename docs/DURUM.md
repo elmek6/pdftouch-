@@ -1,4 +1,4 @@
-# DURUM — nerede kaldık (2026-10-18, B0/3 belge katmanı bitti)
+# DURUM — nerede kaldık (2026-10-19, B0/4 PDFium bitti, B0 kapandı)
 
 Yeni bir oturum bu dosyayı okuyarak kaldığı yerden devam edebilir. Sıra:
 **.claude/CLAUDE.md** (kurallar ve 7 değişmez) → **bu dosya** (durum + açık kalemler)
@@ -19,8 +19,9 @@ objinfo, truetype, insert, clipboard) **bitti** — A4 kapandı, hepsinin Python
 davranış olarak birebir aynı olduğu karşılaştırmayla kanıtlandı. A5 ölçümü bitti; Yol B
 başladı: **B0/1** nesne modelini `lopdf` üzerinden bağladı, **B0/2a** font gömmeyi
 kapattı, **B0/3** belge katmanını (sayfa işlemleri, geri alma, sürüm sayaçları,
-kaydetme) getirdi. **375 test** geçiyor. Henüz çalıştırılabilir bir program **yok** —
-arayüz B1'de gelir. Python sürümü çalışan yedek olarak duruyor ve **değiştirilmiyor**
+kaydetme) getirdi, **B0/4** ile de PDFium render'ı bağlandı — **B0 kapandı** (B0/2b
+görüntü çözme bilinçli olarak sonraya bırakıldı). **394 test** geçiyor. Henüz
+çalıştırılabilir bir program **yok** — arayüz B1'de gelir. Python sürümü çalışan yedek olarak duruyor ve **değiştirilmiyor**
 (tek istisna: istenerek eklenen rapor dosyası, aşağıda).
 
 ## Kullanıcı kararları (tartışmaya kapalı)
@@ -55,26 +56,47 @@ arayüz B1'de gelir. Python sürümü çalışan yedek olarak duruyor ve **deği
 | B0/2a font gömme (`embed.rs`) | **bitti** | `e481a63` | `karsilastir_gomme.py`: 7 font + 11 vaka, 1 sapma |
 | B0/2b görüntü çözme | **sonraya bırakıldı** | — | açık karar aşağıda |
 | B0/3 belge katmanı (`pdftouch-doc`) | **bitti** | `660c03d` | `karsilastir_belge.py`: 17 vaka / 633 satır, 1 sapma |
-| **B0/4 PDFium** | **sırada** | — | render, nesne sınırları, `editable()`, kaplamalar |
-| B1–B8 arayüz | bekliyor | — | `egui` kabuk, sayfa görünümü, paneller, yazdırma, pano, paketleme |
+| B0/4a tek sayfalık PDF | **bitti** | `0931546` | `single_page`: kaplamanın saf yarısı, 9 test |
+| B0/4b PDFium (`pdftouch-pdfium`) | **bitti** | `e52fcc7` | 10 test + `karsilastir_render.py`: 14 vaka / 273 satır, **fark yok** |
+| **B1 arayüz kabuğu** | **sırada** | — | `egui` pencere, menü çubuğu, araç çubuğu, durum çubuğu |
+| B2–B8 arayüz | bekliyor | — | sayfa görünümü, paneller, düzenleme akışı, ayarlar, yazdırma, pano, paketleme |
 | Avare AV-1…AV-7 | **bitti** | `ff3fcea`, `95faa1a` | `pdftouch-print`, `pdftouch-settings`, `pagerange`, ikon iskeleti |
 
 Ön koşul olarak sırası dışında taşınanlar: `matrix`, `kinds` (yorumlayıcı bunlara
 bağlıydı) ve `fonts`'un veri kısmı.
 
-## Sırada: B0/4 (PDFium)
+## B0/4 bitti — PDFium
 
-`pdftouch-doc` render'ı `Viewer` trait'inin arkasında bekletiyor
-(`page_changed`/`file_changed`); B0/4'te `pdfium-render` onu dolduracak. Kapsam:
+`crates/pdftouch-pdfium` `pdftouch-doc`'un `Viewer` trait'ini dolduruyor
+(`pdfium-render 0.9.4`, `pdfium_7881` + `thread_safe`, varsayılan özellikler kapalı):
 
-- Sayfa render'ı (bitmap), **nesne sınırları**, `editable()` — **1. değişmez**:
-  yorumlayıcının nesne sırası PDFium `get_objects` ile birebir aynı olmalı, bozulursa
-  sayfa salt-okunur gösterilir.
-- `_single_page` kaplamaları ve `MAX_OVERLAYS`: tek sayfa düzenlemesinden sonra
-  yalnızca o sayfanın tek sayfalık PDF olarak yüklenmesi; form alanlı sayfada tüm dosya.
-  `page_changed` "tek sayfayı gösteremedim" diyebilir, belge o zaman dosyayı yeniden
-  yükler (Python'un kaplama başarısız olunca yaptığı şey).
-- `vendor/pdfium.dll` (git dışı) ve `Derle.bat`'ın onu denetlemesi.
+- **Kaplama (overlay).** Tek sayfa düzenlemesi o sayfanın kendi tek sayfalık belgesinden
+  gösterilir (`PdfFile::single_page`), öteki sayfalar ellerindeki bitmap'i korur —
+  4. değişmez işler halde. Sayfa işlemi bütün kaplamaları atıp dosyayı yeniden yükletir.
+  `MAX_OVERLAYS = 40`; üstüne çıkınca kaplama kurulmaz. Form alanlı sayfa ya da bozuk
+  bir `/Annots` da kaplanamaz, tüm dosya yeniden yüklenir (Python'un geri çekilmesi).
+- **`editable()` 1. değişmezi karşılaştırma olarak uygular**: yorumlayıcının türleri ile
+  PDFium'un türleri aynı sırada aynı liste değilse sayfa salt okunur gösterilir.
+- **`PageLayout`**: boyut, aygıt matrisi (PDFium'a 100× büyük aygıtta üç nokta sorularak,
+  Python'un yaptığı gibi), nesne türleri ve sınırları. PDFium'un açamadığı sayfa
+  `fallback_layout` ile sayfa sözlüğünden boyutlanır, beyaz ve salt okunur gösterilir.
+- `vendor/pdfium.dll` kullanıcı kararıyla (2026-10-19) Python sürümünün dağıtım
+  klasöründeki pypdfium2 5.13.0 ikilisinden kopyalandı (pdfium derlemesi 7999, internet
+  yok); lisans metinleri `vendor/BUILD_LICENSES/`'ta, atıf Help > About'a girecek.
+  Depoya girmez. DLL yoksa testler atlanıp geçer, derleme kırılmaz.
+
+Doğrulama: `tools/karsilastir_render.py` + `examples/dump_render.rs` — 14 vakada
+(karışık sayfa, miras kutu, kırpma, üç dönme açısı, dönme+kırpma, boş sayfa, tek noktalı
+yol, 29 yol, yalnızca metin, form XObject, geçiş) her sayfanın boyutu, aygıt matrisi,
+nesne türleri, sınırları ve düzenlenebilirliği **ham bit** karşılaştırıldı, ayrıca
+düzenlemeden sonra kaplamadan gelen aynı değerler: 273 satır, **fark yok**.
+
+## Sırada: B1 (arayüz kabuğu)
+
+B0 kapandığı için sıra Yol B'nin arayüz yarısına geçti. B1: `eframe`/`egui` penceresi,
+Foxit menü sırası (File, Edit, Object, Document, View, Filter, Window, Help), araç ve
+durum çubuğu, çoklu belge listesi; bu aşama sonunda dosya açılıp sayfa sayısı
+görülebilmeli. Şartname: `RUST_GECIS.md`.
 
 **B0/2b'nin açık kararı** (başlamadan kullanıcıya sorulacak): `insert::add_image`'in
 beklediği görüntü XObject'i için `image` crate'i alınsın mı (bağımlılık artar, Pillow
@@ -82,7 +104,6 @@ ile aynı sonucu vermesi garanti değil), yoksa JPEG olduğu gibi `DCTDecode` il
 yalnızca PNG kendimiz mi çözülsün? Çekirdek tarafı hazır (`insert::add_image`,
 `objinfo::ImageInfo`), eksik olan tek şey piksel veren bir çözücü. `imagedoc.py` (bir
 görüntü dosyasını kare başına bir sayfa olan PDF gibi göstermek) da bu işe bağlı.
-B0/3 ve B0/4 bu karara bağlı değil.
 
 ## Dosya düzeni
 
@@ -94,6 +115,7 @@ docs/DURUM.md                   bu dosya: durum + açık kalemler + bilinen sapm
 docs/RUST_GECIS.md              kalan aşamaların şartnamesi (B0/4–B8)
 docs/avare.md                   paralel agent'lara verilebilecek küçük işler
 tools/                          Python ile karşılaştırma betikleri (bkz. tools/README.md)
+vendor/                         pdfium.dll + lisans metinleri (git dışı, elle konur)
 crates/pdftouch-core/           (sıfır bağımlılık)
   src/lexer.rs                  bayt aralıklı tokenizasyon + serileştirme
   src/kinds.rs                  Kind enum'u (ayrımcıları FPDF_PAGEOBJ_* değerleri)
@@ -111,6 +133,7 @@ crates/pdftouch-core/           (sıfır bağımlılık)
   tests/*.rs                    testlerin çoğu
 crates/pdftouch-pdf/            lopdf üzerine nesne modeli (convert, workspace, page, pages, file, embed)
 crates/pdftouch-doc/            belge katmanı: geri alma, sayfa işlemleri, sürüm sayaçları
+crates/pdftouch-pdfium/         render: PDFium, Viewer trait'inin arkası (B0/4)
 crates/pdftouch-print/          Qt'siz yazdırma yerleşimi — B6'nın yarısı
 crates/pdftouch-settings/       tipli ayar anahtarları, Python'daki saklanan adlar
 assets/icons/                   FatCow atıf metni; ikon dosyaları kullanıcı onayıyla gelir
@@ -123,19 +146,17 @@ Python tarafında program kodu ~8.075 satır (çekirdek 2.121 + arayüz 5.944 + 
 | Alan | Durum |
 |---|---|
 | Çekirdek (`core/`, 2.121 satır) | **%96 bitti** — yalnızca `imagedoc.py` (92 satır), B0/2b'ye bağlı |
-| Belge katmanı (`ui/document.py`) | **Qt'siz yarısı bitti** (`pdftouch-doc`); PDFium yarısı B0/4 |
+| Belge katmanı (`ui/document.py`) | **bitti** — Qt'siz yarısı `pdftouch-doc`, PDFium yarısı `pdftouch-pdfium` |
 | Yazdırma (`ui/printing.py`, 198 satır) | yerleşim aritmetiği **bitti**; Qt/yazıcı yarısı B6 |
 | Ayarlar (`ui/settings.py`, 88 satır) | anahtar adları **bitti**; depolama B5 |
 | Arayüzün geri kalanı (`ui/`, ~5.600 satır) | **%0** — B1–B8 |
-| **Toplam** | kabaca **%35** |
+| **Toplam** | kabaca **%40** |
 
 Satır sayısı yanıltıcı olabilir: çekirdek işin **zor** kısmıydı (içerik akışı cerrahisi,
 font gömme, 7 değişmez), arayüz hacimli ama daha düz bir iş.
 
 ## Açık kalemler
 
-- **B0/4:** render, nesne sınırları, `editable()`, `_single_page` kaplamaları,
-  `MAX_OVERLAYS`, `vendor/pdfium.dll` (yukarıda).
 - **B0/2b:** görüntü XObject'i (`image_xobject`) + `imagedoc.py`; çözücü kararı açık.
 - **B5:** ayarların depolaması (`%LOCALAPPDATA%` dosyası + `QSettings` devralma) —
   `pdftouch-settings` yalnızca anahtar adlarını ve tiplerini tutuyor.
@@ -157,11 +178,11 @@ Python testlerinin gerçek konumu `src/tests/`. Satır sayıları Python dosyala
 | `test_image.py` | 186 | yok — B0/2b; yapıştırma kısımları B6/B7 |
 | `test_insert.py` | 197 | `pdftouch-core/tests/insert.rs`, `tests/truetype.rs` |
 | `test_lexer.py` | 51 | `pdftouch-core/tests/lexer.rs`, `tests/interpreter.rs` |
-| `test_overlay.py` | 115 | yok — B0/4 (PDFium render, kaplamalar) |
+| `test_overlay.py` | 115 | `pdftouch-pdfium/tests/viewer.rs` |
 | `test_pages.py` | 192 | `pdftouch-doc/tests/document.rs` + `tests/pagerange.rs` |
 | `test_printing.py` | 253 | kısmi — `pdftouch-print/tests/printing.rs`; yazıcı B6 |
 | `test_shell_integration.py` | 117 | yok — B8 (Windows kabuk/kayıt defteri) |
-| `test_surgical.py` | 239 | kısmi — `tests/editor.rs`, `tests/interpreter.rs`; PDFium sırası B0/4 |
+| `test_surgical.py` | 239 | `tests/editor.rs`, `tests/interpreter.rs` + `pdftouch-pdfium/tests/viewer.rs` (PDFium sırası) |
 | `test_text_edit.py` | 104 | `pdftouch-core/tests/editor.rs` |
 | `test_ui.py` | 1027 | **Rust karşılığı olmayacak** — şartname gereği |
 
@@ -256,7 +277,7 @@ var; her biri tek satırlık yeniden üretme komutuyla.
 ## Nasıl doğrulanır
 
 ```
-Derle.bat                                     (fmt + clippy -D warnings + 375 test + release)
+Derle.bat                                     (fmt + clippy -D warnings + 394 test + release)
 python tools\karsilastir_lexer.py       %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_yorumlayici.py %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_editor.py      %TEMP%\pdftouch-dogrulama
@@ -267,6 +288,7 @@ python tools\karsilastir_insert.py      %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_clipboard.py   %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_gomme.py       %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_belge.py       %TEMP%\pdftouch-dogrulama
+python tools\karsilastir_render.py      %TEMP%\pdftouch-dogrulama
 ```
 Her biri `FARK YOK` demeli; `lexer`, `fontlar`, `gomme` ve `belge` ek olarak
 "bilinen sapma" satırı basar (2 / 1050 / 6 / 10 satır) ve `GERCEK FARK YOK` ile biter.

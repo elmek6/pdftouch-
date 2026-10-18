@@ -118,6 +118,23 @@ başarısızlık karşılaştırılır; nesne numaraları ve dosya baytları kar
 ondalığa yuvarlanır. Bilinen sapma: tam kopya iki sayfanın yer değiştirmesi
 (DURUM.md'deki 12. sapma, 10 satır).
 
+`karsilastir_render.py` (B0/4) PDFium'un gösterdiğini karşılaştırır: her sayfa için
+görüntülenen boyut, aygıt matrisi, görünür nesnelerin türleri ve sınırları, bir de
+sayfanın düzenlenebilir olup olmadığı (**1. değişmez**). Sonra 0. sayfa düzenlenip aynı
+sayfa yeniden basılır — bu kaplama (overlay) yolu, yani sayfa kendi tek sayfalık
+belgesinden gösterilir. 14 vaka kodla üretilir: karışık sayfa, üç sayfalı dosya, mirasla
+gelen kutu, kırpma kutusu, üç dönme açısı, dönme+kırpma, boş sayfa, tek noktalı yol
+(**2. değişmez**), 29 yollu sayfa, yalnızca metin, form XObject, geçiş (shading).
+Gerçel sayılar ham bit. Üç sözleşmesi var: **bitmap karşılaştırılmaz** (iki taraf aynı
+PDFium'u çağırıyor, ölçek ve biçim arayüzün kararı; karşılaştırılan şey geometri ve
+nesne listesi); nesne numaraları ve dosya baytları karşılaştırılmaz (DURUM.md'deki 8.
+sapma); Python tarafında `Document` Qt'siz kurulur.
+
+```
+python tools\karsilastir_render.py %TEMP%\pdftouch-dogrulama
+```
+Beklenen çıktı: `14 vaka, 273 satır` + `FARK YOK`. `vendor/pdfium.dll` gerekir.
+
 ## Son doğrulama turu (2026-10-18)
 
 Sekiz betik sırasıyla çalıştırıldı; tümü `exit=0` ile tamamlandı. Bilinen sapmalar ayrı
@@ -135,3 +152,4 @@ sayılmıştır, gerçek fark yoktur.
 | `karsilastir_clipboard.py` | 198 vaka / 1.095 satır | **FARK YOK** |
 | `karsilastir_gomme.py` (B0/2'de eklendi) | 7 font + 11 vaka / 304 satır | 6 bilinen sapma satırı; **GERCEK FARK YOK** |
 | `karsilastir_belge.py` (B0/3'te eklendi) | 17 vaka / 633 satır | 10 bilinen sapma satırı; **GERCEK FARK YOK** |
+| `karsilastir_render.py` (B0/4'te eklendi) | 14 vaka / 273 satır | **FARK YOK** |
