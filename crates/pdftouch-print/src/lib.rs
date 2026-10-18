@@ -234,15 +234,13 @@ pub fn place(
         return Err(LayoutError::ZeroPageDimension);
     }
     let fit_scale = (cell_width / width).min(cell_height / height);
-    let scale = if options.scaling == Scale::Fit || options.per_sheet > 1 {
-        fit_scale
-    } else {
-        match options.scaling {
-            Scale::Fit => fit_scale,
-            Scale::None => 1.0,
-            Scale::Shrink => 1.0_f64.min(fit_scale),
-            Scale::Zoom(zoom) => zoom,
-        }
+    // n-up: every page must fit its cell, whatever the scaling says
+    let scale = match options.scaling {
+        _ if options.per_sheet > 1 => fit_scale,
+        Scale::Fit => fit_scale,
+        Scale::None => 1.0,
+        Scale::Shrink => 1.0_f64.min(fit_scale),
+        Scale::Zoom(zoom) => zoom,
     };
     let placed_width = width * scale;
     let placed_height = height * scale;

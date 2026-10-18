@@ -1,8 +1,12 @@
-# DURUM — nerede kaldık (2026-10-18, B0/1 bitti)
+# DURUM — nerede kaldık (2026-10-18, B0/1 + avare işler bitti)
 
 Yeni bir oturum bu dosyayı okuyarak kaldığı yerden devam edebilir. Sıra:
-**.claude/CLAUDE.md** (kurallar) → **bu dosya** (durum) → **RUST_GECIS.md** (şartname).
-Kısa yol: tek sayfalık devir özeti **docs/SONRAKI_OTURUM.md**'de.
+**.claude/CLAUDE.md** (kurallar) → **bu dosya** (durum) → **RUST_GECIS.md** (şartname)
+→ **YAPILACAKLAR.md** (açık kalemler) → **tools/README.md** (doğrulama).
+
+`docs/` yalnızca bu üç dosyayı tutar. 2026-10-18'de `SONRAKI_OTURUM.md` (DURUM'un
+kopyasıydı), `AVARE_ISLER.md` (altı kalemi de bitti) ve `TEST_ENVANTERI.md` bu dosyaya
+katlanıp silindi; eski halleri `git log`'da.
 
 ## Tek paragrafta
 
@@ -10,7 +14,7 @@ Python/PySide6 PDF nesne düzenleyicisinin (`C:\DEPO-1\FIXED\pl\Phyton\PDFTouch`
 ~7.900 satır) Rust'a yeniden yazımı. Qt'siz çekirdeğin **lexer, interpreter, editor**,
 **fonts**, **objinfo**, **truetype**, **insert** ve **clipboard** katmanları bitti, yani
 **A4 kapandı**; hepsinin Python sürümüyle davranış olarak birebir aynı olduğu
-karşılaştırmayla kanıtlandı. **308 test** geçiyor. A5 ölçümü de bitti; Yol B başladı:
+karşılaştırmayla kanıtlandı. **328 test** geçiyor. A5 ölçümü de bitti; Yol B başladı:
 **B0/1** ile PDF nesne modeli `lopdf` üzerinden bağlandı, yani A4 boyunca trait
 sınırında bekleyen `Resources` ve `PageModel` artık gerçek bir dosyayla çalışıyor.
 Henüz çalıştırılabilir bir program **yok** — arayüz B1'de gelir. Python sürümü çalışan yedek olarak duruyor ve
@@ -43,6 +47,7 @@ Henüz çalıştırılabilir bir program **yok** — arayüz B1'de gelir. Python
 | A4/5 `clipboard` (268 → 428 satır) | `96cb360` | 198 vaka / 1.095 satır, **fark yok** |
 | A5 ölçüm raporu | `cdd9461` | sentetik derlem; çözümleme 3,2×, düzenleme 9,1× |
 | B0/1 nesne modeli (`pdftouch-pdf`) | `176e057` | 22 test; dosyalar test içinde kodla üretiliyor |
+| Avare işler AV-1…AV-6 (B6 yazdırma yerleşimi, B5 ayar anahtarları, `pagerange`, doğrulama turu, ikon iskeleti, test envanteri) | `ff3fcea` | +19 test; yerleşim ve anahtar adları Python'la karşılaştırıldı |
 
 A2 iptal edildiği için sıra A0 → A1 → A3 → A4 → A5 (**hepsi bitti**) → **Yol B**,
 şu an B0/1 bitti, sırada B0/2.
@@ -55,8 +60,7 @@ Cargo.toml / Cargo.lock         workspace (edition 2024, resolver 3), lock commi
 .claude/CLAUDE.md               kurallar ve 7 değişmez
 docs/DURUM.md                   bu dosya
 docs/RUST_GECIS.md              aşama şartnamesi (iş emri)
-docs/YAPILACAKLAR.md            aşama durumu + açık kalemler
-docs/AVARE_ISLER.md             paralel agent'lara verilebilecek, iskeleti bloklamayan işler
+docs/YAPILACAKLAR.md            aşama durumu + açık kalemler + paralel agent kuralları
 tools/                          Python ile karşılaştırma betikleri (güvenlik ağı, bkz. tools/README.md)
 crates/pdftouch-core/
   src/lexer.rs                  bayt aralıklı tokenizasyon + serileştirme
@@ -71,8 +75,13 @@ crates/pdftouch-core/
   src/truetype.rs               TTF/TTC okuma, scan_file/scan_folder, Type0Embedding
   src/insert.rs                 yeni metin/görüntü/çizgi/dikdörtgen, Placement/Point
   src/clipboard.rs              kopyala/yapıştır: snippet, Clip, rewrite, to_front/to_back
+  src/pagerange.rs              parse_page_range, PageSize, Anchor, InfoField (AV-3)
   examples/dump_*.rs            karşılaştırma dökümcüleri (7 tane)
-  tests/*.rs                    285 testin çoğu (9 dosya)
+  tests/*.rs                    testlerin çoğu (9 dosya)
+crates/pdftouch-pdf/            lopdf üzerine nesne modeli (convert, workspace, page, file)
+crates/pdftouch-print/          Qt'siz yazdırma yerleşimi — B6'nın yarısı (AV-1)
+crates/pdftouch-settings/       tipli ayar anahtarları, Python'daki saklanan adlar (AV-2)
+assets/icons/                   FatCow atıf metni; ikon dosyaları kullanıcı onayıyla gelir (AV-5)
 ```
 
 ## A4 — hepsi bitti
@@ -166,6 +175,40 @@ sonucu vermesi garanti edilemez. Buna rağmen lopdf geçişli olarak **58 crate*
 
 Sırada **B0/2**: font gömme sözlükleri + `find_embedded`, görüntü çözme ve `imagedoc.py`.
 
+## Ne kadarı kaldı
+
+Python tarafında program kodu ~8.075 satır (çekirdek 2.121 + arayüz 5.944 + giriş 10).
+
+| Alan | Durum |
+|---|---|
+| Çekirdek (`core/`, 2.121 satır) | **%96 bitti** — yalnızca `imagedoc.py` (92 satır) kaldı, B0/2'ye bağlı |
+| Belge katmanı (`ui/document.py`) | saf parçaları bitti (`pagerange.rs`); `Document` B0/3, PDFium B0/4 |
+| Yazdırma (`ui/printing.py`, 198 satır) | yerleşim aritmetiği **bitti** (`pdftouch-print`); Qt/yazıcı yarısı B6 |
+| Ayarlar (`ui/settings.py`, 88 satır) | anahtar adları **bitti** (`pdftouch-settings`); depolama B5 |
+| Arayüzün geri kalanı (`ui/`, ~5.600 satır) | **%0** — B1–B8 |
+| **Toplam** | kabaca **%30** |
+
+Satır sayısı yanıltıcı olabilir: çekirdek işin **zor** kısmıydı (PDF içerik akışı
+cerrahisi, font gömme, 7 değişmez), arayüz hacimli ama daha düz bir iş.
+
+## Python testlerinin Rust karşılıkları
+
+Python testlerinin gerçek konumu `src/tests/`. Satır sayıları Python dosyalarından.
+
+| Python testi | Satır | Rust karşılığı / bağlı aşama |
+|---|---:|---|
+| `test_clipboard.py` | 216 | `pdftouch-core/tests/clipboard.rs` |
+| `test_image.py` | 186 | yok — B0/2 (görüntü çözme); yapıştırma kısımları B6/B7 |
+| `test_insert.py` | 197 | `pdftouch-core/tests/insert.rs`, `tests/truetype.rs` |
+| `test_lexer.py` | 51 | `pdftouch-core/tests/lexer.rs`, `tests/interpreter.rs` |
+| `test_overlay.py` | 115 | yok — B0/4 (PDFium render, kaplamalar) |
+| `test_pages.py` | 192 | kısmi — `src/pagerange.rs` birim testleri; sayfa işlemleri B0/3 |
+| `test_printing.py` | 253 | kısmi — `pdftouch-print/tests/printing.rs`; yazıcı/iletişim kutusu B6 |
+| `test_shell_integration.py` | 117 | yok — B8 (Windows kabuk/kayıt defteri) |
+| `test_surgical.py` | 239 | kısmi — `tests/editor.rs`, `tests/interpreter.rs`; PDFium sırası B0/4 |
+| `test_text_edit.py` | 104 | `pdftouch-core/tests/editor.rs` |
+| `test_ui.py` | 1027 | **Rust karşılığı olmayacak** — şartname gereği |
+
 ## Bilinen sapmalar (bilinçli, test edilmiş)
 
 1. **`i64`'ü aşan tamsayı** Python'da tam korunur, Rust'ta `f64`'e düşer. PDF'te
@@ -247,7 +290,7 @@ var; her biri tek satırlık yeniden üretme komutuyla.
 ## Nasıl doğrulanır
 
 ```
-Derle.bat                                     (fmt + clippy -D warnings + 285 test + release)
+Derle.bat                                     (fmt + clippy -D warnings + 328 test + release)
 python tools\karsilastir_lexer.py       %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_yorumlayici.py %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_editor.py      %TEMP%\pdftouch-dogrulama

@@ -151,7 +151,7 @@ pub fn parse_page_range(text: &str, page_count: usize) -> Result<Vec<usize>, Pag
             part: part.to_owned(),
             page_count,
         };
-        let parsed = if let Some((first, last)) = part.split_once('-') {
+        let (first, last) = if let Some((first, last)) = part.split_once('-') {
             let first = if first.trim().is_empty() {
                 Some(1)
             } else {
@@ -164,12 +164,11 @@ pub fn parse_page_range(text: &str, page_count: usize) -> Result<Vec<usize>, Pag
                 parse_python_integer(last.trim())
             }
             .ok_or_else(malformed)?;
-            Some((first, last))
+            (first, last)
         } else {
             let value = parse_python_integer(part).ok_or_else(malformed)?;
-            Some((value, value))
+            (value, value)
         };
-        let (first, last) = parsed.expect("a range component always has parsed bounds");
         if first < 1 || first > last || last > page_count_as_i128(page_count) {
             return Err(out_of_bounds());
         }

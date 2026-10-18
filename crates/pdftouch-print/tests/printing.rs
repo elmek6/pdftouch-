@@ -1,8 +1,8 @@
 //! Ported tests for the Qt-free calculations in Python `src/tests/test_printing.py`.
 
 use pdftouch_print::{
-    ARRANGE, LayoutError, PrintOptions, RangeMode, Scale, Sheet, Subset, grid, layout, place,
-    render_scale, select_pages, with_copies,
+    ARRANGE, LayoutError, PrintOptions, RangeMode, Scale, Sheet, Subset, fmt_mm, grid, layout,
+    place, render_scale, select_pages, with_copies,
 };
 
 const A4: (f64, f64) = (595.0, 842.0);
@@ -356,4 +356,15 @@ fn rejects_invalid_page_layout_inputs_without_panicking() {
         ),
         Err(LayoutError::ZeroPageDimension)
     );
+}
+
+#[test]
+fn prints_millimetres_with_the_python_precision() {
+    assert_eq!(fmt_mm(0.0), "0.0");
+    assert_eq!(fmt_mm(72.0), "25.4");
+    assert_eq!(fmt_mm(595.28), "210");
+    assert_eq!(fmt_mm(841.89), "297");
+    // just under 100 mm: the one-decimal form still rounds up to 100.0
+    assert_eq!(fmt_mm(283.46), "100.0");
+    assert_eq!(fmt_mm(282.0), "99.5");
 }
