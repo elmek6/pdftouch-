@@ -241,6 +241,14 @@ impl PdfFile {
     /// The renderer is always fed from here, so what is shown is what would be saved
     /// (the Python original reloads PDFium from the same bytes).
     pub fn to_bytes(&mut self) -> Result<Vec<u8>> {
+        self.bytes()
+    }
+
+    /// The file as bytes, from a shared handle.
+    ///
+    /// The same thing as [`PdfFile::to_bytes`]; the renderer is handed the file through a
+    /// shared reference, so it needs this one.
+    pub fn bytes(&self) -> Result<Vec<u8>> {
         let mut out = Vec::new();
         self.file.borrow_mut().save_to(&mut out)?;
         Ok(out)

@@ -342,6 +342,25 @@ impl PdfFile {
         Ok(out)
     }
 
+    /// The box a page's content is cut to: its `/CropBox`, else its `/MediaBox`.
+    ///
+    /// Inherited, and brought into `[left, bottom, right, top]` order. A renderer that
+    /// cannot open the page sizes a blank one from this.
+    pub fn page_crop_box(&self, page: usize) -> Result<[f64; 4]> {
+        let id = self.page_id(page)?;
+        let file = self.shared();
+        let file = file.borrow();
+        Ok(crop_box(&file, id))
+    }
+
+    /// A page's `/Rotate`, inherited, in `0..360`.
+    pub fn page_rotation(&self, page: usize) -> Result<i64> {
+        let id = self.page_id(page)?;
+        let file = self.shared();
+        let file = file.borrow();
+        Ok(turn(rotation(&file, id)))
+    }
+
     /// A page's own page boxes, inherited ones left out.
     pub fn page_boxes(&self, page: usize) -> Result<PageBoxes> {
         let id = self.page_id(page)?;

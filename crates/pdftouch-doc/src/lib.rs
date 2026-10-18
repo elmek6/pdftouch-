@@ -250,6 +250,14 @@ impl<V: Viewer> Document<V> {
         &mut self.viewer
     }
 
+    /// The renderer and the file together.
+    ///
+    /// A renderer answers questions about a page from PDFium, and falls back to the page
+    /// dictionary when PDFium will not open it, so it needs both at once.
+    pub fn viewer_and_file(&mut self) -> (&mut V, &PdfFile) {
+        (&mut self.viewer, &self.file)
+    }
+
     // ------------------------------------------------------------------ editors
 
     /// The editor over one page, built on first use and kept until a page operation.

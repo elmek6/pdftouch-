@@ -1,0 +1,20 @@
+[package]
+name = "pdftouch-pdfium"
+description = "Rendering half of the document layer: PDFium behind the Viewer trait"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+pdftouch-core = { path = "../pdftouch-core" }
+pdftouch-pdf = { path = "../pdftouch-pdf" }
+pdftouch-doc = { path = "../pdftouch-doc" }
+pdfium-render = { version = "0.9.4", default-features = false, features = ["pdfium_7881", "thread_safe"] }
+
+[dev-dependencies]
+lopdf = { version = "0.45", default-features = false }
+
+[lints]
+workspace = true

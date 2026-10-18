@@ -1,0 +1,353 @@
+//! What PDFium shows, and whether the interpreter agrees with it.
+//!
+//! The first invariant is checked here on real PDFium: for every file these tests build,
+//! the kinds the interpreter finds have to be the same list, in the same order, as the
+//! kinds PDFium reports — that is what makes a page editable.
+//!
+//! Every file is built here in code; nothing is read from disk but `pdfium.dll`, which
+//! `vendor/` holds. Without that library the tests say so and pass, so a checkout without
+//! the DLL is not a failing build.
+
+use std::sync::OnceLock;
+
+use pdftouch_core::kinds::Kind;
+use pdftouch_doc::Document;
+use pdftouch_pdf::pages::BlankPage;
+use pdftouch_pdf::{PdfFile, PdfWorkspace};
+use pdftouch_pdfium::{MAX_OVERLAYS, PdfiumViewer, fallback_layout, load_library};
+
+/// The library, bound once for the whole test binary (PDFium keeps global state).
+fn library() -> Option<&'static pdfium_render::prelude::Pdfium> {
+    static PDFIUM: OnceLock<Option<pdfium_render::prelude::Pdfium>> = OnceLock::new();
+    PDFIUM.get_or_init(|| load_library().ok()).as_ref()
+}
+
+/// Say the library is missing, once per test, and let the test pass.
+macro_rules! pdfium {
+    () => {
+        match library() {
+            Some(pdfium) => pdfium,
+            None => {
+                eprintln!("pdfium.dll yok, bu test atlandi (vendor/pdfium.dll)");
+                return;
+            }
+        }
+    };
+}
+
+// --------------------------------------------------------------------- building files
+
+/// A content stream that draws one path, one piece of text and one inline image.
+const MIXED: &str = concat!(
+    "0 0 1 RG 10 10 m 60 60 l S\n",
+    "BT /F1 12 Tf 20 70 Td (hello) Tj ET\n",
+    "q 20 0 0 20 100 20 cm BI /W 2 /H 2 /CS /G /BPC 8 ID \x01\x02\x03\x04 EI Q\n",
+);
+
+/// A file of `count` pages, each drawing a path, text and an image.
+fn file_of(count: usize) -> Vec<u8> {
+    let mut doc = lopdf::Document::with_version("1.7");
+    let pages_id = doc.new_object_id();
+    let mut page_ids = Vec::new();
+    for _ in 0..count {
+        let content = doc.add_object(lopdf::Object::Stream(lopdf::Stream::new(
+            lopdf::Dictionary::new(),
+            MIXED.as_bytes().to_vec(),
+        )));
+        let mut font = lopdf::Dictionary::new();
+        font.set("Type", lopdf::Object::Name(b"Font".to_vec()));
+        font.set("Subtype", lopdf::Object::Name(b"Type1".to_vec()));
+        font.set("BaseFont", lopdf::Object::Name(b"Helvetica".to_vec()));
+        let font_id = doc.add_object(lopdf::Object::Dictionary(font));
+        let mut fonts = lopdf::Dictionary::new();
+        fonts.set("F1", lopdf::Object::Reference(font_id));
+        let mut resources = lopdf::Dictionary::new();
+        resources.set("Font", lopdf::Object::Dictionary(fonts));
+        let mut page = lopdf::Dictionary::new();
+        page.set("Type", lopdf::Object::Name(b"Page".to_vec()));
+        page.set("Parent", lopdf::Object::Reference(pages_id));
+        page.set("Contents", lopdf::Object::Reference(content));
+        page.set("Resources", lopdf::Object::Dictionary(resources));
+        page.set(
+            "MediaBox",
+            pdftouch_pdf::convert::box_array([0.0, 0.0, 200.0, 100.0]),
+        );
+        page_ids.push(doc.add_object(lopdf::Object::Dictionary(page)));
+    }
+    let mut tree = lopdf::Dictionary::new();
+    tree.set("Type", lopdf::Object::Name(b"Pages".to_vec()));
+    tree.set(
+        "Kids",
+        lopdf::Object::Array(
+            page_ids
+                .iter()
+                .map(|id| lopdf::Object::Reference(*id))
+                .collect(),
+        ),
+    );
+    tree.set("Count", lopdf::Object::Integer(page_ids.len() as i64));
+    doc.objects
+        .insert(pages_id, lopdf::Object::Dictionary(tree));
+    let mut catalog = lopdf::Dictionary::new();
+    catalog.set("Type", lopdf::Object::Name(b"Catalog".to_vec()));
+    catalog.set("Pages", lopdf::Object::Reference(pages_id));
+    let catalog_id = doc.add_object(lopdf::Object::Dictionary(catalog));
+    doc.trailer
+        .set("Root", lopdf::Object::Reference(catalog_id));
+    let mut data = Vec::new();
+    doc.save_to(&mut data).expect("the file is written");
+    data
+}
+
+/// The kinds the interpreter finds on a page, in its own order.
+fn interpreter_kinds(file: &PdfFile, page: usize) -> Vec<Kind> {
+    file.editor(page)
+        .expect("the page can be read")
+        .objects()
+        .iter()
+        .map(|object| object.kind())
+        .collect()
+}
+
+// --------------------------------------------------------------------- tests
+
+#[test]
+fn the_interpreter_and_pdfium_report_the_same_objects_in_the_same_order() {
+    let pdfium = pdfium!();
+    let workspace = PdfWorkspace::new();
+    let data = file_of(1);
+    let file = PdfFile::open(&workspace, &data).expect("the file opens");
+    let mut viewer = PdfiumViewer::open(pdfium, &data, "");
+    assert!(viewer.opened(), "pdfium opens the built file");
+    let kinds = interpreter_kinds(&file, 0);
+    let layout = viewer.layout(0, &file).clone();
+    assert_eq!(layout.error, None, "the page could be read");
+    assert_eq!(
+        layout.kinds, kinds,
+        "the first invariant: same kinds, same order"
+    );
+    assert_eq!(
+        layout.kinds,
+        vec![Kind::Path, Kind::Text, Kind::Image],
+        "and they are the three objects the page draws"
+    );
+    assert_eq!(layout.bounds.len(), layout.kinds.len());
+    assert!(
+        viewer.editable(0, &kinds, &file),
+        "so the page may be edited"
+    );
+}
+
+#[test]
+fn a_page_is_not_editable_while_the_two_lists_disagree() {
+    let pdfium = pdfium!();
+    let workspace = PdfWorkspace::new();
+    let data = file_of(1);
+    let file = PdfFile::open(&workspace, &data).expect("the file opens");
+    let mut viewer = PdfiumViewer::open(pdfium, &data, "");
+    assert!(
+        !viewer.editable(0, &[Kind::Text, Kind::Path, Kind::Image], &file),
+        "the same kinds in another order are not the same page"
+    );
+    assert!(
+        !viewer.editable(0, &[Kind::Path, Kind::Text], &file),
+        "and neither is a shorter list"
+    );
+}
+
+#[test]
+fn the_page_size_and_the_device_matrix_come_from_pdfium() {
+    let pdfium = pdfium!();
+    let workspace = PdfWorkspace::new();
+    let data = file_of(1);
+    let file = PdfFile::open(&workspace, &data).expect("the file opens");
+    let mut viewer = PdfiumViewer::open(pdfium, &data, "");
+    let layout = viewer.layout(0, &file).clone();
+    assert_eq!(layout.size, (200.0, 100.0));
+    let matrix = layout.to_device;
+    assert!(
+        (matrix.a - 1.0).abs() < 0.01 && (matrix.d + 1.0).abs() < 0.01,
+        "page space is y-up, device space is y-down: {matrix:?}"
+    );
+    assert!(
+        matrix.b.abs() < 0.01 && matrix.c.abs() < 0.01,
+        "an unrotated page is not sheared: {matrix:?}"
+    );
+    assert!(
+        (matrix.f - 100.0).abs() < 0.01,
+        "the top of the page is the origin of the device: {matrix:?}"
+    );
+}
+
+#[test]
+fn a_rendered_page_has_the_asked_for_size_and_is_mostly_white() {
+    let pdfium = pdfium!();
+    let workspace = PdfWorkspace::new();
+    let data = file_of(1);
+    let file = PdfFile::open(&workspace, &data).expect("the file opens");
+    let mut viewer = PdfiumViewer::open(pdfium, &data, "");
+    let bitmap = viewer.render(0, 2.0, true, &file);
+    assert_eq!((bitmap.width, bitmap.height), (400, 200));
+    assert!(bitmap.stride >= bitmap.width * 3);
+    assert_eq!(bitmap.data.len(), bitmap.stride * bitmap.height);
+    let white = bitmap.data.iter().filter(|byte| **byte == 255).count();
+    let ink = bitmap.data.len() - white;
+    assert!(
+        white > ink,
+        "a page with three small objects is mostly white"
+    );
+    assert!(ink > 0, "but something was drawn");
+}
+
+#[test]
+fn an_edit_of_one_page_is_shown_from_that_page_alone() {
+    let pdfium = pdfium!();
+    let workspace = PdfWorkspace::new();
+    let data = file_of(3);
+    let mut document =
+        Document::open_with(&workspace, &data, "", PdfiumViewer::open(pdfium, &data, ""))
+            .expect("the document opens");
+    document
+        .edit(1, |editor| editor.delete_object(0))
+        .expect("the edit runs");
+    let viewer = document.viewer();
+    assert!(
+        viewer.is_overlaid(1),
+        "the edited page is loaded on its own"
+    );
+    assert!(!viewer.is_overlaid(0) && !viewer.is_overlaid(2));
+    assert_eq!(viewer.overlay_count(), 1);
+}
+
+#[test]
+fn the_edited_page_shows_the_edit_and_the_others_do_not_change() {
+    let pdfium = pdfium!();
+    let workspace = PdfWorkspace::new();
+    let data = file_of(2);
+    let mut document =
+        Document::open_with(&workspace, &data, "", PdfiumViewer::open(pdfium, &data, ""))
+            .expect("the document opens");
+    let before = {
+        let file = document.file();
+        let kinds = interpreter_kinds(file, 0);
+        kinds.len()
+    };
+    document
+        .edit(0, |editor| editor.delete_object(0))
+        .expect("the edit runs");
+    let kinds = interpreter_kinds(document.file(), 0);
+    assert_eq!(kinds.len(), before - 1, "the interpreter sees one less");
+    let layout = {
+        let (viewer, file) = document.viewer_and_file();
+        viewer.layout(0, file).clone()
+    };
+    assert_eq!(
+        layout.kinds, kinds,
+        "and so does PDFium, from the overlay — the first invariant after an edit"
+    );
+    let other = {
+        let (viewer, file) = document.viewer_and_file();
+        viewer.layout(1, file).clone()
+    };
+    assert_eq!(
+        other.kinds,
+        vec![Kind::Path, Kind::Text, Kind::Image],
+        "the page that was not edited is untouched"
+    );
+}
+
+#[test]
+fn a_page_operation_drops_every_overlay() {
+    let pdfium = pdfium!();
+    let workspace = PdfWorkspace::new();
+    let data = file_of(3);
+    let mut document =
+        Document::open_with(&workspace, &data, "", PdfiumViewer::open(pdfium, &data, ""))
+            .expect("the document opens");
+    document
+        .edit(1, |editor| editor.delete_object(0))
+        .expect("the edit runs");
+    assert_eq!(document.viewer().overlay_count(), 1);
+    document
+        .insert_blank(0, BlankPage::of_size(200.0, 100.0), 1)
+        .expect("the page is added");
+    assert_eq!(
+        document.viewer().overlay_count(),
+        0,
+        "page indices moved, so nothing loaded on its own is still valid"
+    );
+    assert!(document.viewer().opened(), "the whole file was reloaded");
+}
+
+#[test]
+fn past_the_overlay_cap_the_whole_file_is_reloaded() {
+    let pdfium = pdfium!();
+    let workspace = PdfWorkspace::new();
+    let pages = MAX_OVERLAYS + 2;
+    let data = file_of(pages);
+    let mut document =
+        Document::open_with(&workspace, &data, "", PdfiumViewer::open(pdfium, &data, ""))
+            .expect("the document opens");
+    for page in 0..pages {
+        document
+            .edit(page, |editor| editor.delete_object(0))
+            .expect("the edit runs");
+    }
+    assert!(
+        document.viewer().overlay_count() <= MAX_OVERLAYS,
+        "the cap holds"
+    );
+    let last = pages - 1;
+    assert!(
+        !document.viewer().is_overlaid(last),
+        "the page past the cap was shown from the reloaded file"
+    );
+    let kinds = interpreter_kinds(document.file(), last);
+    let (viewer, file) = document.viewer_and_file();
+    assert_eq!(
+        viewer.layout(last, file).kinds,
+        kinds,
+        "and it still shows what the interpreter sees"
+    );
+}
+
+#[test]
+fn a_file_pdfium_will_not_open_is_shown_blank_and_read_only() {
+    let pdfium = pdfium!();
+    let workspace = PdfWorkspace::new();
+    let data = file_of(1);
+    let file = PdfFile::open(&workspace, &data).expect("the file opens");
+    let mut viewer = PdfiumViewer::open(pdfium, b"this is not a PDF", "");
+    assert!(!viewer.opened(), "pdfium refuses it");
+    let layout = viewer.layout(0, &file).clone();
+    assert!(layout.error.is_some(), "the page says why it is blank");
+    assert_eq!(
+        layout.size,
+        (200.0, 100.0),
+        "but it takes up the right room"
+    );
+    assert!(layout.kinds.is_empty(), "nothing is selectable");
+    assert!(!viewer.editable(0, &[], &file), "not even an empty page");
+    let bitmap = viewer.render(0, 1.0, true, &file);
+    assert_eq!((bitmap.width, bitmap.height), (200, 100));
+    assert!(
+        bitmap.data.iter().all(|byte| *byte == 255),
+        "a page that cannot be drawn is white"
+    );
+}
+
+#[test]
+fn the_fallback_layout_turns_the_page_the_way_rotate_says() {
+    let workspace = PdfWorkspace::new();
+    let data = file_of(1);
+    let file = PdfFile::open(&workspace, &data).expect("the file opens");
+    assert_eq!(fallback_layout(&file, 0).size, (200.0, 100.0));
+    file.rotate_pages(&[0], 90).expect("the page turns");
+    let turned = fallback_layout(&file, 0);
+    assert_eq!(turned.size, (100.0, 200.0), "a turned page is taller");
+    assert_eq!(
+        (turned.to_device.a, turned.to_device.b),
+        (0.0, 1.0),
+        "and the map turns with it"
+    );
+}

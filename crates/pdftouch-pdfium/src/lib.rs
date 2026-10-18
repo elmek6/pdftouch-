@@ -1,0 +1,437 @@
+//! The rendering half of the document layer: PDFium behind [`pdftouch_doc::Viewer`].
+//!
+//! Stage B0/3 left rendering behind a trait with two methods, because the document layer
+//! only needs to say *what* changed. This crate answers them with PDFium, exactly as the
+//! Python original's `document.py` does:
+//!
+//! * **An edit of one page** is shown from that page alone in a one-page document, the
+//!   *overlay* ([`pdftouch_pdf::PdfFile::single_page`]). The other pages keep the bitmaps
+//!   they already have — the fourth invariant, in practice.
+//! * **Anything else** reloads the whole file, and every overlay is dropped.
+//!
+//! Overlays are capped at [`MAX_OVERLAYS`]; past that the whole file is reloaded instead,
+//! so a long editing session does not end up holding a hundred small documents.
+//!
+//! What this crate does **not** decide is whether a page may be edited. That is the first
+//! invariant, and it is a comparison: [`PdfiumViewer::editable`] holds a page's objects to
+//! be selectable only while the interpreter's kinds and PDFium's kinds are the same list,
+//! in the same order. When they are not, the page is shown read-only.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use pdfium_render::prelude::{
+    PdfBitmapFormat, PdfDocument, PdfPageObjectCommon, PdfPageObjectType, PdfPageObjectsCommon,
+    PdfPoints, PdfRenderConfig, Pdfium, PdfiumError,
+};
+
+use pdftouch_core::kinds::Kind;
+use pdftouch_core::matrix::Matrix;
+use pdftouch_doc::Viewer;
+use pdftouch_pdf::{FileError, PdfFile};
+
+/// Beyond this many separately loaded pages, the whole file is reloaded instead.
+///
+/// The Python original's `MAX_OVERLAYS`.
+pub const MAX_OVERLAYS: usize = 40;
+
+/// The device the page geometry is sampled on, in multiples of the page size.
+///
+/// PDFium answers "where does this point land" in whole pixels, so the question is asked
+/// of a device this many times larger and the answer divided back down. The Python
+/// original samples the same way, with the same factor.
+const SAMPLE: f64 = 100.0;
+
+/// The distance between the two sampled points, in points.
+const SAMPLE_SPAN: f64 = 1000.0;
+
+/// What a page looks like, as far as drawing and selecting go.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PageLayout {
+    /// The displayed size in points, rotation applied.
+    pub size: (f64, f64),
+    /// Page space to device space, the map PDFium draws with.
+    pub to_device: Matrix,
+    /// The kinds of the visible objects, in PDFium order.
+    pub kinds: Vec<Kind>,
+    /// Each visible object's bounding box, `[left, bottom, right, top]` in page points.
+    pub bounds: Vec<[f64; 4]>,
+    /// Why the page could not be read, when it could not: it is shown blank and read-only.
+    pub error: Option<String>,
+}
+
+/// A rendered page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Bitmap {
+    /// The pixels, `stride` bytes per row.
+    pub data: Vec<u8>,
+    /// Width in pixels.
+    pub width: usize,
+    /// Height in pixels.
+    pub height: usize,
+    /// Bytes per row.
+    pub stride: usize,
+}
+
+/// What can go wrong on the way to a renderer.
+#[derive(Debug)]
+pub enum RenderError {
+    /// `pdfium.dll` could not be found or loaded.
+    Library(PdfiumError),
+    /// The object model could not hand over the file.
+    File(FileError),
+}
+
+impl std::fmt::Display for RenderError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Library(error) => write!(f, "pdfium could not be loaded: {error}"),
+            Self::File(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for RenderError {}
+
+impl From<FileError> for RenderError {
+    fn from(error: FileError) -> Self {
+        Self::File(error)
+    }
+}
+
+/// Load `pdfium.dll` from beside the program, from `vendor/`, or from the system.
+///
+/// The library is loaded once per process: PDFium keeps global state, and binding it twice
+/// is an error. Hold the returned value for as long as anything is rendered from it.
+pub fn load_library() -> Result<Pdfium, RenderError> {
+    let mut tried = Vec::new();
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(folder) = exe.parent()
+    {
+        tried.push(folder.to_path_buf());
+        tried.push(folder.join("vendor"));
+    }
+    tried.push(PathBuf::from("vendor"));
+    for folder in &tried {
+        let path = Pdfium::pdfium_platform_library_name_at_path(folder);
+        if let Ok(bindings) = Pdfium::bind_to_library(&path) {
+            return Ok(Pdfium::new(bindings));
+        }
+    }
+    Pdfium::bind_to_system_library()
+        .map(Pdfium::new)
+        .map_err(RenderError::Library)
+}
+
+/// A renderer for one open document.
+pub struct PdfiumViewer<'a> {
+    pdfium: &'a Pdfium,
+    password: String,
+    /// The whole file as PDFium sees it, or `None` when PDFium would not open it.
+    document: Option<PdfDocument<'a>>,
+    /// Pages that were loaded on their own after an edit: page index to one-page document.
+    overlays: BTreeMap<usize, PdfDocument<'a>>,
+    /// What each page looks like; dropped for a page when that page changes.
+    layouts: BTreeMap<usize, PageLayout>,
+}
+
+impl<'a> PdfiumViewer<'a> {
+    /// Start showing a file from its bytes.
+    ///
+    /// A file PDFium refuses is not an error here: every page is then shown blank and
+    /// read-only, which is what the Python original does.
+    pub fn open(pdfium: &'a Pdfium, data: &[u8], password: &str) -> Self {
+        let mut viewer = Self {
+            pdfium,
+            password: password.to_owned(),
+            document: None,
+            overlays: BTreeMap::new(),
+            layouts: BTreeMap::new(),
+        };
+        viewer.document = viewer.load(data.to_vec());
+        viewer
+    }
+
+    /// How many pages are being shown on their own right now.
+    pub fn overlay_count(&self) -> usize {
+        self.overlays.len()
+    }
+
+    /// Whether this page is being shown from its own one-page document.
+    pub fn is_overlaid(&self, page: usize) -> bool {
+        self.overlays.contains_key(&page)
+    }
+
+    /// Whether PDFium opened the file at all.
+    pub fn opened(&self) -> bool {
+        self.document.is_some()
+    }
+
+    /// What the page looks like, read once and then remembered.
+    ///
+    /// `file` is asked only for what PDFium cannot answer: the page dictionary a blank,
+    /// read-only page is sized from.
+    pub fn layout(&mut self, page: usize, file: &PdfFile) -> &PageLayout {
+        if !self.layouts.contains_key(&page) {
+            let layout = self.read_layout(page).unwrap_or_else(|error| {
+                let mut fallback = fallback_layout(file, page);
+                fallback.error = Some(error);
+                fallback
+            });
+            self.layouts.insert(page, layout);
+        }
+        self.layouts
+            .get(&page)
+            .expect("the layout was just put there")
+    }
+
+    /// The displayed size of a page in points, rotation applied.
+    pub fn page_size(&mut self, page: usize, file: &PdfFile) -> (f64, f64) {
+        self.layout(page, file).size
+    }
+
+    /// Whether a page's objects may be selected: the first invariant, as a comparison.
+    ///
+    /// `kinds` is what the interpreter found, in its order. Selection is only safe while
+    /// that is the same list PDFium reports, because the interface addresses an object by
+    /// its index in both.
+    pub fn editable(&mut self, page: usize, kinds: &[Kind], file: &PdfFile) -> bool {
+        let layout = self.layout(page, file);
+        layout.error.is_none() && layout.kinds == kinds
+    }
+
+    /// Render a page at `scale` pixels per point.
+    ///
+    /// `annotations` draws annotations and form fields; printing "document only" leaves
+    /// them out. A page PDFium cannot draw comes back white, at the size the layout says,
+    /// so the interface has something to show either way.
+    pub fn render(&mut self, page: usize, scale: f64, annotations: bool, file: &PdfFile) -> Bitmap {
+        let (width, height) = self.page_size(page, file);
+        let pixels = |points: f64| ((points * scale).round() as usize).max(1);
+        let (target_width, target_height) = (pixels(width), pixels(height));
+        self.render_page(page, scale, annotations)
+            .unwrap_or_else(|| Bitmap {
+                data: vec![255; target_width * 3 * target_height],
+                width: target_width,
+                height: target_height,
+                stride: target_width * 3,
+            })
+    }
+
+    /// Load bytes as a document, or `None` when PDFium refuses them.
+    fn load(&self, data: Vec<u8>) -> Option<PdfDocument<'a>> {
+        let password = (!self.password.is_empty()).then_some(self.password.as_str());
+        self.pdfium.load_pdf_from_byte_vec(data, password).ok()
+    }
+
+    /// The page as PDFium holds it right now: its overlay, or the page of the whole file.
+    fn pdfium_page(&self, page: usize) -> Option<pdfium_render::prelude::PdfPage<'_>> {
+        match self.overlays.get(&page) {
+            Some(overlay) => overlay.pages().get(0).ok(),
+            None => {
+                let index = i32::try_from(page).ok()?;
+                self.document.as_ref()?.pages().get(index).ok()
+            }
+        }
+    }
+
+    /// Read a page's size, geometry and objects, or say why it could not be read.
+    fn read_layout(&self, page: usize) -> Result<PageLayout, String> {
+        let loaded = self
+            .pdfium_page(page)
+            .ok_or_else(|| String::from("the page could not be loaded"))?;
+        let width = f64::from(loaded.width().value);
+        let height = f64::from(loaded.height().value);
+        let objects = loaded.objects();
+        let mut kinds = Vec::with_capacity(objects.len());
+        let mut bounds = Vec::with_capacity(objects.len());
+        for object in objects.iter() {
+            kinds.push(kind_of(object.object_type()));
+            let box_of = object
+                .bounds()
+                .map(|quad| {
+                    [
+                        f64::from(quad.left().value),
+                        f64::from(quad.bottom().value),
+                        f64::from(quad.right().value),
+                        f64::from(quad.top().value),
+                    ]
+                })
+                .unwrap_or([0.0, 0.0, 0.0, 0.0]);
+            bounds.push(box_of);
+        }
+        Ok(PageLayout {
+            size: (width, height),
+            to_device: device_matrix(&loaded, width, height),
+            kinds,
+            bounds,
+            error: None,
+        })
+    }
+
+    /// Render through PDFium, or `None` when it cannot draw the page.
+    fn render_page(&self, page: usize, scale: f64, annotations: bool) -> Option<Bitmap> {
+        let loaded = self.pdfium_page(page)?;
+        let config = PdfRenderConfig::new()
+            .scale_page_by_factor(scale as f32)
+            .set_format(PdfBitmapFormat::BGR)
+            .render_annotations(annotations)
+            .render_form_data(annotations);
+        let bitmap = loaded.render_with_config(&config).ok()?;
+        let width = usize::try_from(bitmap.width()).ok()?;
+        let height = usize::try_from(bitmap.height()).ok()?;
+        let data = bitmap.as_raw_bytes();
+        let stride = data.len().checked_div(height).unwrap_or(0);
+        Some(Bitmap {
+            data,
+            width,
+            height,
+            stride,
+        })
+    }
+
+    /// Reload everything from the file and drop every overlay.
+    fn reload_all(&mut self, file: &PdfFile) {
+        self.overlays.clear();
+        self.layouts.clear();
+        self.document = match file.bytes() {
+            Ok(data) => self.load(data),
+            Err(_) => None,
+        };
+    }
+}
+
+impl Viewer for PdfiumViewer<'_> {
+    fn page_changed(&mut self, page: usize, file: &PdfFile) -> bool {
+        let room = self.overlays.contains_key(&page) || self.overlays.len() < MAX_OVERLAYS;
+        let overlay = if room {
+            file.single_page(page)
+                .ok()
+                .flatten()
+                .and_then(|data| self.load(data))
+        } else {
+            None
+        };
+        match overlay {
+            Some(overlay) => {
+                self.overlays.insert(page, overlay);
+                self.layouts.remove(&page);
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn file_changed(&mut self, file: &PdfFile) {
+        self.reload_all(file);
+    }
+}
+
+/// The kind of a PDFium object, as the core names it.
+fn kind_of(object_type: PdfPageObjectType) -> Kind {
+    match object_type {
+        PdfPageObjectType::Text => Kind::Text,
+        PdfPageObjectType::Path => Kind::Path,
+        PdfPageObjectType::Image => Kind::Image,
+        PdfPageObjectType::Shading => Kind::Shading,
+        PdfPageObjectType::XObjectForm => Kind::Form,
+        PdfPageObjectType::Unsupported => Kind::Other,
+    }
+}
+
+/// The affine map PDFium uses while rendering: `/CropBox` offset and `/Rotate` included.
+///
+/// PDFium is asked where three page points land on a device `SAMPLE` times the page size,
+/// which gives the matrix to within a hundredth of a pixel. The Python original asks the
+/// same three questions of the same device.
+fn device_matrix(page: &pdfium_render::prelude::PdfPage<'_>, width: f64, height: f64) -> Matrix {
+    let config = PdfRenderConfig::new().set_target_size(
+        (width * SAMPLE).round() as i32,
+        (height * SAMPLE).round() as i32,
+    );
+    let at = |x: f64, y: f64| -> Option<(f64, f64)> {
+        let (device_x, device_y) = page
+            .points_to_pixels(PdfPoints::new(x as f32), PdfPoints::new(y as f32), &config)
+            .ok()?;
+        Some((f64::from(device_x) / SAMPLE, f64::from(device_y) / SAMPLE))
+    };
+    let (Some(origin), Some(along_x), Some(along_y)) =
+        (at(0.0, 0.0), at(SAMPLE_SPAN, 0.0), at(0.0, SAMPLE_SPAN))
+    else {
+        return pdftouch_core::matrix::IDENTITY;
+    };
+    Matrix {
+        a: (along_x.0 - origin.0) / SAMPLE_SPAN,
+        b: (along_x.1 - origin.1) / SAMPLE_SPAN,
+        c: (along_y.0 - origin.0) / SAMPLE_SPAN,
+        d: (along_y.1 - origin.1) / SAMPLE_SPAN,
+        e: origin.0,
+        f: origin.1,
+    }
+}
+
+/// Size and orientation from the page dictionary, with no objects: a blank, read-only page.
+///
+/// This is the Python original's `_fallback_layout`. A page PDFium will not open still has
+/// to take up the right amount of room in the interface, and the page dictionary says how
+/// much: the crop box, turned by `/Rotate`.
+pub fn fallback_layout(file: &PdfFile, page: usize) -> PageLayout {
+    let [left, bottom, right, top] = file.page_crop_box(page).unwrap_or([0.0, 0.0, 612.0, 792.0]);
+    let width = if (right - left).abs() == 0.0 {
+        612.0
+    } else {
+        (right - left).abs()
+    };
+    let height = if (top - bottom).abs() == 0.0 {
+        792.0
+    } else {
+        (top - bottom).abs()
+    };
+    let rotation = file.page_rotation(page).unwrap_or(0).rem_euclid(360);
+    let to_device = match rotation {
+        90 => Matrix {
+            a: 0.0,
+            b: 1.0,
+            c: 1.0,
+            d: 0.0,
+            e: -bottom,
+            f: -left,
+        },
+        180 => Matrix {
+            a: -1.0,
+            b: 0.0,
+            c: 0.0,
+            d: 1.0,
+            e: right,
+            f: -bottom,
+        },
+        270 => Matrix {
+            a: 0.0,
+            b: -1.0,
+            c: -1.0,
+            d: 0.0,
+            e: top,
+            f: right,
+        },
+        _ => Matrix {
+            a: 1.0,
+            b: 0.0,
+            c: 0.0,
+            d: -1.0,
+            e: -left,
+            f: top,
+        },
+    };
+    let size = if rotation == 90 || rotation == 270 {
+        (height, width)
+    } else {
+        (width, height)
+    };
+    PageLayout {
+        size,
+        to_device,
+        kinds: Vec::new(),
+        bounds: Vec::new(),
+        error: None,
+    }
+}
