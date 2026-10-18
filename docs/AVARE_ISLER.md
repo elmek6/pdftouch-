@@ -26,12 +26,12 @@ dosyalarında çalışır; biri bitince buradaki durumu `bitti` yapıp commit'le
 
 | No | İş | Durum | Çakışma riski |
 |---|---|---|---|
-| AV-1 | B6 yazdırma yerleşimi (`printing.py` → `crates/pdftouch-print`) | **açık** | yok |
-| AV-2 | B5 ayar anahtarları (`settings.py` → `crates/pdftouch-settings`) | **açık** | yok |
-| AV-3 | Sayfa aralığı + kâğıt boyu enum'ları (`pagerange.rs`) | **açık** | `lib.rs`'te tek satır |
-| AV-4 | Sekiz karşılaştırma betiğini çalıştır, raporu `tools/README.md`'ye işle | **açık** | yok |
-| AV-5 | `assets/icons/` iskeleti ve atıf metni (indirme yok) | **açık** | yok |
-| AV-6 | Python testlerinin taşınabilirlik envanteri | **açık** | yok |
+| AV-1 | B6 yazdırma yerleşimi (`printing.py` → `crates/pdftouch-print`) | **alındı (Copilot)** | yok |
+| AV-2 | B5 ayar anahtarları (`settings.py` → `crates/pdftouch-settings`) | **alındı (Copilot)** | yok |
+| AV-3 | Sayfa aralığı + kâğıt boyu enum'ları (`pagerange.rs`) | **alındı (Copilot)** | `lib.rs`'te tek satır |
+| AV-4 | Sekiz karşılaştırma betiğini çalıştır, raporu `tools/README.md`'ye işle | **alındı (Copilot)** | yok |
+| AV-5 | `assets/icons/` iskeleti ve atıf metni (indirme yok) | **alındı (Copilot)** | yok |
+| AV-6 | Python testlerinin taşınabilirlik envanteri | **alındı (Copilot)** | yok |
 
 ---
 
