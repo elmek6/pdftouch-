@@ -17,10 +17,12 @@ python tools\karsilastir_fontlar.py     %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_objinfo.py    %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_truetype.py   %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_insert.py     %TEMP%\pdftouch-dogrulama
+python tools\karsilastir_clipboard.py %TEMP%\pdftouch-dogrulama
 ```
 
 Verilen klasöre vaka dosyaları yazılır (`corpus*`), sonra Rust tarafı
-`cargo run --release --example dump_{tokens,objects,edits,fonts,objinfo,truetype,inserts}` ile
+`cargo run --release --example dump_{tokens,objects,edits,fonts,objinfo,truetype,inserts,clips}`
+ile
 çağrılır. Argüman
 verilmezse geçerli klasör kullanılır — **proje klasörüne çöp bırakmamak için bir
 geçici klasör ver.**
@@ -35,6 +37,7 @@ karsilastir_fontlar.py      -> "bilinen sapma (docs/DURUM.md): 1050 satir" + "GE
 karsilastir_objinfo.py      -> "FARK YOK"
 karsilastir_truetype.py     -> "FARK YOK"
 karsilastir_insert.py       -> "FARK YOK"
+karsilastir_clipboard.py    -> "FARK YOK"
 ```
 
 Bilinen sapmalar `docs/DURUM.md`'de listelidir ve lexer betiğindeki
@@ -43,7 +46,8 @@ olarak saymaz. Gerçek bir fark çıkarsa vakanın içeriğini, Python satırın
 satırını yan yana basar.
 
 `karsilastir_editor.py`, `karsilastir_fontlar.py`, `karsilastir_objinfo.py`,
-`karsilastir_truetype.py` ve `karsilastir_insert.py` için `pikepdf` gerekir (Python
+`karsilastir_truetype.py`, `karsilastir_insert.py` ve `karsilastir_clipboard.py` için
+`pikepdf` gerekir (Python
 sürümünün ortamında kurulu); diğer ikisi yalnızca standart kütüphaneyle çalışır.
 
 `karsilastir_fontlar.py` vakaları **blok blok** karşılaştırır (bilinen sapmada Rust
@@ -72,3 +76,15 @@ Rust'ta `Type0Embedding::matches` olarak duruyor ve birim testleriyle korunuyor.
 doğru adı almasını da sınar. Sonuçta oluşan **bütün içerik akışı** hex olarak
 karşılaştırılır; yüklenemeyen eklemede yalnızca hatanın türü (eksik glif mi, başka bir
 düzenleme hatası mı) karşılaştırılır.
+
+`karsilastir_clipboard.py` vakaları bir kaynak sayfa x bir işlem (aynı sayfaya bir kez /
+üç kez yapıştır, öne getir, arkaya gönder, her hedef sayfaya yapıştır, kaynağı paylaşan
+hedefe yapıştır) çarpımıdır; ayrıca çok nesneli kopyalar ve ikinci/üçüncü nesnenin
+yeniden sıralanması. Her nesnenin tek başına kopyası, panoya giden gövde, kullanılan
+kaynakların listesi, yapıştırmanın ürettiği nesne aralığı, **bütün** içerik akışı, sonraki
+kaynak adları ve nesne türleri karşılaştırılır. İki sözleşmesi var: (1) başarısız işlemde
+yalnızca **başarısızlık** karşılaştırılır, gerekçesi değil; (2) kaynakların PDF nesnesi
+olarak kopyalanması (`copy_foreign`) ve panoya yazılıp okunması B0/B7 işi olduğu için
+burada **hangi** kaynağın **hangi adı** aldığı karşılaştırılır. Dökümcünün sayfa modeli
+Python'un `_alpha_state` kuralını birebir taklit eder (`/GSaN` yürü, eşleşeni yeniden
+kullan, yoksa ekle) — yoksa üç kez yapıştırmada adlar ayrışır.

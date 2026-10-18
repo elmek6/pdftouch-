@@ -36,6 +36,10 @@ pub enum NewObject {
     Line,
     /// A rectangle added with [`crate::insert::add_rect`].
     Rect,
+    /// A clip pasted with [`crate::clipboard::paste_all`].
+    Paste,
+    /// An object moved to the front or the back with [`crate::clipboard`].
+    Restack,
 }
 
 impl NewObject {
@@ -46,6 +50,8 @@ impl NewObject {
             Self::Image => "image",
             Self::Line => "line",
             Self::Rect => "rectangle",
+            Self::Paste => "pasted content",
+            Self::Restack => "restacked object",
         }
     }
 }
@@ -266,24 +272,55 @@ pub struct Splice {
 pub enum ResourceCategory {
     /// `/Font`.
     Font,
-    /// `/XObject`.
+    /// `/XObject`, an image or a form.
     XObject,
+    /// `/ExtGState`.
+    ExtGState,
+    /// `/Shading`.
+    Shading,
+    /// `/ColorSpace`.
+    ColorSpace,
+    /// `/Pattern`.
+    Pattern,
 }
 
 impl ResourceCategory {
-    /// The key in `/Resources`, without the slash.
+    /// Every category this program copies, in the order a clip lists them.
+    pub const ALL: [Self; 6] = [
+        Self::Font,
+        Self::XObject,
+        Self::ExtGState,
+        Self::Shading,
+        Self::ColorSpace,
+        Self::Pattern,
+    ];
+
+    /// The key in `/Resources`, without the slash. It is an external format, so text.
     pub fn key(self) -> &'static str {
         match self {
             Self::Font => "Font",
             Self::XObject => "XObject",
+            Self::ExtGState => "ExtGState",
+            Self::Shading => "Shading",
+            Self::ColorSpace => "ColorSpace",
+            Self::Pattern => "Pattern",
         }
     }
 
-    /// The prefix a name this program adds gets: `/Fpe1`, `/Impe1`, ...
-    pub fn prefix(self) -> &'static str {
+    /// The category a `/Resources` key names.
+    pub fn parse(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|category| category.key() == key)
+    }
+
+    /// The prefix a name this program invents gets: `/Fpe1`, `/Impe1`.
+    ///
+    /// Only the two categories [`crate::insert`] adds to have one; a clip's resources
+    /// keep their own names and take a `_c1` suffix when the name is already used.
+    pub fn prefix(self) -> Option<&'static str> {
         match self {
-            Self::Font => "Fpe",
-            Self::XObject => "Impe",
+            Self::Font => Some("Fpe"),
+            Self::XObject => Some("Impe"),
+            _ => None,
         }
     }
 }
@@ -306,6 +343,28 @@ pub trait PageModel: Resources {
     /// A font added this way must be readable through [`Resources::font`] straight
     /// after, the way the Python original reloads the page's fonts.
     fn add_resource(&mut self, category: ResourceCategory, resource: Self::Resource) -> Name;
+
+    /// The object a resource name stands for, so the clipboard can copy it.
+    ///
+    /// `None` when the page has no such resource; a viewer ignores the instruction that
+    /// names it, and so does this program.
+    fn resource(&self, category: ResourceCategory, name: &str) -> Option<Self::Resource> {
+        let _ = (category, name);
+        None
+    }
+
+    /// Put one of a clip's resources on the page and return the name it ends up under.
+    ///
+    /// The clip's own name is kept when it is free, or when the bucket already holds
+    /// the very same object; otherwise `name_c1`, `name_c2`, ... (see
+    /// [`crate::clipboard::free_clip_name`]). The default keeps the name and copies
+    /// nothing, which is what a page with no object model behind it can do.
+    fn add_clip_resource(
+        &mut self,
+        resource: &crate::clipboard::ClipResource<Self::Resource>,
+    ) -> Name {
+        Name::new(resource.name.clone())
+    }
 
     /// Make (or reuse) an `/ExtGState` with these fill and stroke alphas and return its
     /// resource name.
@@ -416,7 +475,7 @@ impl<M: PageModel> PageEditor<M> {
     }
 
     /// The bytes of a run of instructions.
-    fn bytes(&self, first: usize, last: usize) -> Vec<u8> {
+    pub(crate) fn bytes(&self, first: usize, last: usize) -> Vec<u8> {
         self.data[self.instructions[first].start..self.instructions[last].end].to_vec()
     }
 

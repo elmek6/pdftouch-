@@ -72,13 +72,21 @@ impl PageModel for TestModel {
     fn add_resource(&mut self, category: ResourceCategory, resource: usize) -> Name {
         let bucket = match category {
             ResourceCategory::Font => &mut self.fonts,
-            ResourceCategory::XObject => &mut self.xobjects,
+            // insert only ever adds a font or an XObject
+            _ => &mut self.xobjects,
         };
         if let Some((name, _)) = bucket.iter().find(|(_, index)| **index == resource) {
             return Name::new(name.clone());
         }
         let name = (1usize..)
-            .map(|n| format!("{}{n}", category.prefix()))
+            .map(|n| {
+                format!(
+                    "{}{n}",
+                    category
+                        .prefix()
+                        .expect("insert adds only fonts and xobjects")
+                )
+            })
             .find(|name| !bucket.contains_key(name))
             .expect("the numbers run out only after usize does");
         bucket.insert(name.clone(), resource);

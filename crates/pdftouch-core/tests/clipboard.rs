@@ -1,0 +1,447 @@
+//! Copying, pasting and restacking page objects.
+//!
+//! Verified line for line against the Python `clipboard.py` with the `dump_clips`
+//! example over 198 cases; these tests keep the behaviour pinned from here on.
+
+use std::collections::BTreeMap;
+
+use pdftouch_core::clipboard::{
+    Clip, ClipResource, ClipSource, DocumentId, PasteTarget, Rename, copy_object, copy_objects,
+    free_clip_name, paste, paste_all, references, rewrite, snippet, to_back, to_front,
+};
+use pdftouch_core::editor::{EditError, PageEditor, PageModel, ResourceCategory};
+use pdftouch_core::fonts::FontInfo;
+use pdftouch_core::interpreter::Resources;
+use pdftouch_core::kinds::Kind;
+use pdftouch_core::lexer::{Dict, Name, Object};
+
+/// A page that keeps its resources as name -> object id, in the six buckets.
+#[derive(Default)]
+struct TestModel {
+    buckets: BTreeMap<&'static str, BTreeMap<String, usize>>,
+    /// The `/XObject` dictionaries by object id, so an image can be told from a form.
+    xobject_dicts: BTreeMap<usize, Dict>,
+    /// The `/GSaN` names this page has handed out.
+    alphas: Vec<String>,
+}
+
+impl TestModel {
+    /// A page owning these resources, each under its own object id.
+    fn with(resources: &[(ResourceCategory, &str, usize)]) -> Self {
+        let mut model = Self::default();
+        for (category, name, id) in resources {
+            model
+                .buckets
+                .entry(category.key())
+                .or_default()
+                .insert((*name).to_owned(), *id);
+        }
+        model
+    }
+
+    fn look(&self, category: ResourceCategory, name: &str) -> Option<usize> {
+        self.buckets.get(category.key())?.get(name).copied()
+    }
+}
+
+impl Resources for TestModel {
+    fn xobject_dict(&self, name: &str) -> Option<&Dict> {
+        self.xobject_dicts
+            .get(&self.look(ResourceCategory::XObject, name)?)
+    }
+
+    fn font(&self, _name: &str) -> Option<&FontInfo> {
+        None
+    }
+}
+
+impl PageModel for TestModel {
+    type Resource = usize;
+
+    fn resource(&self, category: ResourceCategory, name: &str) -> Option<usize> {
+        self.look(category, name)
+    }
+
+    fn add_resource(&mut self, _category: ResourceCategory, _resource: usize) -> Name {
+        unreachable!("these tests add no plain resources")
+    }
+
+    fn add_clip_resource(&mut self, resource: &ClipResource<usize>) -> Name {
+        let bucket = self.buckets.entry(resource.category.key()).or_default();
+        // the very same object already under that name: reuse it
+        if let (Some(existing), Some(source)) = (bucket.get(&resource.name), resource.source)
+            && *existing == source
+        {
+            return Name::new(resource.name.clone());
+        }
+        let taken: Vec<String> = bucket.keys().cloned().collect();
+        let name = free_clip_name(&resource.name, |candidate| {
+            taken.iter().any(|known| known == candidate)
+        });
+        let id = resource.source.unwrap_or_default();
+        bucket.insert(name.clone(), id);
+        Name::new(name)
+    }
+
+    fn alpha_state(&mut self, _fill: f64, _stroke: f64) -> Name {
+        let name = format!("GSa{}", self.alphas.len() + 1);
+        self.alphas.push(name.clone());
+        Name::new(name)
+    }
+}
+
+/// An editor over a page with this content and no resources of its own.
+fn open(content: &str) -> PageEditor<TestModel> {
+    PageEditor::new(TestModel::default(), content.as_bytes().to_vec())
+        .expect("content must tokenize")
+}
+
+/// An editor over a page that owns these resources.
+fn open_with(
+    content: &str,
+    resources: &[(ResourceCategory, &str, usize)],
+) -> PageEditor<TestModel> {
+    PageEditor::new(TestModel::with(resources), content.as_bytes().to_vec())
+        .expect("content must tokenize")
+}
+
+/// A snippet as text, which makes a failing assertion readable.
+fn clip_text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// The working content as text.
+fn text(editor: &PageEditor<TestModel>) -> String {
+    String::from_utf8_lossy(editor.data()).into_owned()
+}
+
+/// A clip with no source document, so a paste never shifts it.
+fn copy(editor: &PageEditor<TestModel>, index: usize) -> Clip<usize> {
+    copy_object(editor, index, [0.0, 0.0, 10.0, 10.0], None).expect("the object is there")
+}
+
+// ----------------------------------------------------------------------- snippet
+
+#[test]
+fn a_snippet_is_wrapped_in_a_save_and_a_restore() {
+    let editor = open("0 0 100 100 re f");
+    let body = snippet(&editor, 0).expect("one object");
+    assert!(body.starts_with(b"q\n"), "{}", clip_text(&body));
+    assert!(body.ends_with(b"\nQ"), "{}", clip_text(&body));
+    assert!(clip_text(&body).contains("0 0 100 100 re"));
+}
+
+#[test]
+fn a_snippet_carries_the_matrix_the_object_was_drawn_under() {
+    let editor = open("q 2 0 0 2 5 7 cm 0 0 1 1 re f Q");
+    let body = clip_text(&snippet(&editor, 0).expect("one object"));
+    assert!(body.contains("2 0 0 2 5 7 cm"), "{body}");
+}
+
+#[test]
+fn a_snippet_carries_the_graphics_state_the_object_was_drawn_with() {
+    let editor = open("q 1 0 0 RG 3 w 0 0 1 1 re S Q");
+    let body = clip_text(&snippet(&editor, 0).expect("one object"));
+    assert!(body.contains("1 0 0 RG"), "{body}");
+    assert!(body.contains("3 w"), "{body}");
+}
+
+#[test]
+fn a_text_snippet_is_rebuilt_inside_its_own_bt_et() {
+    let editor = open("BT /F1 12 Tf 1 0 0 1 5 5 Tm (AB) Tj ET");
+    let body = clip_text(&snippet(&editor, 0).expect("one object"));
+    assert!(body.contains("BT"), "{body}");
+    assert!(body.contains("/F1 12 Tf"), "{body}");
+    assert!(body.contains("1 0 0 1 5 5 Tm"), "{body}");
+    assert!(body.contains("(AB) Tj"), "{body}");
+    assert!(body.contains("ET"), "{body}");
+}
+
+#[test]
+fn a_clipping_path_in_effect_is_rebuilt_without_its_clip_operator() {
+    let editor = open("q 0 0 50 50 re W n 0 0 10 10 re f Q");
+    let body = clip_text(&snippet(&editor, 0).expect("one object"));
+    assert!(body.contains("0 0 50 50 re"), "{body}");
+    assert!(body.contains("0 0 10 10 re"), "{body}");
+}
+
+#[test]
+fn an_unknown_object_cannot_be_copied() {
+    let editor = open("0 0 10 10 re f");
+    assert_eq!(
+        snippet(&editor, 7).expect_err("no such object"),
+        EditError::NoSuchObject(7)
+    );
+}
+
+// -------------------------------------------------------------------- references
+
+#[test]
+fn references_are_listed_once_each_in_the_order_they_appear() {
+    let found = references(b"q /GS0 gs /Im1 Do /GS0 gs Q BT /F1 12 Tf (A) Tj ET")
+        .expect("the body tokenizes");
+    assert_eq!(
+        found,
+        vec![
+            (ResourceCategory::ExtGState, "GS0".to_owned()),
+            (ResourceCategory::XObject, "Im1".to_owned()),
+            (ResourceCategory::Font, "F1".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn every_bucket_the_clipboard_copies_is_recognised() {
+    let found = references(b"/Sh0 sh /P0 scn /Cs1 cs /Cs2 CS").expect("the body tokenizes");
+    assert_eq!(
+        found,
+        vec![
+            (ResourceCategory::Shading, "Sh0".to_owned()),
+            (ResourceCategory::Pattern, "P0".to_owned()),
+            (ResourceCategory::ColorSpace, "Cs1".to_owned()),
+            (ResourceCategory::ColorSpace, "Cs2".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn a_device_colour_space_is_no_resource() {
+    let found = references(b"/DeviceRGB cs /Pattern CS /G cs").expect("the body tokenizes");
+    assert!(found.is_empty(), "{found:?}");
+}
+
+// ------------------------------------------------------------------------ naming
+
+#[test]
+fn a_free_name_is_kept_as_it_is() {
+    assert_eq!(free_clip_name("F1", |_| false), "F1");
+}
+
+#[test]
+fn a_taken_name_is_numbered_until_it_is_free() {
+    let taken = ["F1", "F1_c1", "F1_c2"];
+    assert_eq!(free_clip_name("F1", |name| taken.contains(&name)), "F1_c3");
+}
+
+#[test]
+fn renaming_touches_only_the_named_resource_of_the_named_bucket() {
+    let renamed = rewrite(
+        b"/F1 12 Tf /F1 Do /GS0 gs",
+        &[Rename {
+            category: ResourceCategory::Font,
+            from: "F1".to_owned(),
+            to: "F1_c1".to_owned(),
+        }],
+    )
+    .expect("the body tokenizes");
+    assert_eq!(clip_text(&renamed), "/F1_c1 12 Tf\n/F1 Do\n/GS0 gs");
+}
+
+#[test]
+fn renaming_nothing_leaves_the_instructions_as_they_were() {
+    let renamed = rewrite(b"0 0 10 10 re f", &[]).expect("the body tokenizes");
+    assert_eq!(clip_text(&renamed), "0 0 10 10 re\nf");
+}
+
+// ---------------------------------------------------------------------- copying
+
+#[test]
+fn a_copy_knows_its_kind_its_count_and_the_resources_it_names() {
+    let editor = open_with(
+        "BT /F1 12 Tf 1 0 0 1 0 0 Tm (A) Tj ET",
+        &[(ResourceCategory::Font, "F1", 42)],
+    );
+    let clip = copy(&editor, 0);
+    assert_eq!(clip.kind, Kind::Text);
+    assert_eq!(clip.count, 1);
+    assert_eq!(clip.pastes, 0);
+    assert_eq!(
+        clip.resources,
+        vec![ClipResource {
+            category: ResourceCategory::Font,
+            name: "F1".to_owned(),
+            source: Some(42),
+        }]
+    );
+}
+
+#[test]
+fn a_resource_the_page_does_not_own_is_copied_without_an_object() {
+    let editor = open("/GS0 gs 0 0 10 10 re f");
+    let clip = copy(&editor, 0);
+    assert_eq!(clip.resources.len(), 1);
+    assert_eq!(clip.resources[0].source, None);
+}
+
+#[test]
+fn several_objects_are_copied_in_drawing_order_whatever_order_they_are_asked_for() {
+    let editor = open("0 0 1 1 re f 0 0 2 2 re f 0 0 3 3 re f");
+    let clip = copy_objects(&editor, &[2, 0], [0.0; 4], None).expect("two objects");
+    assert_eq!(clip.count, 2);
+    let body = clip_text(&clip.body);
+    assert!(body.find("0 0 1 1 re") < body.find("0 0 3 3 re"), "{body}");
+    assert!(!body.contains("0 0 2 2 re"), "{body}");
+}
+
+#[test]
+fn copying_nothing_is_an_error() {
+    let editor = open("0 0 10 10 re f");
+    assert_eq!(
+        copy_objects(&editor, &[], [0.0; 4], None).expect_err("nothing to copy"),
+        EditError::NoSuchObject(0)
+    );
+}
+
+// ---------------------------------------------------------------------- pasting
+
+#[test]
+fn a_paste_appends_the_clip_on_top_of_the_page() {
+    let mut editor = open("0 0 10 10 re f");
+    let mut clip = copy(&editor, 0);
+    let new = paste_all(&mut editor, &mut clip, None, None).expect("one object");
+    assert_eq!(new, 1..2);
+    assert_eq!(editor.objects().len(), 2);
+    assert!(
+        text(&editor).starts_with("0 0 10 10 re f"),
+        "{}",
+        text(&editor)
+    );
+}
+
+#[test]
+fn paste_returns_the_last_new_object() {
+    let mut editor = open("0 0 1 1 re f 0 0 2 2 re f");
+    let mut clip = copy_objects(&editor, &[0, 1], [0.0; 4], None).expect("two objects");
+    let last = paste(&mut editor, &mut clip, None, None).expect("two objects");
+    assert_eq!(last, 3);
+    assert_eq!(editor.objects().len(), 4);
+}
+
+#[test]
+fn a_resource_whose_name_is_taken_by_another_object_is_renamed() {
+    let editor = open_with("/Im1 Do", &[(ResourceCategory::XObject, "Im1", 1)]);
+    let mut clip = copy(&editor, 0);
+    let mut target = open_with("", &[(ResourceCategory::XObject, "Im1", 2)]);
+    paste_all(&mut target, &mut clip, None, None).expect("one object");
+    assert!(text(&target).contains("/Im1_c1 Do"), "{}", text(&target));
+    assert_eq!(
+        target.model().resource(ResourceCategory::XObject, "Im1_c1"),
+        Some(1)
+    );
+}
+
+#[test]
+fn a_resource_that_is_the_very_same_object_keeps_its_name() {
+    let editor = open_with("/Im1 Do", &[(ResourceCategory::XObject, "Im1", 1)]);
+    let mut clip = copy(&editor, 0);
+    let mut target = open_with("", &[(ResourceCategory::XObject, "Im1", 1)]);
+    paste_all(&mut target, &mut clip, None, None).expect("one object");
+    assert!(text(&target).contains("/Im1 Do"), "{}", text(&target));
+    assert!(!text(&target).contains("_c1"), "{}", text(&target));
+}
+
+#[test]
+fn a_paste_back_onto_its_own_page_is_shifted_further_every_time() {
+    let mut editor = open("0 0 10 10 re f");
+    let here = ClipSource {
+        document: DocumentId(1),
+        page: 0,
+    };
+    let mut clip = copy_object(&editor, 0, [0.0; 4], Some(here)).expect("one object");
+    let into = Some(PasteTarget {
+        document: DocumentId(1),
+        page: 0,
+    });
+    paste_all(&mut editor, &mut clip, into, None).expect("one object");
+    paste_all(&mut editor, &mut clip, into, None).expect("one object");
+    let body = text(&editor);
+    assert!(body.contains("1 0 0 1 10 -10 cm"), "{body}");
+    assert!(body.contains("1 0 0 1 20 -20 cm"), "{body}");
+    assert_eq!(clip.pastes, 2);
+}
+
+#[test]
+fn a_paste_onto_another_page_is_not_shifted() {
+    let editor = open("0 0 10 10 re f");
+    let here = ClipSource {
+        document: DocumentId(1),
+        page: 0,
+    };
+    let mut clip = copy_object(&editor, 0, [0.0; 4], Some(here)).expect("one object");
+    let mut target = open("");
+    let into = Some(PasteTarget {
+        document: DocumentId(1),
+        page: 1,
+    });
+    paste_all(&mut target, &mut clip, into, None).expect("one object");
+    assert!(!text(&target).contains(" cm"), "{}", text(&target));
+    assert_eq!(clip.pastes, 0);
+}
+
+#[test]
+fn an_offset_that_is_asked_for_is_used_as_it_is() {
+    let mut editor = open("0 0 10 10 re f");
+    let mut clip = copy(&editor, 0);
+    paste_all(&mut editor, &mut clip, None, Some((3.0, 4.0))).expect("one object");
+    assert!(
+        text(&editor).contains("1 0 0 1 3 4 cm"),
+        "{}",
+        text(&editor)
+    );
+    assert_eq!(clip.pastes, 0);
+}
+
+#[test]
+fn a_clip_can_be_pasted_right_where_it_was() {
+    let mut editor = open("0 0 10 10 re f");
+    let mut clip = copy(&editor, 0);
+    paste_all(&mut editor, &mut clip, None, Some((0.0, 0.0))).expect("one object");
+    assert!(!text(&editor).contains(" cm"), "{}", text(&editor));
+}
+
+// ------------------------------------------------------------------ stacking order
+
+#[test]
+fn an_object_sent_to_the_front_is_drawn_last() {
+    let mut editor = open("0 0 1 1 re f 0 0 2 2 re f");
+    let moved = to_front(&mut editor, 0).expect("one object");
+    assert_eq!(moved, 1);
+    let body = text(&editor);
+    assert!(body.find("0 0 2 2 re") < body.find("0 0 1 1 re"), "{body}");
+    assert_eq!(editor.objects().len(), 2);
+}
+
+#[test]
+fn an_object_sent_to_the_back_is_drawn_first() {
+    let mut editor = open("0 0 1 1 re f 0 0 2 2 re f");
+    let moved = to_back(&mut editor, 1).expect("one object");
+    assert_eq!(moved, 0);
+    let body = text(&editor);
+    assert!(body.find("0 0 2 2 re") < body.find("0 0 1 1 re"), "{body}");
+    assert_eq!(editor.objects().len(), 2);
+}
+
+#[test]
+fn restacking_keeps_the_object_that_was_moved_whole() {
+    let mut editor = open("q 1 0 0 rg 0 0 1 1 re f Q 0 0 2 2 re f");
+    to_front(&mut editor, 0).expect("one object");
+    let body = text(&editor);
+    assert!(body.contains("1 0 0 rg"), "{body}");
+    assert!(body.contains("0 0 1 1 re"), "{body}");
+}
+
+// -------------------------------------------------------------------- object ids
+
+#[test]
+fn a_clip_resource_carries_the_object_the_model_handed_over() {
+    let mut model = TestModel::with(&[(ResourceCategory::XObject, "Im1", 5)]);
+    model.xobject_dicts.insert(
+        5,
+        Dict::from([("Subtype", Object::Name(Name::new("Image")))]),
+    );
+    let editor =
+        PageEditor::new(model, b"q 1 0 0 1 0 0 cm /Im1 Do Q".to_vec()).expect("it must tokenize");
+    let clip = copy(&editor, 0);
+    assert_eq!(clip.kind, Kind::Image);
+    assert_eq!(clip.resources[0].source, Some(5));
+}

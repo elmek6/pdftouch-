@@ -1,0 +1,428 @@
+//! Copy and paste of page objects (one or several), within a page, between pages and
+//! between files.
+//!
+//! A copy is a self-contained snippet: `q`, the object's CTM, the graphics state it was
+//! drawn with (colours, line width, `/ExtGState`, dash...), for text the text state and
+//! the text matrix, the drawing instructions, `Q`. Clipping paths in effect around the
+//! object are rebuilt in front of it, each under its own CTM.
+//!
+//! Pasting appends the snippet at the end of the target page's content (on top of
+//! everything), adds the resources under names that do not clash, and cancels whatever
+//! CTM and opacity the existing content leaves behind.
+//!
+//! A [`Clip`] names the resources it uses but does not own them: copying the PDF objects
+//! into a holder file, and carrying the clip through the Windows clipboard, is object
+//! model work that arrives in stages B0 and B7. Everything that decides *what* is copied
+//! and *which name* it ends up under is here.
+//!
+//! Not carried over, as in the Python original: text clipping (`Tr` 4-7), marked content
+//! (tagging) and optional content membership.
+
+use std::ops::Range;
+
+use crate::editor::{
+    EditError, NewObject, PageEditor, PageModel, ResourceCategory, Result, matrix_op,
+};
+use crate::interpreter::Operator;
+use crate::kinds::Kind;
+use crate::lexer::{Instruction, Name, Object, op, tokenize};
+use crate::matrix::{IDENTITY, Matrix};
+
+/// How close a step matrix must be to the identity before it is left out.
+const STEP_EPS: f64 = 1e-12;
+
+/// Colour space names that stand for themselves, so they are no resource to copy.
+const DEVICE_SPACES: [&str; 7] = [
+    "DeviceGray",
+    "DeviceRGB",
+    "DeviceCMYK",
+    "Pattern",
+    "G",
+    "RGB",
+    "CMYK",
+];
+
+/// How far each further paste onto the source page is shifted, in points.
+const PASTE_STEP: f64 = 10.0;
+
+/// One resource a clip's body names.
+///
+/// `R` is the page model's own handle for a PDF object ([`PageModel::Resource`]); the
+/// core never looks inside one, it only carries it back so the model can tell whether
+/// the target page already holds that very object.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClipResource<R> {
+    /// Which `/Resources` bucket it lives in.
+    pub category: ResourceCategory,
+    /// Its name in the source page, without the slash.
+    pub name: String,
+    /// The object itself in the source document, when the model could hand it over.
+    pub source: Option<R>,
+}
+
+/// One resource that had to change its name as it went onto the target page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rename {
+    /// Which bucket it lives in.
+    pub category: ResourceCategory,
+    /// Its name in the clip.
+    pub from: String,
+    /// Its name on the target page.
+    pub to: String,
+}
+
+/// A document, as the page model tells two of them apart.
+///
+/// The core never looks inside one; it only asks whether a paste is going back where the
+/// copy came from, which decides the default offset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct DocumentId(pub u64);
+
+/// Where a clip was copied from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ClipSource {
+    /// The document.
+    pub document: DocumentId,
+    /// The page index in that document.
+    pub page: usize,
+}
+
+/// One or more page objects, copied so they can be drawn again somewhere else.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Clip<R> {
+    /// The kind of the first object, which is what the interface shows.
+    pub kind: Kind,
+    /// `q ... Q` for each object, under the resource names of the source page.
+    pub body: Vec<u8>,
+    /// The page-space box of the source objects, `[left, bottom, right, top]`.
+    pub bounds: [f64; 4],
+    /// How many objects the body draws.
+    pub count: usize,
+    /// The resources the body names, in the order it first names them.
+    pub resources: Vec<ClipResource<R>>,
+    /// Where it came from, when it came from an open document.
+    pub source: Option<ClipSource>,
+    /// How many times it has been pasted back onto its own page.
+    pub pastes: usize,
+}
+
+// ------------------------------------------------------------------------- snippet
+
+/// `q ... Q` drawing one object on its own, starting from the default graphics state.
+///
+/// The clipping paths in effect are rebuilt in front of it, each under the CTM it was
+/// built with; a clip whose CTM cannot be inverted ends the chain, because there is no
+/// way to express what follows it.
+pub fn snippet<M: PageModel>(editor: &PageEditor<M>, index: usize) -> Result<Vec<u8>> {
+    let object = editor.object(index)?;
+    let state = &object.state;
+    let mut parts: Vec<Vec<u8>> = vec![b"q".to_vec()];
+
+    let mut current = IDENTITY;
+    for clip in &state.clips {
+        let Some(inverse) = current.inverse() else {
+            break;
+        };
+        let step = clip.ctm.then(inverse);
+        if !step.almost_within(IDENTITY, STEP_EPS) {
+            parts.push(matrix_op(step, "cm"));
+        }
+        let mut path = clip.path.clone();
+        path.push(b' ');
+        path.extend_from_slice(clip.rule.as_str().as_bytes());
+        path.extend_from_slice(b" n");
+        parts.push(path);
+        current = clip.ctm;
+    }
+
+    let inverse = current.inverse().ok_or(EditError::SingularMatrix)?;
+    let step = state.ctm.then(inverse);
+    if !step.almost_within(IDENTITY, STEP_EPS) {
+        parts.push(matrix_op(step, "cm"));
+    }
+    parts.extend(state.state_ops.iter().map(|state_op| state_op.raw.clone()));
+    parts.push(state.fill_restore());
+    parts.push(state.stroke_restore());
+
+    match object.kind() {
+        Kind::Text => {
+            let text = object.text().expect("a text object has text");
+            let font = state
+                .font
+                .clone()
+                .ok_or_else(|| EditError::FontNotLoaded("None".to_owned()))?;
+            parts.extend([
+                b"BT".to_vec(),
+                op(
+                    "Tf",
+                    &[Object::Name(Name::new(font)), Object::Real(state.font_size)],
+                ),
+                op("Tc", &[Object::Real(state.char_space)]),
+                op("Tw", &[Object::Real(state.word_space)]),
+                op("Tz", &[Object::Real(state.hscale)]),
+                op("TL", &[Object::Real(state.leading)]),
+                op("Ts", &[Object::Real(state.rise)]),
+                op("Tr", &[Object::Int(state.render_mode)]),
+                matrix_op(text.tm, "Tm"),
+            ]);
+            let show = &editor.instructions()[object.first];
+            if show.op == "'" || show.op == "\"" {
+                // the line move is already in the text matrix, so only the string is kept
+                let string = show
+                    .operands
+                    .last()
+                    .cloned()
+                    .ok_or(EditError::UnreadableText)?;
+                parts.push(op("Tj", &[string]));
+            } else {
+                parts.push(editor.bytes(object.first, object.last));
+            }
+            parts.push(b"ET".to_vec());
+        }
+        Kind::Path if object.has_clip() => {
+            // copy the visible painting only, not the clipping effect
+            parts.push(without_clip_operators(
+                &editor.bytes(object.first, object.last),
+                &editor.instructions()[object.first..=object.last],
+            ));
+        }
+        _ => parts.push(editor.bytes(object.first, object.last)),
+    }
+    parts.push(b"Q".to_vec());
+    Ok(parts.join(&b'\n'))
+}
+
+/// The same bytes with every `W` and `W*` instruction cut out.
+fn without_clip_operators(body: &[u8], instructions: &[Instruction]) -> Vec<u8> {
+    let base = instructions[0].start;
+    let mut out = body.to_vec();
+    for instruction in instructions.iter().rev() {
+        if matches!(Operator::parse(&instruction.op), Some(Operator::Clip(_))) {
+            out.drain(instruction.start - base..instruction.end - base);
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------- references
+
+/// The resource one instruction names, if it names one.
+fn reference(instruction: &Instruction) -> Option<(usize, ResourceCategory)> {
+    let operands = &instruction.operands;
+    let first_name = || operands.first()?.as_name();
+    let category = match instruction.op.as_str() {
+        "Tf" => ResourceCategory::Font,
+        "Do" => ResourceCategory::XObject,
+        "gs" => ResourceCategory::ExtGState,
+        "sh" => ResourceCategory::Shading,
+        "cs" | "CS" => ResourceCategory::ColorSpace,
+        // a pattern is the last operand, after the colour components
+        "scn" | "SCN" => {
+            let last = operands.len().checked_sub(1)?;
+            operands[last].as_name()?;
+            return Some((last, ResourceCategory::Pattern));
+        }
+        _ => return None,
+    };
+    let name = first_name()?;
+    if category == ResourceCategory::ColorSpace && DEVICE_SPACES.contains(&name) {
+        return None;
+    }
+    Some((0, category))
+}
+
+/// Every resource a body names, in the order it first names them.
+pub fn references(body: &[u8]) -> Result<Vec<(ResourceCategory, String)>> {
+    let mut out: Vec<(ResourceCategory, String)> = Vec::new();
+    for instruction in tokenize(body)? {
+        let Some((at, category)) = reference(&instruction) else {
+            continue;
+        };
+        let name = instruction.operands[at]
+            .as_name()
+            .expect("reference checked the operand")
+            .to_owned();
+        if !out.contains(&(category, name.clone())) {
+            out.push((category, name));
+        }
+    }
+    Ok(out)
+}
+
+/// One resource's new name, when the page already uses the old one for something else.
+///
+/// `name`, then `name_c1`, `name_c2`, ... until one is free.
+pub fn free_clip_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
+    if !taken(name) {
+        return name.to_owned();
+    }
+    (1usize..)
+        .map(|n| format!("{name}_c{n}"))
+        .find(|candidate| !taken(candidate))
+        .expect("there is always a free number")
+}
+
+/// Rename the resources a body names; an instruction that names none keeps its bytes.
+pub fn rewrite(body: &[u8], renames: &[Rename]) -> Result<Vec<u8>> {
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    for instruction in tokenize(body)? {
+        let raw = body[instruction.start..instruction.end].to_vec();
+        let renamed = reference(&instruction).and_then(|(at, category)| {
+            let name = instruction.operands[at].as_name()?;
+            let rename = renames
+                .iter()
+                .find(|rename| rename.category == category && rename.from == name)?;
+            let mut operands = instruction.operands.clone();
+            operands[at] = Object::Name(Name::new(rename.to.clone()));
+            Some(op(&instruction.op, &operands))
+        });
+        out.push(renamed.unwrap_or(raw));
+    }
+    Ok(out.join(&b'\n'))
+}
+
+// -------------------------------------------------------------------------- copying
+
+/// Copy one object.
+pub fn copy_object<M: PageModel>(
+    editor: &PageEditor<M>,
+    index: usize,
+    bounds: [f64; 4],
+    source: Option<ClipSource>,
+) -> Result<Clip<M::Resource>> {
+    copy_objects(editor, &[index], bounds, source)
+}
+
+/// One clip holding several objects, in their drawing order.
+pub fn copy_objects<M: PageModel>(
+    editor: &PageEditor<M>,
+    indices: &[usize],
+    bounds: [f64; 4],
+    source: Option<ClipSource>,
+) -> Result<Clip<M::Resource>> {
+    let mut indices = indices.to_vec();
+    indices.sort_unstable();
+    let first = *indices.first().ok_or(EditError::NoSuchObject(0))?;
+    let snippets: Vec<Vec<u8>> = indices
+        .iter()
+        .map(|index| snippet(editor, *index))
+        .collect::<Result<_>>()?;
+    let body = snippets.join(&b'\n');
+    let resources = references(&body)?
+        .into_iter()
+        .map(|(category, name)| ClipResource {
+            source: editor.model().resource(category, &name),
+            category,
+            name,
+        })
+        .collect();
+    Ok(Clip {
+        kind: editor.object(first)?.kind(),
+        resources,
+        count: indices.len(),
+        body,
+        bounds,
+        source,
+        pastes: 0,
+    })
+}
+
+// -------------------------------------------------------------------------- pasting
+
+/// Where a paste is going, so the offset can tell "back onto its own page" apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PasteTarget {
+    /// The document being pasted into.
+    pub document: DocumentId,
+    /// The page index being pasted into.
+    pub page: usize,
+}
+
+/// Append a clip to a page; returns the new objects' indices.
+///
+/// With no `offset`, a paste back onto the page it was copied from is shifted 10 points
+/// right and down for each paste, so the copy does not hide the original.
+pub fn paste_all<M: PageModel>(
+    editor: &mut PageEditor<M>,
+    clip: &mut Clip<M::Resource>,
+    into: Option<PasteTarget>,
+    offset: Option<(f64, f64)>,
+) -> Result<Range<usize>> {
+    let offset = offset.unwrap_or_else(|| next_offset(clip, into));
+
+    let mut renames: Vec<Rename> = Vec::new();
+    for resource in &clip.resources.clone() {
+        let new = editor.model_mut().add_clip_resource(resource);
+        if new.as_str() != resource.name {
+            renames.push(Rename {
+                category: resource.category,
+                from: resource.name.clone(),
+                to: new.as_str().to_owned(),
+            });
+        }
+    }
+
+    let mut body = if renames.is_empty() {
+        clip.body.clone()
+    } else {
+        rewrite(&clip.body, &renames)?
+    };
+    if offset != (0.0, 0.0) {
+        let mut lead = matrix_op(Matrix::new(1.0, 0.0, 0.0, 1.0, offset.0, offset.1), "cm");
+        lead.push(b'\n');
+        lead.extend_from_slice(&body);
+        body = lead;
+    }
+    let new = editor.append_isolated(&body)?;
+    if new.is_empty() {
+        return Err(EditError::NothingDrawn(NewObject::Paste));
+    }
+    Ok(new)
+}
+
+/// Append a clip to a page; returns the last new object's index.
+pub fn paste<M: PageModel>(
+    editor: &mut PageEditor<M>,
+    clip: &mut Clip<M::Resource>,
+    into: Option<PasteTarget>,
+    offset: Option<(f64, f64)>,
+) -> Result<usize> {
+    Ok(paste_all(editor, clip, into, offset)?.end - 1)
+}
+
+/// The shift the next paste gets, and the count that goes with it.
+fn next_offset<R>(clip: &mut Clip<R>, into: Option<PasteTarget>) -> (f64, f64) {
+    let same_place = match (clip.source, into) {
+        (Some(source), Some(target)) => {
+            source.document == target.document && source.page == target.page
+        }
+        _ => false,
+    };
+    if !same_place {
+        return (0.0, 0.0);
+    }
+    clip.pastes += 1;
+    let step = PASTE_STEP * clip.pastes as f64;
+    (step, -step)
+}
+
+// ------------------------------------------------------------------ stacking order
+
+/// Draw the object last, on top of everything; returns its new index.
+pub fn to_front<M: PageModel>(editor: &mut PageEditor<M>, index: usize) -> Result<usize> {
+    let body = snippet(editor, index)?;
+    editor.delete_object(index)?;
+    let new = editor.append_isolated(&body)?;
+    if new.is_empty() {
+        return Err(EditError::NothingDrawn(NewObject::Restack));
+    }
+    Ok(new.end - 1)
+}
+
+/// Draw the object first, behind everything; returns its new index, which is 0.
+pub fn to_back<M: PageModel>(editor: &mut PageEditor<M>, index: usize) -> Result<usize> {
+    let body = snippet(editor, index)?;
+    editor.delete_object(index)?;
+    editor.prepend(&body)?;
+    Ok(0)
+}

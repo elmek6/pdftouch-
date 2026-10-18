@@ -1,4 +1,4 @@
-# DURUM — nerede kaldık (2026-10-16, A4/3 sonrası)
+# DURUM — nerede kaldık (2026-10-18, A4 bitti)
 
 Yeni bir oturum bu dosyayı okuyarak kaldığı yerden devam edebilir. Sıra:
 **.claude/CLAUDE.md** (kurallar) → **bu dosya** (durum) → **RUST_GECIS.md** (şartname).
@@ -7,8 +7,9 @@ Yeni bir oturum bu dosyayı okuyarak kaldığı yerden devam edebilir. Sıra:
 
 Python/PySide6 PDF nesne düzenleyicisinin (`C:\DEPO-1\FIXED\pl\Phyton\PDFTouch`,
 ~7.900 satır) Rust'a yeniden yazımı. Qt'siz çekirdeğin **lexer, interpreter, editor**,
-**fonts**, **objinfo**, **truetype** ve **insert** katmanları bitti ve Python sürümüyle davranış
-olarak birebir aynı olduğu karşılaştırmayla kanıtlandı. **256 test** geçiyor. Henüz çalıştırılabilir bir program
+**fonts**, **objinfo**, **truetype**, **insert** ve **clipboard** katmanları bitti, yani
+**A4 kapandı**; hepsinin Python sürümüyle davranış olarak birebir aynı olduğu
+karşılaştırmayla kanıtlandı. **285 test** geçiyor. Henüz çalıştırılabilir bir program
 **yok** — arayüz Yol B'de yazılacak. Python sürümü çalışan yedek olarak duruyor ve
 **değiştirilmiyor** (tek istisna: istenerek eklenen rapor dosyası, aşağıda).
 
@@ -36,8 +37,9 @@ olarak birebir aynı olduğu karşılaştırmayla kanıtlandı. **256 test** ge�
 | A4/2 `objinfo` (94 → 249 satır) | `1223736` | 858 vaka / 880 satır, **fark yok** |
 | A4/3 `truetype` (317 → 744 satır) | `7c067ca` | 46 font / 580 satır, **fark yok** |
 | A4/4 `insert` (172 → 320 satır) | `b323081` | 1.560 ekleme / 4.460 satır, **bayt birebir** |
+| A4/5 `clipboard` (268 → 428 satır) | (bu commit) | 198 vaka / 1.095 satır, **fark yok** |
 
-A2 iptal edildiği için sıra A0 → A1 → A3 → **A4** (4/5 bitti) → A5 → Yol B.
+A2 iptal edildiği için sıra A0 → A1 → A3 → A4 (**bitti**) → **A5** → Yol B.
 
 ## Dosya düzeni
 
@@ -61,14 +63,15 @@ crates/pdftouch-core/
   src/objinfo.rs                ImageInfo / base_size / opacity, DictResources
   src/truetype.rs               TTF/TTC okuma, scan_file/scan_folder, Type0Embedding
   src/insert.rs                 yeni metin/görüntü/çizgi/dikdörtgen, Placement/Point
-  examples/dump_*.rs            karşılaştırma dökümcüleri (6 tane)
-  tests/*.rs                    256 testin çoğu (8 dosya)
+  src/clipboard.rs              kopyala/yapıştır: snippet, Clip, rewrite, to_front/to_back
+  examples/dump_*.rs            karşılaştırma dökümcüleri (7 tane)
+  tests/*.rs                    285 testin çoğu (9 dosya)
 ```
 
-## Sırada: A4'ün son maddesi
+## A4 — hepsi bitti
 
-`core/`'dan kalanlar. Her modül kendi commit'i, her modülden sonra `tools/` betikleriyle
-(ya da yeni bir dökümcüyle) Python karşılaştırması:
+`core/`'ın tamamı geçti. Her modül kendi commit'i, her modülden sonra `tools/` betikleriyle
+Python karşılaştırması yapıldı:
 
 1. ~~`fonts.py`'nin kalanı~~ — **bitti** (A4/1). `/ToUnicode` CMap çözümü, `/Differences`
    ve glif ad tablosu, cp1252 + mac_roman tabloları, Type0 `/W` dizileri, `FontTable`
@@ -101,12 +104,29 @@ crates/pdftouch-core/
    `/Fpe1`, `/Impe1`...); `PageModel`'e ayrıca `type Resource` eklendi — çekirdek PDF
    nesnesinin içine bakmaz, modelin verdiği tanıtıcıyı geri verir. Görüntü dosyasını
    çözmek (Pillow → `image` crate) ve XObject'i kurmak B0'da.
-5. **`clipboard.py`** — nesne kopyala/yapıştır, grafik durumu + kaynak taşıma, ad
-   çakışmasında yeniden adlandırma. PDF nesne modeli ister.
+5. ~~`clipboard.py`~~ — **bitti** (A4/5). `snippet` (nesneyi kendi CTM'si, grafik
+   durumu, metin durumu ve yürürlükteki kırpma yollarıyla `q`...`Q` içinde yeniden kurma),
+   `copy_object`/`copy_objects`, `paste`/`paste_all` (ad çakışmasında `_c1`, `_c2`...,
+   aynı sayfaya her yapıştırmada 10 pt kayma), `to_front`/`to_back`. Kaynak taşıma
+   `PageModel::resource` + `add_clip_resource` ile trait'e taşındı; `Clip<R>` kullandığı
+   kaynakların **adını** taşır, nesnesini sahiplenmez. PDF nesnelerini bir taşıyıcı dosyaya
+   kopyalamak (`copy_foreign`) B0'da, panoya `to_bytes`/`from_bytes` ile çıkmak B7'de.
+   Python gibi metin kırpması (`Tr` 4-7), etiketleme ve isteğe bağlı içerik taşınmaz.
 
-A4'ün büyük kısmı PDF nesne modeline dayandığı için, `editor.rs`'teki `PageModel`
-yaklaşımı sürdürülmeli: saf mantık şimdi + trait sınırı, gerçek uygulama B0'da `lopdf`
-ile. Sonra **A5**: ölçüm raporu (Python vs Rust hız, test süresi, dağıtım boyutu).
+A4'ün büyük kısmı PDF nesne modeline dayandığı için `editor.rs`'teki `PageModel`
+yaklaşımı sürdürüldü: saf mantık + trait sınırı burada, gerçek uygulama B0'da `lopdf` ile.
+B0'ın borçlu olduğu şeyler `docs/YAPILACAKLAR.md`'de madde madde duruyor.
+
+## Sırada: A5 — ölçüm raporu
+
+A4 bittiğine göre sıradaki tek A işi **A5**: Python ile Rust çekirdeğini ölçüp raporlamak
+(sohbette, harici doküman açmadan): aynı girdide çözümleme/düzenleme hızı, test süresi,
+satır sayısı ve (Yol B'den sonra) dağıtım boyutu. Ölçüm derlemi `tools/` betiklerinin
+ürettiği sentetik sayfalardan gelir, gerçek belge kullanılmaz.
+
+Ondan sonra **Yol B** başlar: **B0**, `lopdf` + `pdfium` ile gerçek nesne modeli —
+`Resources` ve `PageModel` trait'lerinin gerçek uygulaması, A4 boyunca ertelenen her şey
+(kaynak sözlükleri, font gömme, görüntü çözme, `copy_foreign`) orada bağlanır.
 
 ## Bilinen sapmalar (bilinçli, test edilmiş)
 
@@ -170,7 +190,7 @@ var; her biri tek satırlık yeniden üretme komutuyla.
 ## Nasıl doğrulanır
 
 ```
-Derle.bat                                     (fmt + clippy -D warnings + 256 test + release)
+Derle.bat                                     (fmt + clippy -D warnings + 285 test + release)
 python tools\karsilastir_lexer.py       %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_yorumlayici.py %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_editor.py      %TEMP%\pdftouch-dogrulama
@@ -178,7 +198,8 @@ python tools\karsilastir_fontlar.py     %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_objinfo.py    %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_truetype.py   %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_insert.py     %TEMP%\pdftouch-dogrulama
+python tools\karsilastir_clipboard.py %TEMP%\pdftouch-dogrulama
 ```
-Yedisi de `FARK YOK` demeli; `lexer` ve `fontlar` ek olarak "bilinen sapma" satırı basar
+Sekizi de `FARK YOK` demeli; `lexer` ve `fontlar` ek olarak "bilinen sapma" satırı basar
 (2 satır / 1050 satır) ve `GERCEK FARK YOK` ile biter.
 `cargo` PATH'te değilse: `$env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"`.

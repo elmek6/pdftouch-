@@ -17,16 +17,16 @@ Biten işler `git log`'da ve testlerde. Python sürümü (`C:\DEPO-1\FIXED\pl\Ph
 | A4/2 `objinfo` | **bitti** | 858 vakada karşılaştırıldı, fark yok |
 | A4/3 `truetype` | **bitti** | 46 fontta karşılaştırıldı, fark yok |
 | A4/4 `insert` | **bitti** | 1.560 eklemede bayt birebir aynı |
-| A4/5 `clipboard` | **sırada** | ayrıntı: `docs/DURUM.md` |
-| A5 ölçüm ve rapor | bekliyor | Python vs Rust hız, test süresi, boyut |
+| A4/5 `clipboard` | **bitti** | 198 vakada karşılaştırıldı, fark yok — **A4 kapandı** |
+| A5 ölçüm ve rapor | **sırada** | Python vs Rust hız, test süresi, boyut |
 | Yol B (B0–B8) | bekliyor | `egui` arayüz, `lopdf`, yazdırma, paketleme |
 
 Ön koşul olarak sırası dışında taşınanlar: `matrix`, `kinds` (yorumlayıcı bunlara
 bağlıydı) ve `fonts`'un veri kısmı (`FontInfo` sorguları; kurulum kısmı A4/1'de geldi).
 
-## `PageModel`: nesne modelinin bekleyen dört kalemi
+## `PageModel`: nesne modelinin bekleyen kalemleri
 
-`editor.rs` taşındı; PDF **nesne modeline** bağlı dört yer `PageModel` trait'inin
+`editor.rs` taşındı; PDF **nesne modeline** bağlı yerler `PageModel` trait'inin
 arkasında duruyor ve gerçek uygulaması `lopdf` ile B0'da gelecek:
 
 0. `add_resource`: yeni fontu/XObject'i sayfanın `/Font`, `/XObject` kovasına koymak
@@ -44,9 +44,18 @@ bütün sayılarını hesaplıyor, `Type0Embedding::matches` eski gömüyü tan�
 tutuyor; B0'da yapılacak tek şey sözlükleri yazmak ve sayfaları gezerek `matches`'i
 sormak (`find_embedded`).
 
+A4/5 iki kalem daha ekledi: `resource` (bir kaynak adının arkasındaki PDF nesnesini
+vermek) ve `add_clip_resource` (yapıştırılan kaynağı hedef sayfaya koymak — aynı nesne
+zaten o adla duruyorsa yeniden kullanmak, yoksa `copy_foreign` ile kopyalayıp
+`free_clip_name`'in verdiği adla eklemek). `alpha_state`'in B0'daki uygulaması Python'un
+kuralını izlemeli: `/GSa1`, `/GSa2`... diye yürü, anahtarları yalnızca `/Type`, `/ca`,
+`/CA` olan ve değerleri eşleşen ilkini **yeniden kullan**, yoksa ilk boş numarayı
+`/ExtGState`'e **ekle** (karşılaştırma dökümcüsü `dump_clips.rs` bunu birebir taklit ediyor).
+Panonun Windows tarafı (`to_bytes`/`from_bytes`, düz metin ve tek görüntü biçimleri) B7'de.
+
 ## Çekirdekte henüz karşılığı olmayanlar
 
-- `clipboard.py`, `imagedoc.py`.
+- `imagedoc.py`.
 - Tüm arayüz (`ui/`, ~3.700 satır) ve yazdırma.
 
 ## Tekrarlanmayanlar
