@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/pdftouch-core", "crates/pdftouch-pdf"]
+members = ["crates/pdftouch-core", "crates/pdftouch-pdf", "crates/pdftouch-print", "crates/pdftouch-settings"]
 resolver = "3"
 
 [workspace.package]

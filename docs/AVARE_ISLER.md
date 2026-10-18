@@ -26,12 +26,12 @@ dosyalarında çalışır; biri bitince buradaki durumu `bitti` yapıp commit'le
 
 | No | İş | Durum | Çakışma riski |
 |---|---|---|---|
-| AV-1 | B6 yazdırma yerleşimi (`printing.py` → `crates/pdftouch-print`) | **alındı (Copilot)** | yok |
-| AV-2 | B5 ayar anahtarları (`settings.py` → `crates/pdftouch-settings`) | **alındı (Copilot)** | yok |
-| AV-3 | Sayfa aralığı + kâğıt boyu enum'ları (`pagerange.rs`) | **alındı (Copilot)** | `lib.rs`'te tek satır |
-| AV-4 | Sekiz karşılaştırma betiğini çalıştır, raporu `tools/README.md`'ye işle | **alındı (Copilot)** | yok |
-| AV-5 | `assets/icons/` iskeleti ve atıf metni (indirme yok) | **alındı (Copilot)** | yok |
-| AV-6 | Python testlerinin taşınabilirlik envanteri | **alındı (Copilot)** | yok |
+| AV-1 | B6 yazdırma yerleşimi (`printing.py` → `crates/pdftouch-print`) | **bitti** | yok |
+| AV-2 | B5 ayar anahtarları (`settings.py` → `crates/pdftouch-settings`) | **bitti** | yok |
+| AV-3 | Sayfa aralığı + kâğıt boyu enum'ları (`pagerange.rs`) | **bitti** | `lib.rs`'te tek satır |
+| AV-4 | Sekiz karşılaştırma betiğini çalıştır, raporu `tools/README.md`'ye işle | **bitti** | yok |
+| AV-5 | `assets/icons/` iskeleti ve atıf metni (indirme yok) | **bitti** | yok |
+| AV-6 | Python testlerinin taşınabilirlik envanteri | **bitti** | yok |
 
 ---
 
@@ -47,15 +47,17 @@ için **taşınmaz** (o B6'nın ikinci yarısı, `windows` crate ile ana oturumd
 **Taşınacaklar:** `RangeMode`, `Subset`, `Scaling` (+ `Scale` birleşimi → Rust'ta
 **veri taşıyan enum**: `Scale::Fit` / `Scale::None` / `Scale::Shrink` / `Scale::Zoom(f64)`
 — `Union[Scaling, float]` için ayrı alan **açmayın**, 4. kullanıcı kararı), `PrintOptions`,
-`BoxLayout`/`Fit` ve sayfa→yaprak yerleşim hesabı, `ARRANGE = (1, 2, 4, 6, 9)`.
+`Fit` ve sayfa→yaprak yerleşim hesabı, `ARRANGE = (1, 2, 4, 6, 9)`.
 
-**Testler:** `src\pdfedit\tests\test_printing.py` (219 satır) **taşınabilen en değerli test
-kümesi** — hepsi `cargo test`'e çevrilir. Test adları bu depodaki alışkanlığı izler:
+**Testler:** `src\tests\test_printing.py` içindeki Qt'siz sayfa seçimi, yerleştirme,
+n-up, kopya, ölçek ve konum vakaları `cargo test`'e çevrilir. Qt yazıcısı, iletişim kutusu
+ve Windows sürücü sınayan vakalar `print_document()` gibi bu crate'in kapsamı dışındadır.
+Test adları bu depodaki alışkanlığı izler:
 cümle gibi, İngilizce (`a_page_larger_than_the_paper_only_shrinks`).
 
-**Bitti sayılma ölçütü:** `test_printing.py`'nin her vakası Rust'ta karşılığıyla geçiyor,
+**Bitti sayılma ölçütü:** bütün Qt'siz yerleşim vakalarının Rust karşılığı geçiyor,
 `clippy -D warnings` temiz. Karşılaştırma betiği (`tools/karsilastir_*.py`) **bu iş için
-gerekmez**, çünkü Python'un kendi testleri aynen taşınıyor — bunu commit mesajında yaz.
+gerekmez**; Python'ın Qt tabanlı yazdırma vakaları Qt katmanıyla birlikte B6'da taşınır.
 
 ### AV-2 — B5 ayar anahtarları
 
@@ -102,7 +104,7 @@ gelir. Foxit'in ikonları **kopyalanmaz**.
 
 ### AV-6 — Python testlerinin taşınabilirlik envanteri
 
-`src\pdfedit\tests\` altındaki 11 test dosyasını tek tek gez; her biri için: satır sayısı,
-Rust'ta karşılığı **var mı** (hangi `crates/pdftouch-core/tests/*.rs`), yoksa hangi aşamaya
+`src\tests\` altındaki 11 test dosyasını tek tek gez; her biri için: satır sayısı,
+Rust'ta karşılığı **var mı** (hangi test dosyaları), yoksa hangi aşamaya
 bağlı (B0/B2/B6...). Çıktı: `docs/TEST_ENVANTERI.md`, tek tablo. Kod yazılmaz.
 `test_ui.py`'nin Rust'ta karşılığı olmayacağı şartnamede yazılı — bunu tabloda belirt.

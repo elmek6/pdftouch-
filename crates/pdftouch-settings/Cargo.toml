@@ -1,0 +1,13 @@
+[package]
+name = "pdftouch-settings"
+description = "Typed PDFTouch setting keys with backwards-compatible stored names"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

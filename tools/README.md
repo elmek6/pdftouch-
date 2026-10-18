@@ -88,3 +88,19 @@ olarak kopyalanması (`copy_foreign`) ve panoya yazılıp okunması B0/B7 işi o
 burada **hangi** kaynağın **hangi adı** aldığı karşılaştırılır. Dökümcünün sayfa modeli
 Python'un `_alpha_state` kuralını birebir taklit eder (`/GSaN` yürü, eşleşeni yeniden
 kullan, yoksa ekle) — yoksa üç kez yapıştırmada adlar ayrışır.
+
+## Son doğrulama turu (2026-10-18)
+
+Sekiz betik sırasıyla çalıştırıldı; tümü `exit=0` ile tamamlandı. Bilinen sapmalar ayrı
+sayılmıştır, gerçek fark yoktur.
+
+| Betik | Karşılaştırılan derlem | Sonuç |
+|---|---:|---|
+| `karsilastir_lexer.py` | 3.863 vaka / 10.399 satır | 2 bilinen sapma satırı; **GERCEK FARK YOK** |
+| `karsilastir_yorumlayici.py` | 4.069 vaka / 14.046 satır | **FARK YOK** |
+| `karsilastir_editor.py` | 1.100 senaryo / 5.786 satır | **FARK YOK** |
+| `karsilastir_fontlar.py` | 1.404 vaka / 24.588 satır | 42 vakada 1.050 bilinen sapma satırı; **GERCEK FARK YOK** |
+| `karsilastir_objinfo.py` | 858 vaka / 880 satır | **FARK YOK** |
+| `karsilastir_truetype.py` | 46 vaka / 580 satır | **FARK YOK** |
+| `karsilastir_insert.py` | 1.560 vaka / 4.460 satır | **FARK YOK** |
+| `karsilastir_clipboard.py` | 198 vaka / 1.095 satır | **FARK YOK** |

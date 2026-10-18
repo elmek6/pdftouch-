@@ -17,4 +17,5 @@ pub mod kinds;
 pub mod lexer;
 pub mod matrix;
 pub mod objinfo;
+pub mod pagerange;
 pub mod truetype;
