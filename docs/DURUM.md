@@ -61,7 +61,7 @@ dosyası, aşağıda).
 | B0/3 belge katmanı (`pdftouch-doc`) | **bitti** | `660c03d` | `karsilastir_belge.py`: 17 vaka / 633 satır, 1 sapma |
 | B0/4a tek sayfalık PDF | **bitti** | `0931546` | `single_page`: kaplamanın saf yarısı, 9 test |
 | B0/4b PDFium (`pdftouch-pdfium`) | **bitti** | `e52fcc7` | 10 test + `karsilastir_render.py`: 14 vaka / 273 satır, **fark yok** |
-| B1 arayüz kabuğu (`pdftouch-app`) | **bitti** | (bu commit) | 17 test; gerçek dosyada aç→kaydet→yeniden aç turu: 1 sayfa, 62 nesne, içerik akışları birebir |
+| B1 arayüz kabuğu (`pdftouch-app`) | **bitti** | `029e42f` | 17 test; gerçek dosyada aç→kaydet→yeniden aç turu: 1 sayfa, 62 nesne, içerik akışları birebir |
 | **B2 sayfa görünümü** | **sırada** | — | PDFium bitmap'i `egui` dokusu, zoom/kaydırma, seçim, tutamaçlar |
 | B3–B8 arayüz | bekliyor | — | paneller, düzenleme akışı, ayarlar, yazdırma, pano, paketleme |
 | Avare AV-1…AV-7 | **bitti** | `ff3fcea`, `95faa1a` | `pdftouch-print`, `pdftouch-settings`, `pagerange`, ikon iskeleti |
