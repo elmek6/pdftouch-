@@ -1,0 +1,721 @@
+//! Every command the interface can carry out, as data.
+//!
+//! An action knows its label, its tooltip, the keys that reach it and — until the whole
+//! interface is written — which stage brings its code. Nothing here draws anything, so
+//! the menu bar, the shortcut table and the Help > Shortcuts window are all read off the
+//! same list and cannot drift apart.
+//!
+//! The labels are the Python original's, with the `&` mnemonics taken out: `egui` draws
+//! its own menus and has no use for them.
+
+use pdftouch_core::kinds::Kind;
+
+/// A command of the interface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Action {
+    // ---- File
+    /// A new, empty document.
+    New,
+    /// Open a PDF from disk.
+    Open,
+    /// The files opened before.
+    RecentFiles,
+    /// Close the current document.
+    Close,
+    /// Close every open document.
+    CloseAll,
+    /// Write the document back to its file.
+    Save,
+    /// Write the document to a file of another name.
+    SaveAs,
+    /// Choose the print settings and see how the pages fall on the paper.
+    PrintSetup,
+    /// Print the document.
+    Print,
+    /// The program's settings.
+    Settings,
+    /// Leave the program.
+    Exit,
+
+    // ---- Edit
+    /// Take back the last change.
+    Undo,
+    /// Do the change that was taken back again.
+    Redo,
+    /// Cut the selected objects.
+    Cut,
+    /// Copy the selected objects.
+    Copy,
+    /// Paste what was cut or copied.
+    Paste,
+    /// Delete the selected objects.
+    DeleteObject,
+    /// Select every object of the page.
+    SelectAll,
+    /// Select the object after the selected one.
+    NextObject,
+    /// Select the object before the selected one.
+    PreviousObject,
+    /// Select nothing.
+    Deselect,
+
+    // ---- Object
+    /// Stop adding objects and select instead.
+    SelectTool,
+    /// Add text where the page is clicked.
+    AddText,
+    /// Draw a line.
+    AddLine,
+    /// Draw a rectangle.
+    AddRectangle,
+    /// Add an image from a file.
+    AddImageFile,
+    /// Add the image on the clipboard.
+    AddImageClipboard,
+    /// Edit the selected object in the properties panel.
+    EditObject,
+    /// Set the fill colour of the selected objects.
+    FillColor,
+    /// Set the stroke colour of the selected objects.
+    StrokeColor,
+    /// Draw the selected object behind everything else.
+    SetToBackground,
+    /// Draw the selected object on top of everything else.
+    SetToForeground,
+
+    // ---- Document
+    /// Go to the first page.
+    FirstPage,
+    /// Go to the page before this one.
+    PreviousPage,
+    /// Go to the page after this one.
+    NextPage,
+    /// Go to the last page.
+    LastPage,
+    /// Type a page number to go to.
+    GoToPage,
+    /// Put an empty page after this one.
+    InsertPage,
+    /// Delete the current page.
+    DeletePage,
+    /// Take pages out of another PDF.
+    ImportPages,
+    /// Save the chosen pages as a new PDF file.
+    ExportPages,
+    /// Page size, orientation and rotation.
+    Layout,
+    /// Delete a range of pages.
+    DeletePages,
+    /// Put a copy of the current page after it.
+    DuplicatePage,
+    /// Move the current page somewhere else.
+    MovePage,
+    /// Turn the current page a quarter clockwise.
+    RotateRight,
+    /// Turn the current page a quarter counterclockwise.
+    RotateLeft,
+    /// Turn a range of pages.
+    RotatePages,
+
+    // ---- View
+    /// Show the page larger.
+    ZoomIn,
+    /// Show the page smaller.
+    ZoomOut,
+    /// Show the page at its own size.
+    ActualSize,
+    /// Fit the page's width into the window.
+    FitWidth,
+    /// Fit the whole page into the window.
+    FitPage,
+    /// Let the pages follow each other while scrolling.
+    ContinuousScrolling,
+    /// Show or hide the properties panel.
+    PropertyList,
+    /// Show or hide the page thumbnails.
+    PageThumbnails,
+
+    // ---- Filter
+    /// Whether this kind of object can be selected.
+    Filter(Kind),
+    /// Let every kind of object be selected again.
+    MakeAllSelectable,
+
+    // ---- Window
+    /// Fill the screen with the window.
+    FullScreen,
+
+    // ---- Help
+    /// The list of keyboard shortcuts.
+    Shortcuts,
+    /// What this program is, and whose icons it uses.
+    About,
+}
+
+/// Where a command's code lives.
+///
+/// The interface is written in stages, and a stage ends with a program that really does
+/// what it offers. A command whose code is still to come is shown greyed out, saying in
+/// its tooltip which stage brings it, rather than being left out of the menu: the menu is
+/// the plan of the program, and a greyed entry that says when it will work is better than
+/// an entry that looks ready and does nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Availability {
+    /// The command works now.
+    Ready,
+    /// The command arrives with this stage.
+    Stage(Stage),
+}
+
+/// A stage of the interface still to be written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Stage {
+    /// B2 — the page view: drawing, zoom, selection.
+    PageView,
+    /// B3 — the panels: properties, thumbnails.
+    Panels,
+    /// B4 — editing and its dialogs.
+    Editing,
+    /// B5 — the settings.
+    Settings,
+    /// B6 — printing.
+    Printing,
+    /// B7 — the clipboard and the shell.
+    Clipboard,
+}
+
+impl Stage {
+    /// The stage's name, as the documents call it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::PageView => "B2",
+            Self::Panels => "B3",
+            Self::Editing => "B4",
+            Self::Settings => "B5",
+            Self::Printing => "B6",
+            Self::Clipboard => "B7",
+        }
+    }
+
+    /// What the stage brings, for the tooltip of a command that is not here yet.
+    pub fn what(self) -> &'static str {
+        match self {
+            Self::PageView => "the page view",
+            Self::Panels => "the panels",
+            Self::Editing => "editing",
+            Self::Settings => "the settings",
+            Self::Printing => "printing",
+            Self::Clipboard => "the clipboard",
+        }
+    }
+}
+
+/// A key on the keyboard, as far as a shortcut is concerned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Key {
+    /// The letter A.
+    A,
+    /// The letter C.
+    C,
+    /// The letter D.
+    D,
+    /// The letter E.
+    E,
+    /// The letter G.
+    G,
+    /// The letter I.
+    I,
+    /// The letter L.
+    L,
+    /// The letter M.
+    M,
+    /// The letter N.
+    N,
+    /// The letter O.
+    O,
+    /// The letter P.
+    P,
+    /// The letter Q.
+    Q,
+    /// The letter R.
+    R,
+    /// The letter S.
+    S,
+    /// The letter T.
+    T,
+    /// The letter V.
+    V,
+    /// The letter W.
+    W,
+    /// The letter X.
+    X,
+    /// The letter Y.
+    Y,
+    /// The letter Z.
+    Z,
+    /// The digit 0.
+    Num0,
+    /// The digit 1.
+    Num1,
+    /// The digit 2.
+    Num2,
+    /// The plus key.
+    Plus,
+    /// The minus key.
+    Minus,
+    /// The Delete key.
+    Delete,
+    /// The Home key.
+    Home,
+    /// The End key.
+    End,
+    /// Page Up.
+    PageUp,
+    /// Page Down.
+    PageDown,
+    /// The Tab key.
+    Tab,
+    /// The Escape key.
+    Escape,
+    /// F1.
+    F1,
+    /// F3.
+    F3,
+    /// F4.
+    F4,
+    /// F11.
+    F11,
+}
+
+impl Key {
+    /// How the key is written in a shortcut.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::A => "A",
+            Self::C => "C",
+            Self::D => "D",
+            Self::E => "E",
+            Self::G => "G",
+            Self::I => "I",
+            Self::L => "L",
+            Self::M => "M",
+            Self::N => "N",
+            Self::O => "O",
+            Self::P => "P",
+            Self::Q => "Q",
+            Self::R => "R",
+            Self::S => "S",
+            Self::T => "T",
+            Self::V => "V",
+            Self::W => "W",
+            Self::X => "X",
+            Self::Y => "Y",
+            Self::Z => "Z",
+            Self::Num0 => "0",
+            Self::Num1 => "1",
+            Self::Num2 => "2",
+            Self::Plus => "+",
+            Self::Minus => "-",
+            Self::Delete => "Del",
+            Self::Home => "Home",
+            Self::End => "End",
+            Self::PageUp => "PgUp",
+            Self::PageDown => "PgDn",
+            Self::Tab => "Tab",
+            Self::Escape => "Esc",
+            Self::F1 => "F1",
+            Self::F3 => "F3",
+            Self::F4 => "F4",
+            Self::F11 => "F11",
+        }
+    }
+}
+
+/// A key with the modifiers held with it.
+///
+/// Named fields rather than three loose booleans: the sixth invariant asks for it, and
+/// the constructors read as what they are at the call site.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Chord {
+    /// Whether Ctrl is held.
+    pub ctrl: bool,
+    /// Whether Shift is held.
+    pub shift: bool,
+    /// Whether Alt is held.
+    pub alt: bool,
+    /// The key itself.
+    pub key: Key,
+}
+
+impl Chord {
+    /// The key on its own.
+    pub const fn plain(key: Key) -> Self {
+        Self {
+            ctrl: false,
+            shift: false,
+            alt: false,
+            key,
+        }
+    }
+
+    /// Ctrl and the key.
+    pub const fn ctrl(key: Key) -> Self {
+        Self {
+            ctrl: true,
+            shift: false,
+            alt: false,
+            key,
+        }
+    }
+
+    /// Ctrl, Shift and the key.
+    pub const fn ctrl_shift(key: Key) -> Self {
+        Self {
+            ctrl: true,
+            shift: true,
+            alt: false,
+            key,
+        }
+    }
+
+    /// Alt and the key.
+    pub const fn alt(key: Key) -> Self {
+        Self {
+            ctrl: false,
+            shift: false,
+            alt: true,
+            key,
+        }
+    }
+
+    /// How the shortcut is written next to a menu entry, as in `Ctrl+Shift+S`.
+    pub fn label(self) -> String {
+        let mut text = String::new();
+        if self.ctrl {
+            text.push_str("Ctrl+");
+        }
+        if self.alt {
+            text.push_str("Alt+");
+        }
+        if self.shift {
+            text.push_str("Shift+");
+        }
+        text.push_str(self.key.label());
+        text
+    }
+}
+
+/// The kinds of object the filter menu lists, in the Python original's order.
+pub const FILTER_KINDS: [Kind; 5] = [
+    Kind::Text,
+    Kind::Image,
+    Kind::Path,
+    Kind::Shading,
+    Kind::Form,
+];
+
+impl Action {
+    /// Every action the menu bar holds, each one once.
+    pub fn all() -> Vec<Action> {
+        let mut all: Vec<Action> = crate::menu::Menu::ALL
+            .iter()
+            .flat_map(|menu| menu.commands())
+            .collect();
+        all.sort_unstable();
+        all.dedup();
+        all
+    }
+
+    /// The text the menu entry shows.
+    pub fn label(self) -> String {
+        match self {
+            Self::Filter(kind) => kind.label().to_owned(),
+            other => other.plain_label().to_owned(),
+        }
+    }
+
+    /// The label of every action but [`Action::Filter`], whose label is its kind's.
+    fn plain_label(self) -> &'static str {
+        match self {
+            Self::New => "New",
+            Self::Open => "Open…",
+            Self::RecentFiles => "Recent Files",
+            Self::Close => "Close",
+            Self::CloseAll => "Close All",
+            Self::Save => "Save",
+            Self::SaveAs => "Save As…",
+            Self::PrintSetup => "Print Setup & Preview…",
+            Self::Print => "Print…",
+            Self::Settings => "Settings…",
+            Self::Exit => "Exit",
+            Self::Undo => "Undo",
+            Self::Redo => "Redo",
+            Self::Cut => "Cut",
+            Self::Copy => "Copy",
+            Self::Paste => "Paste",
+            Self::DeleteObject => "Delete Object",
+            Self::SelectAll => "Select All Objects",
+            Self::NextObject => "Next Object",
+            Self::PreviousObject => "Previous Object",
+            Self::Deselect => "Deselect",
+            Self::SelectTool => "Select Tool",
+            Self::AddText => "Add Text",
+            Self::AddLine => "Line",
+            Self::AddRectangle => "Rectangle",
+            Self::AddImageFile => "From File…",
+            Self::AddImageClipboard => "From Clipboard",
+            Self::EditObject => "Edit Object",
+            Self::FillColor => "Fill Color…",
+            Self::StrokeColor => "Stroke Color…",
+            Self::SetToBackground => "Set to Background",
+            Self::SetToForeground => "Set to Foreground",
+            Self::FirstPage => "First Page",
+            Self::PreviousPage => "Previous Page",
+            Self::NextPage => "Next Page",
+            Self::LastPage => "Last Page",
+            Self::GoToPage => "Go to Page…",
+            Self::InsertPage => "Insert Page",
+            Self::DeletePage => "Delete Page",
+            Self::ImportPages => "Import Page(s)",
+            Self::ExportPages => "Export Page(s)",
+            Self::Layout => "Layout",
+            Self::DeletePages => "Delete Pages…",
+            Self::DuplicatePage => "Duplicate Page",
+            Self::MovePage => "Move Page…",
+            Self::RotateRight => "Rotate Right",
+            Self::RotateLeft => "Rotate Left",
+            Self::RotatePages => "Rotate Pages…",
+            Self::ZoomIn => "Zoom In",
+            Self::ZoomOut => "Zoom Out",
+            Self::ActualSize => "Actual Size",
+            Self::FitWidth => "Fit Width",
+            Self::FitPage => "Fit Page",
+            Self::ContinuousScrolling => "Continuous Scrolling",
+            Self::PropertyList => "Property List",
+            Self::PageThumbnails => "Page Thumbnails",
+            Self::Filter(_) => "Filter",
+            Self::MakeAllSelectable => "Make All Selectable",
+            Self::FullScreen => "Full Screen",
+            Self::Shortcuts => "Shortcuts",
+            Self::About => "About",
+        }
+    }
+
+    /// The short text a toolbar button shows.
+    ///
+    /// The toolbar is drawn with text until the FatCow icon files are in
+    /// `assets/icons/`; a button then shows its icon and keeps this as its tooltip.
+    pub fn short_label(self) -> String {
+        match self {
+            Self::SaveAs => "Save as".to_owned(),
+            Self::AddImageFile => "Image".to_owned(),
+            Self::AddImageClipboard => "Paste image".to_owned(),
+            Self::AddText => "Text".to_owned(),
+            Self::AddLine => "Line".to_owned(),
+            Self::AddRectangle => "Rect".to_owned(),
+            Self::SelectTool => "Select".to_owned(),
+            Self::EditObject => "Edit".to_owned(),
+            Self::FillColor => "Fill".to_owned(),
+            Self::StrokeColor => "Stroke".to_owned(),
+            Self::DeleteObject => "Delete".to_owned(),
+            Self::ZoomIn => "Zoom +".to_owned(),
+            Self::ZoomOut => "Zoom −".to_owned(),
+            Self::ActualSize => "100%".to_owned(),
+            Self::FitPage => "Fit page".to_owned(),
+            Self::FitWidth => "Fit width".to_owned(),
+            Self::InsertPage => "Insert".to_owned(),
+            Self::DeletePage => "Del page".to_owned(),
+            Self::ImportPages => "Import".to_owned(),
+            Self::ExportPages => "Export".to_owned(),
+            Self::DuplicatePage => "Duplicate".to_owned(),
+            Self::MovePage => "Move".to_owned(),
+            Self::RotateLeft => "Rotate ↺".to_owned(),
+            Self::RotateRight => "Rotate ↻".to_owned(),
+            Self::PropertyList => "Props".to_owned(),
+            Self::PageThumbnails => "Thumbs".to_owned(),
+            Self::Print => "Print".to_owned(),
+            other => other.label().trim_end_matches('…').to_owned(),
+        }
+    }
+
+    /// The line shown while the mouse rests on the entry.
+    pub fn tip(self) -> String {
+        match self {
+            Self::New => "A new, empty A4 document".to_owned(),
+            Self::Open => "Open a PDF file".to_owned(),
+            Self::Save => "Write the document back to its file".to_owned(),
+            Self::SaveAs => "Write the document to another file".to_owned(),
+            Self::InsertPage => "Put an empty page of this size after the current one".to_owned(),
+            Self::DeletePage => "Delete the current page".to_owned(),
+            Self::DuplicatePage => "Put a copy of the current page after it".to_owned(),
+            Self::RotateRight => "Rotate the current page 90° clockwise".to_owned(),
+            Self::RotateLeft => "Rotate the current page 90° counterclockwise".to_owned(),
+            Self::GoToPage => "Type a page number in the status bar".to_owned(),
+            Self::SetToBackground => "Draw the selected object behind everything else".to_owned(),
+            Self::SetToForeground => {
+                "Draw the selected object on top of everything else".to_owned()
+            }
+            Self::Filter(kind) => format!("Whether a {} may be selected", kind.label()),
+            Self::PrintSetup => {
+                "Choose the print settings and see how the pages fall on the paper".to_owned()
+            }
+            other => other.label(),
+        }
+    }
+
+    /// The keys that reach the command; the first one is the one menus show.
+    pub fn shortcuts(self) -> &'static [Chord] {
+        match self {
+            Self::New => const { &[Chord::ctrl(Key::N)] },
+            Self::Open => const { &[Chord::ctrl(Key::O)] },
+            Self::Close => const { &[Chord::ctrl(Key::W)] },
+            Self::CloseAll => const { &[Chord::ctrl_shift(Key::W)] },
+            Self::Save => const { &[Chord::ctrl(Key::S)] },
+            Self::SaveAs => const { &[Chord::ctrl_shift(Key::S)] },
+            Self::Print => const { &[Chord::ctrl(Key::P)] },
+            Self::Exit => const { &[Chord::ctrl(Key::Q)] },
+            Self::Undo => const { &[Chord::ctrl(Key::Z)] },
+            Self::Redo => const { &[Chord::ctrl(Key::Y), Chord::ctrl_shift(Key::Z)] },
+            Self::Cut => const { &[Chord::ctrl(Key::X)] },
+            Self::Copy => const { &[Chord::ctrl(Key::C)] },
+            Self::Paste => const { &[Chord::ctrl(Key::V)] },
+            Self::DeleteObject => const { &[Chord::plain(Key::Delete)] },
+            Self::SelectAll => const { &[Chord::ctrl(Key::A)] },
+            Self::NextObject => const { &[Chord::plain(Key::Tab)] },
+            Self::Deselect => const { &[Chord::plain(Key::Escape)] },
+            Self::EditObject => const { &[Chord::ctrl(Key::M), Chord::ctrl(Key::E)] },
+            Self::AddText => const { &[Chord::ctrl(Key::T)] },
+            Self::SetToBackground => const { &[Chord::alt(Key::Num1)] },
+            Self::SetToForeground => const { &[Chord::alt(Key::Num2)] },
+            Self::FirstPage => const { &[Chord::alt(Key::T), Chord::ctrl(Key::Home)] },
+            Self::PreviousPage => const { &[Chord::alt(Key::P), Chord::ctrl(Key::PageUp)] },
+            Self::NextPage => const { &[Chord::alt(Key::N), Chord::ctrl(Key::PageDown)] },
+            Self::LastPage => const { &[Chord::alt(Key::L), Chord::ctrl(Key::End)] },
+            Self::GoToPage => const { &[Chord::ctrl(Key::G)] },
+            Self::InsertPage => const { &[Chord::ctrl_shift(Key::N)] },
+            Self::DeletePage => const { &[Chord::alt(Key::Delete)] },
+            Self::ImportPages => const { &[Chord::ctrl_shift(Key::I)] },
+            Self::Layout => const { &[Chord::ctrl_shift(Key::P)] },
+            Self::DeletePages => const { &[Chord::ctrl_shift(Key::D)] },
+            Self::RotateRight => const { &[Chord::ctrl(Key::R)] },
+            Self::RotateLeft => const { &[Chord::ctrl_shift(Key::R)] },
+            Self::ZoomIn => const { &[Chord::ctrl(Key::Plus)] },
+            Self::ZoomOut => const { &[Chord::ctrl(Key::Minus)] },
+            Self::ActualSize => const { &[Chord::ctrl(Key::Num0)] },
+            Self::FitPage => const { &[Chord::ctrl(Key::Num1)] },
+            Self::FitWidth => const { &[Chord::ctrl(Key::Num2)] },
+            Self::PropertyList => const { &[Chord::plain(Key::F4)] },
+            Self::PageThumbnails => const { &[Chord::plain(Key::F3)] },
+            Self::FullScreen => const { &[Chord::plain(Key::F11)] },
+            Self::Shortcuts => const { &[Chord::plain(Key::F1)] },
+            _ => &[],
+        }
+    }
+
+    /// Which stage brings the command, or that it is here.
+    pub fn availability(self) -> Availability {
+        use Availability::{Ready, Stage as Later};
+        use Stage::{Clipboard, Editing, PageView, Panels, Printing, Settings};
+        match self {
+            Self::New
+            | Self::Open
+            | Self::Close
+            | Self::CloseAll
+            | Self::Save
+            | Self::SaveAs
+            | Self::Exit
+            | Self::Undo
+            | Self::Redo
+            | Self::FirstPage
+            | Self::PreviousPage
+            | Self::NextPage
+            | Self::LastPage
+            | Self::GoToPage
+            | Self::InsertPage
+            | Self::DeletePage
+            | Self::DuplicatePage
+            | Self::RotateRight
+            | Self::RotateLeft
+            | Self::FullScreen
+            | Self::Shortcuts
+            | Self::About => Ready,
+            Self::RecentFiles | Self::Settings => Later(Settings),
+            Self::PrintSetup | Self::Print => Later(Printing),
+            Self::Cut | Self::Copy | Self::Paste | Self::AddImageClipboard => Later(Clipboard),
+            Self::PropertyList | Self::PageThumbnails => Later(Panels),
+            Self::ZoomIn
+            | Self::ZoomOut
+            | Self::ActualSize
+            | Self::FitWidth
+            | Self::FitPage
+            | Self::ContinuousScrolling
+            | Self::SelectTool
+            | Self::SelectAll
+            | Self::NextObject
+            | Self::PreviousObject
+            | Self::Deselect
+            | Self::Filter(_)
+            | Self::MakeAllSelectable => Later(PageView),
+            _ => Later(Editing),
+        }
+    }
+
+    /// Whether the command's code is here.
+    pub fn ready(self) -> bool {
+        self.availability() == Availability::Ready
+    }
+
+    /// The FatCow icon this command is to be drawn with, once the icon files are there.
+    ///
+    /// The names are the Python original's, which are the file names of the Farm-Fresh
+    /// set. `assets/icons/` holds no icon files yet — they go in with the user's approval
+    /// — so nothing reads this yet. It is here so that the toolbar and the menus will name
+    /// the same icon when they do.
+    pub fn icon(self) -> Option<&'static str> {
+        Some(match self {
+            Self::New => "page_white",
+            Self::Open => "folder",
+            Self::Save => "diskette",
+            Self::SaveAs => "disk_multiple",
+            Self::Print => "printer",
+            Self::Undo => "arrow_undo",
+            Self::Redo => "arrow_redo",
+            Self::Cut => "cut",
+            Self::Copy => "page_copy",
+            Self::Paste => "paste_plain",
+            Self::DeleteObject => "cross",
+            Self::SelectTool => "cursor",
+            Self::AddText => "text_add",
+            Self::AddImageFile => "picture_add",
+            Self::AddImageClipboard => "paste_plain",
+            Self::AddLine => "draw_line",
+            Self::AddRectangle => "shape_square",
+            Self::EditObject => "text_edit",
+            Self::FillColor => "paintcan",
+            Self::StrokeColor => "paintbrush",
+            Self::Layout => "page_size",
+            Self::InsertPage => "page_white_add",
+            Self::ImportPages => "page_white_acrobat",
+            Self::DeletePage => "page_delete",
+            Self::DuplicatePage => "page_white_copy",
+            Self::MovePage => "page_go",
+            Self::ExportPages => "document_export",
+            Self::RotateRight => "shape_rotate_clockwise",
+            Self::RotateLeft => "shape_rotate_anticlockwise",
+            Self::ZoomIn => "zoom_in",
+            Self::ZoomOut => "zoom_out",
+            Self::ActualSize => "zoom_actual",
+            Self::FitWidth => "zoom_extend",
+            Self::FitPage => "zoom_fit",
+            Self::FirstPage => "resultset_first",
+            Self::PreviousPage => "resultset_previous",
+            Self::NextPage => "resultset_next",
+            Self::LastPage => "resultset_last",
+            Self::PropertyList => "application_side_tree",
+            Self::PageThumbnails => "application_view_tile",
+            Self::MakeAllSelectable => "filter",
+            Self::Shortcuts => "keyboard",
+            _ => return None,
+        })
+    }
+}

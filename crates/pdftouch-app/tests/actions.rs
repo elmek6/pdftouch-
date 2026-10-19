@@ -1,0 +1,140 @@
+//! The menu bar as data: order, labels, shortcuts and what is ready.
+//!
+//! None of this needs a window, so none of these tests opens one.
+
+use std::collections::BTreeMap;
+
+use pdftouch_app::action::{Action, Availability, Chord, FILTER_KINDS, Key};
+use pdftouch_app::menu::{EDIT_BAR, Entry, Menu, STANDARD_BAR};
+
+#[test]
+fn the_menus_follow_foxit() {
+    let labels: Vec<&str> = Menu::ALL.iter().map(|menu| menu.label()).collect();
+    assert_eq!(
+        labels,
+        [
+            "File", "Edit", "Object", "Document", "View", "Filter", "Window", "Help"
+        ]
+    );
+}
+
+#[test]
+fn every_menu_has_entries_and_every_entry_a_label() {
+    for menu in Menu::ALL {
+        assert!(!menu.entries().is_empty(), "{} is empty", menu.label());
+        for action in menu.commands() {
+            assert!(
+                !action.label().is_empty(),
+                "{action:?} has no label in {}",
+                menu.label()
+            );
+            assert!(!action.tip().is_empty(), "{action:?} has no tip");
+            assert!(
+                !action.short_label().is_empty(),
+                "{action:?} has no short label"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_filter_menu_lists_every_kind_the_python_version_lists() {
+    let kinds: Vec<Action> = Menu::Filter
+        .commands()
+        .into_iter()
+        .filter(|action| matches!(action, Action::Filter(_)))
+        .collect();
+    let wanted: Vec<Action> = FILTER_KINDS.into_iter().map(Action::Filter).collect();
+    assert_eq!(kinds, wanted);
+}
+
+#[test]
+fn no_two_commands_want_the_same_keys() {
+    let mut taken: BTreeMap<Chord, Action> = BTreeMap::new();
+    for action in Action::all() {
+        for chord in action.shortcuts() {
+            if let Some(other) = taken.insert(*chord, action) {
+                panic!(
+                    "{} and {} both want {}",
+                    other.label(),
+                    action.label(),
+                    chord.label()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_shortcut_reads_the_way_a_menu_writes_it() {
+    assert_eq!(Chord::ctrl(Key::S).label(), "Ctrl+S");
+    assert_eq!(Chord::ctrl_shift(Key::S).label(), "Ctrl+Shift+S");
+    assert_eq!(Chord::alt(Key::Delete).label(), "Alt+Del");
+    assert_eq!(Chord::plain(Key::F11).label(), "F11");
+}
+
+#[test]
+fn every_toolbar_button_is_in_a_menu_as_well() {
+    let in_menus = Action::all();
+    for row in [STANDARD_BAR, EDIT_BAR] {
+        for entry in row {
+            if let Entry::Command(action) = entry {
+                assert!(
+                    in_menus.contains(action),
+                    "{action:?} is in a toolbar but in no menu"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn what_this_stage_carries_out_is_what_it_says_it_does() {
+    // The commands B1 brings. Anything else has to name the stage it comes with, so a
+    // greyed entry can always say when it will work.
+    let ready: Vec<Action> = Action::all()
+        .into_iter()
+        .filter(|action| action.ready())
+        .collect();
+    assert_eq!(
+        ready,
+        vec![
+            Action::New,
+            Action::Open,
+            Action::Close,
+            Action::CloseAll,
+            Action::Save,
+            Action::SaveAs,
+            Action::Exit,
+            Action::Undo,
+            Action::Redo,
+            Action::FirstPage,
+            Action::PreviousPage,
+            Action::NextPage,
+            Action::LastPage,
+            Action::GoToPage,
+            Action::InsertPage,
+            Action::DeletePage,
+            Action::DuplicatePage,
+            Action::RotateRight,
+            Action::RotateLeft,
+            Action::FullScreen,
+            Action::Shortcuts,
+            Action::About,
+        ]
+    );
+    for action in Action::all().into_iter().filter(|action| !action.ready()) {
+        let Availability::Stage(stage) = action.availability() else {
+            unreachable!("the action is not ready");
+        };
+        assert!(stage.name().starts_with('B'), "{action:?}");
+        assert!(!stage.what().is_empty(), "{action:?}");
+    }
+}
+
+#[test]
+fn an_icon_name_is_the_one_the_python_version_uses() {
+    assert_eq!(Action::Open.icon(), Some("folder"));
+    assert_eq!(Action::RotateRight.icon(), Some("shape_rotate_clockwise"));
+    assert_eq!(Action::Exit.icon(), None);
+}

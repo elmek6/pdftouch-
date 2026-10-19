@@ -1,4 +1,4 @@
-# DURUM — nerede kaldık (2026-10-19, B0/4 PDFium bitti, B0 kapandı)
+# DURUM — nerede kaldık (2026-10-19, B1 arayüz kabuğu bitti)
 
 Yeni bir oturum bu dosyayı okuyarak kaldığı yerden devam edebilir. Sıra:
 **.claude/CLAUDE.md** (kurallar ve 7 değişmez) → **bu dosya** (durum + açık kalemler)
@@ -20,9 +20,12 @@ davranış olarak birebir aynı olduğu karşılaştırmayla kanıtlandı. A5 ö
 başladı: **B0/1** nesne modelini `lopdf` üzerinden bağladı, **B0/2a** font gömmeyi
 kapattı, **B0/3** belge katmanını (sayfa işlemleri, geri alma, sürüm sayaçları,
 kaydetme) getirdi, **B0/4** ile de PDFium render'ı bağlandı — **B0 kapandı** (B0/2b
-görüntü çözme bilinçli olarak sonraya bırakıldı). **394 test** geçiyor. Henüz
-çalıştırılabilir bir program **yok** — arayüz B1'de gelir. Python sürümü çalışan yedek olarak duruyor ve **değiştirilmiyor**
-(tek istisna: istenerek eklenen rapor dosyası, aşağıda).
+görüntü çözme bilinçli olarak sonraya bırakıldı). **B1** ile arayüz kabuğu geldi:
+`eframe`/`egui` penceresi, Foxit menü sırası, iki araç çubuğu, durum çubuğu, çoklu belge
+ve gerçekten çalışan dosya/sayfa komutları. **411 test** geçiyor ve artık
+**çalıştırılabilir bir program var** (`target/release/pdftouch.exe`). Python sürümü
+çalışan yedek olarak duruyor ve **değiştirilmiyor** (tek istisna: istenerek eklenen rapor
+dosyası, aşağıda).
 
 ## Kullanıcı kararları (tartışmaya kapalı)
 
@@ -58,8 +61,9 @@ görüntü çözme bilinçli olarak sonraya bırakıldı). **394 test** geçiyor
 | B0/3 belge katmanı (`pdftouch-doc`) | **bitti** | `660c03d` | `karsilastir_belge.py`: 17 vaka / 633 satır, 1 sapma |
 | B0/4a tek sayfalık PDF | **bitti** | `0931546` | `single_page`: kaplamanın saf yarısı, 9 test |
 | B0/4b PDFium (`pdftouch-pdfium`) | **bitti** | `e52fcc7` | 10 test + `karsilastir_render.py`: 14 vaka / 273 satır, **fark yok** |
-| **B1 arayüz kabuğu** | **sırada** | — | `egui` pencere, menü çubuğu, araç çubuğu, durum çubuğu |
-| B2–B8 arayüz | bekliyor | — | sayfa görünümü, paneller, düzenleme akışı, ayarlar, yazdırma, pano, paketleme |
+| B1 arayüz kabuğu (`pdftouch-app`) | **bitti** | (bu commit) | 17 test; gerçek dosyada aç→kaydet→yeniden aç turu: 1 sayfa, 62 nesne, içerik akışları birebir |
+| **B2 sayfa görünümü** | **sırada** | — | PDFium bitmap'i `egui` dokusu, zoom/kaydırma, seçim, tutamaçlar |
+| B3–B8 arayüz | bekliyor | — | paneller, düzenleme akışı, ayarlar, yazdırma, pano, paketleme |
 | Avare AV-1…AV-7 | **bitti** | `ff3fcea`, `95faa1a` | `pdftouch-print`, `pdftouch-settings`, `pagerange`, ikon iskeleti |
 
 Ön koşul olarak sırası dışında taşınanlar: `matrix`, `kinds` (yorumlayıcı bunlara
@@ -91,6 +95,47 @@ yol, 29 yol, yalnızca metin, form XObject, geçiş) her sayfanın boyutu, aygı
 nesne türleri, sınırları ve düzenlenebilirliği **ham bit** karşılaştırıldı, ayrıca
 düzenlemeden sonra kaplamadan gelen aynı değerler: 273 satır, **fark yok**.
 
+## B1 bitti — arayüz kabuğu
+
+`crates/pdftouch-app` (`eframe`/`egui 0.33`, `rfd 0.16`; ikili adı `pdftouch`). Pencerenin
+`egui` bilmeyen yarısı ayrı modüllerde ve penceresiz test ediliyor:
+
+- **`action.rs`** — her komut veri olarak: etiketi, ipucu, tuşları, FatCow ikon adı ve
+  **hangi aşamada geldiği** (`Availability`). Menü, araç çubuğu ve Help > Shortcuts aynı
+  listeden okunur, birbirinden sapamaz.
+- **`menu.rs`** — menü çubuğu veri olarak: Foxit sırası (File, Edit, Object, Document,
+  View, Filter, Window, Help) ve iki araç çubuğu satırı.
+- **`shell.rs`** — açık belgeler, geçerli sayfa, durum satırı; sayfa işlemleri ve
+  kaydetme. `PageFacts` 1. değişmezi karşılaştırma olarak gösterir.
+- **`render.rs`** — `Render`: PDFium varsa o, `pdfium.dll` yoksa **kör** bir görüntüleyici
+  (program yine açılır, sayfalar salt okunur görünür). Kitaplık süreç başına bir kez
+  bağlanır, `'static` tutulur.
+- **`app.rs`** — yalnızca burası `egui` biliyor: menüleri çizer, komutları yürütür.
+
+**Bu aşamada gerçekten çalışanlar:** New, Open (rfd, çoklu seçim), Close, Close All,
+Save, Save As, Exit, Undo/Redo, ilk/önceki/sonraki/son sayfa, Go to Page (durum
+çubuğundaki kutu), Insert Page, Delete Page, Duplicate Page, Rotate Left/Right, Full
+Screen, Shortcuts, About. Geri kalan menü girdileri **gri** ve ipucunda hangi aşamada
+geleceğini söylüyor ("comes with stage B4") — boş vaat yok. Kaydedilmemiş belge varken
+kapatma sorusu (Save / Don't save / Cancel) var; `Derle.bat`'ın "programdaki soruyu
+yanıtlayın" akışı bunun üstüne kurulu.
+
+Orta alanda sayfa yerine **belgenin künyesi** duruyor: sayfa sayısı, sayfa ölçüsü
+(pt ve mm), dönme, yorumlayıcının ve PDFium'un bulduğu nesne sayısı, **düzenlenebilir mi**
+(1. değişmez), kaydedilmemiş değişiklik, sayfanın kaplamadan mı (4. değişmez) yoksa
+dosyadan mı gösterildiği. Sayfanın kendisi B2'de çizilir.
+
+Doğrulama: 17 yeni test (8 menü/komut verisi, 9 kabuk) + şartnamenin risk tablosunun
+istediği **gerçek dosyayla aç → kaydet → yeniden aç** turu: 1 sayfa, 62 nesne,
+içerik akışları **bayt birebir** aynı (dosya hash'i değil — 8. sapma). Tur geçici bir
+örnek programla yapıldı, kişisel veriden hiçbir şey ekrana basılmadı; dosya depoya
+girmedi.
+
+İkonlar: `assets/icons/` hâlâ boş (kullanıcı onayıyla gelecek), bu yüzden araç çubuğu
+şimdilik **kısa metin** düğmeleriyle çiziliyor; her komutun FatCow dosya adı
+`Action::icon()`'da hazır duruyor. Atıf `assets/icons/LICENSE.txt`'ten okunup Help >
+About'ta gösteriliyor (`include_str!`, ikinci bir kopya yok).
+
 ## Sıradaki adımlar
 
 B0 kapandığı için sıra Yol B'nin arayüz yarısına geçti. Aşağıdaki sıra **ana oturumun**
@@ -99,19 +144,18 @@ tarifleri duruyor (bir iş alınırken o dosyadaki satır `alındı` yapılıp c
 
 | # | Adım | Kim | Not |
 |---|---|---|---|
-| 1 | **B1 — `egui` kabuğu** | **ana oturum** | pencere, Foxit menü sırası, araç ve durum çubuğu, çoklu belge; sonunda dosya açılıp sayfa sayısı görünür. İlk `.exe` burada çıkar, `Derle.bat` kısayolu üretmeye başlar. |
-| 2 | **B2 — sayfa görünümü** | **ana oturum** (saf yarısı avare: AV-16, AV-17) | PDFium bitmap'i `egui` dokusu, zoom/kaydırma, seçim, sürükleme, tutamaçla boyutlandırma. Hit-test ve tutamaç geometrisi saf fonksiyon olarak ayrı test edilmeli — AV-16 onu önceden getirirse B2 yalnızca çizimi bağlar. |
-| 3 | B3 — paneller | ana oturum | özellikler ağacı, küçük resimler (AV-17'nin aritmetiği işe yarar). |
-| 4 | B4 — düzenleme akışı ve diyaloglar | ana oturum | ekleme araçları, metin düzenleme, opaklık (3. değişmez), geri al/yinele, sayfa diyalogları. |
-| 5 | B5 — ayarlar | ana oturum (yarısı avare: AV-12) | `pdftouch-settings` adları tutuyor; depolama + `QSettings` devralma. |
-| 6 | B6 — yazdırma | ana oturum (betiği avare: AV-9) | yerleşim aritmetiği `pdftouch-print`'te hazır; GDI/winspool ve Print Setup penceresi. |
-| 7 | B7 — pano ve kabuk entegrasyonu | ana oturum | `CLIP_MIME`, düz metin, tek görüntü; "ile birlikte aç". |
-| 8 | B8 — paketleme | ana oturum | release, `pdfium.dll` dağıtımı, kısayol, boyut raporu. |
+| 1 | **B2 — sayfa görünümü** | **ana oturum** (saf yarısı avare: AV-16, AV-17) | PDFium bitmap'i `egui` dokusu, zoom/kaydırma, seçim, sürükleme, tutamaçla boyutlandırma. Hit-test ve tutamaç geometrisi saf fonksiyon olarak ayrı test edilmeli — AV-16 onu önceden getirirse B2 yalnızca çizimi bağlar. |
+| 2 | B3 — paneller | ana oturum | özellikler ağacı, küçük resimler (AV-17'nin aritmetiği işe yarar). |
+| 3 | B4 — düzenleme akışı ve diyaloglar | ana oturum | ekleme araçları, metin düzenleme, opaklık (3. değişmez), geri al/yinele, sayfa diyalogları. |
+| 4 | B5 — ayarlar | ana oturum (yarısı avare: AV-12) | `pdftouch-settings` adları tutuyor; depolama + `QSettings` devralma. |
+| 5 | B6 — yazdırma | ana oturum (betiği avare: AV-9) | yerleşim aritmetiği `pdftouch-print`'te hazır; GDI/winspool ve Print Setup penceresi. |
+| 6 | B7 — pano ve kabuk entegrasyonu | ana oturum | `CLIP_MIME`, düz metin, tek görüntü; "ile birlikte aç". |
+| 7 | B8 — paketleme | ana oturum | release, `pdfium.dll` dağıtımı, kısayol, boyut raporu. |
 | — | **B0/2b — görüntü çözme** | **ana oturum, karar bekliyor** | aşağıdaki açık karar verilmeden başlanmaz; B1–B2'yi engellemez. |
 | — | Doğrulama betikleri: AV-8 (sayfa aralığı), AV-9 (yazdırma), AV-10 (ayarlar), AV-14 (tek sayfalık PDF), AV-15 (bitmap) | **avare** | hepsi bağımsız; güvenlik ağını kalınlaştırır. |
 | — | AV-11 (doğrulama turu + tablo), AV-13 (belge/kod sayı tutarlılığı) | **avare** | bakım işleri, aşamaya bağlı değil. |
 
-**Ana oturumun yapması daha iyi olanlar** B1–B8'in kendisi: `egui` kodu tek elden
+**Ana oturumun yapması daha iyi olanlar** B2–B8'in kendisi: `egui` kodu tek elden
 çıkmalı (kabuk, görünüm ve paneller birbirinin tipine bağlı), aşama sonunda çalışan bir
 program ve tek bir commit gerekiyor, bir de kullanıcıya sorulacak kararlar (B0/2b
 çözücüsü, yeni bağımlılık) oradan geçiyor. Avare işler ya **saf aritmetik** (AV-16,
@@ -156,6 +200,7 @@ crates/pdftouch-doc/            belge katmanı: geri alma, sayfa işlemleri, sü
 crates/pdftouch-pdfium/         render: PDFium, Viewer trait'inin arkası (B0/4)
 crates/pdftouch-print/          Qt'siz yazdırma yerleşimi — B6'nın yarısı
 crates/pdftouch-settings/       tipli ayar anahtarları, Python'daki saklanan adlar
+crates/pdftouch-app/            arayüz (B1): action, menu, shell, render, app; ikili: pdftouch
 assets/icons/                   FatCow atıf metni; ikon dosyaları kullanıcı onayıyla gelir
 ```
 
@@ -169,8 +214,9 @@ Python tarafında program kodu ~8.075 satır (çekirdek 2.121 + arayüz 5.944 + 
 | Belge katmanı (`ui/document.py`) | **bitti** — Qt'siz yarısı `pdftouch-doc`, PDFium yarısı `pdftouch-pdfium` |
 | Yazdırma (`ui/printing.py`, 198 satır) | yerleşim aritmetiği **bitti**; Qt/yazıcı yarısı B6 |
 | Ayarlar (`ui/settings.py`, 88 satır) | anahtar adları **bitti**; depolama B5 |
-| Arayüzün geri kalanı (`ui/`, ~5.600 satır) | **%0** — B1–B8 |
-| **Toplam** | kabaca **%40** |
+| Arayüz kabuğu (`main_window.py`'nin menü/eylem/çoklu belge yarısı) | **bitti** — B1 (`pdftouch-app`) |
+| Arayüzün geri kalanı (`ui/`, ~5.000 satır) | **%0** — B2–B8 |
+| **Toplam** | kabaca **%47** |
 
 Satır sayısı yanıltıcı olabilir: çekirdek işin **zor** kısmıydı (içerik akışı cerrahisi,
 font gömme, 7 değişmez), arayüz hacimli ama daha düz bir iş.
@@ -297,7 +343,7 @@ var; her biri tek satırlık yeniden üretme komutuyla.
 ## Nasıl doğrulanır
 
 ```
-Derle.bat                                     (fmt + clippy -D warnings + 394 test + release)
+Derle.bat                                     (fmt + clippy -D warnings + 411 test + release + programı açar)
 python tools\karsilastir_lexer.py       %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_yorumlayici.py %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_editor.py      %TEMP%\pdftouch-dogrulama

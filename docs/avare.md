@@ -5,9 +5,11 @@ tek başına doğrulanır ve tek bir commit'le kapanır. Arayüzün kendisi (B1�
 kabuğu, sayfa görünümü, paneller, diyaloglar) buraya **girmez**, o ana oturumda yapılır;
 nerede kaldığımız ve sıradaki adımlar için `docs/DURUM.md`'ye bakın.
 
-Durum (2026-10-19): **B0 kapandı** — çekirdek, nesne modeli, font gömme, belge katmanı
-ve PDFium render bitti, **394 test** geçiyor. Ana oturum **B1 arayüz kabuğunda**.
-Aşağıdaki işler B1'e dokunmaz, bu yüzden paralel yapılabilir.
+Durum (2026-10-19): **B1 bitti** — çekirdek, nesne modeli, font gömme, belge katmanı,
+PDFium render ve arayüz kabuğu (`crates/pdftouch-app`) hazır, **411 test** geçiyor ve
+çalışan bir `.exe` var. Ana oturum **B2 sayfa görünümünde**. Aşağıdaki işler B2'ye
+dokunmaz, bu yüzden paralel yapılabilir — AV-16 ve AV-17 B2'nin saf yarısını önceden
+getirir, ana oturumla **aynı dosyaya dokunmazlar**.
 
 ---
 
@@ -68,7 +70,9 @@ Aşağıdaki işler B1'e dokunmaz, bu yüzden paralel yapılabilir.
 - `vendor/pdfium.dll`'i depoya eklemek ya da yerini değiştirmek. PDFium'a dokunan testler
   DLL yokken **atlanıp geçmeli**, derlemeyi kırmamalı (`pdftouch-pdfium/tests/viewer.rs`
   bunun örneği).
-- Arayüz crate'i açmak ya da `egui`/`eframe` eklemek — B1 ana oturumda.
+- `crates/pdftouch-app`'e (arayüz, B1'de geldi) dokunmak ya da yeni bir yere
+  `egui`/`eframe` eklemek — arayüz ana oturumda. AV-16/AV-17'nin açtığı
+  `crates/pdftouch-view` **saf** kalır, `egui` görmez.
 - Birden fazla işi tek commit'te karıştırmak.
 
 ---
@@ -179,7 +183,7 @@ Hepsini çalıştır, tabloyu gerçek sayılarla yenile.
 - Her biri `exit=0` vermeli. Vermeyen olursa **düzeltmeye kalkma**: çıktıyı "Takıldı"
   bölümüne yaz ve işi bırak.
 - Tabloya her betiğin bastığı vaka/satır sayısını ve sonucunu yaz, tarihi güncelle.
-- `docs/DURUM.md`'de yazan test sayısının (`394`) `cargo test` toplamıyla aynı olduğunu
+- `docs/DURUM.md`'de yazan test sayısının (`411`) `cargo test` toplamıyla aynı olduğunu
   da doğrula; farklıysa düzelt.
 
 **Dokunulacak dosyalar:** `tools/README.md`, `docs/DURUM.md` (yalnızca sayı/tarih),
@@ -368,10 +372,12 @@ kendisi ve kök `Cargo.toml`'un `members` satırı), `crates/pdftouch-view/tests
 
 ## Ana oturumun elindekiler (buraya girmeyin)
 
-- **B1** — `egui` kabuğu: pencere, menü çubuğu, araç çubuğu, durum çubuğu, çoklu belge.
+- **B2** — sayfa görünümü: PDFium bitmap'i `egui` dokusu, zoom/kaydırma, seçim,
+  sürükleme, tutamaçlar. (**B1** — `egui` kabuğu — bitti: `crates/pdftouch-app`.)
 - **B0/2b** — görüntü çözme; çözücü kararı kullanıcıya sorulacak, karar verilmeden
   kimse başlamaz.
-- `crates/pdftouch-pdfium`, `pdftouch-doc`, `pdftouch-pdf`, `pdftouch-core`'un
+- `crates/pdftouch-app`, `pdftouch-pdfium`, `pdftouch-doc`, `pdftouch-pdf`,
+  `pdftouch-core`'un
   **kaynak** dosyaları (örnek dökümcü eklemek serbest, `src/` değişmez) — bir aşama
   işi onlara dokunuyor olabilir.
 

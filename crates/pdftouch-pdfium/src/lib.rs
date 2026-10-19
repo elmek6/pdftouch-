@@ -20,9 +20,11 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+pub use pdfium_render::prelude::Pdfium;
+
 use pdfium_render::prelude::{
     PdfBitmapFormat, PdfDocument, PdfPageObjectCommon, PdfPageObjectType, PdfPageObjectsCommon,
-    PdfPoints, PdfRenderConfig, Pdfium, PdfiumError,
+    PdfPoints, PdfRenderConfig, PdfiumError,
 };
 
 use pdftouch_core::kinds::Kind;

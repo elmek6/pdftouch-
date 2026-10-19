@@ -1,4 +1,4 @@
-# Şartname — kalan aşamalar (B1 → B8)
+# Şartname — kalan aşamalar (B2 → B8)
 
 Bu dosya sohbet özeti değil, **uygulanacak iş emridir**. Kurallar ve 7 değişmez
 `.claude/CLAUDE.md`'de, nerede kaldığımız `docs/DURUM.md`'de. Aşamalar **sırayla**
@@ -6,7 +6,7 @@ uygulanır, aşama bitmeden sonrakine geçilmez; her aşama kendi commit'i olur.
 
 2026-10-18'de bu dosyadan **biten aşamaların şartnamesi çıkarıldı** (A0–A5 ve B0/1–B0/4:
 ortam denetimi, kod envanteri, `egui`/`slint` karşılaştırması, çekirdek modüllerin iş
-emirleri). Hepsi uygulandı ve doğrulandı; gerekirse `git log`'da. Kalan aşamalar
+emirleri); 2026-10-19'da **B1** (arayüz kabuğu) de bitince onun şartnamesi çıkarıldı. Hepsi uygulandı ve doğrulandı; gerekirse `git log`'da. Kalan aşamalar
 aşağıda, karar gerekçeleri yalnızca **hâlâ geçerli** olduğu ölçüde duruyor.
 
 ## Yığın
@@ -21,7 +21,11 @@ altında durur (git dışı) ve B8'de dağıtıma eklenir. B0/4'te bağlandı: `
 (PDFium nesne sırası) `PdfiumViewer::editable` ile korunuyor ve betikle doğrulandı.
 
 Her aşama sonunda `cargo run` ile açılan, **o aşamaya kadarki işlevi gerçekten yapan**
-bir program olmalı. "Sonra bağlarız" diye boş menü bırakma.
+bir program olmalı. "Sonra bağlarız" diye boş menü bırakma: B1'de menünün tamamı veri
+olarak duruyor ama kodu gelmemiş her komut **gri** ve ipucunda hangi aşamada geleceğini
+söylüyor (`Action::availability`). Yeni bir aşama bitince o komutların
+`Availability::Ready` olması gerekir — `tests/actions.rs` hangi komutların hazır
+olduğunu tek tek tutuyor, o testi güncellemeden aşama bitmiş sayılmaz.
 
 ## Saf Rust arayüzün hazır gelmeyen kalemleri (iş olarak sayılır)
 
@@ -41,14 +45,6 @@ bir program olmalı. "Sonra bağlarız" diye boş menü bırakma.
 `DCTDecode` gömme, gerisini piksele çözüp `FlateDecode` + alfa varsa `/SMask`) ve
 `imagedoc.py` (görüntü dosyasını kare başına bir sayfa olan PDF gibi göstermek).
 **Başlamadan kullanıcıya sorulacak karar** `docs/DURUM.md`'de.
-
-## B1 — Kabuk: pencere, menü çubuğu, araç çubuğu, durum çubuğu
-
-Foxit menü sırası (File, Edit, Object, Document, View, Filter, Window, Help), arayüz
-dili basit İngilizce. İkonlar `assets/icons/` FatCow setinden, `egui` dokusu olarak
-yüklenir; atıf `assets/icons/LICENSE.txt` ve Help > About'ta. Çoklu belge:
-`MainWindow.docs`/`OpenDoc`/`switch_to(i)` karşılığı; belge listesi menü çubuğunun
-sağında. Bu aşama sonunda dosya açılabilir ve sayfa sayısı görünebilir.
 
 ## B2 — Sayfa görünümü (en büyük tek kalem)
 
@@ -105,7 +101,7 @@ exe'yi üretmesi ve masaüstü kısayolunu yenilemesi. Dağıtım boyutu ölçü
 
 | Risk | Etki | Önlem |
 |---|---|---|
-| `lopdf`, QPDF kadar dayanıklı değil (şifreli, hasarlı, nesne akışlı PDF'ler) | Gerçek dosyalarda açılmama/bozulma | B0 testleri kodla üretilen dosyalarla geçti ve PDFium hepsini açtı; B1'de gerçek bir dosyayla aç-kaydet-yeniden aç turu yapılır, içerik akışları ve nesne sayısı karşılaştırılır (8. sapma: dosya hash'i değil) |
+| `lopdf`, QPDF kadar dayanıklı değil (şifreli, hasarlı, nesne akışlı PDF'ler) | Gerçek dosyalarda açılmama/bozulma | B0 testleri kodla üretilen dosyalarla geçti ve PDFium hepsini açtı; **B1'de yapıldı**: gerçek bir dosyayla aç-kaydet-yeniden aç turu, 1 sayfa / 62 nesne / içerik akışları birebir (8. sapma: dosya hash'i değil) |
 | `arboard` özel pano biçimi desteklemiyor | Nesne kopyala/yapıştır (`CLIP_MIME`) çalışmaz | B7'de `clipboard-win` ya da `windows` crate |
 | `egui` sürüm yükseltmelerinde kırıcı değişiklik sık | Bakım yükü | `Cargo.lock` commit edilir, sürüm sabitlenir, yükseltme ayrı commit'te |
 | `pdfium.dll` dağıtımı | Çalışmayan exe | DLL dağıtım klasörüne kopyalanır, `Derle.bat` denetler |

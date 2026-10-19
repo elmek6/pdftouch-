@@ -1,0 +1,23 @@
+[package]
+name = "pdftouch-app"
+description = "The interface: an egui window over the document layer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "pdftouch"
+path = "src/main.rs"
+
+[dependencies]
+pdftouch-core = { path = "../pdftouch-core" }
+pdftouch-pdf = { path = "../pdftouch-pdf" }
+pdftouch-doc = { path = "../pdftouch-doc" }
+pdftouch-pdfium = { path = "../pdftouch-pdfium" }
+eframe = { version = "0.33", default-features = false, features = ["default_fonts", "glow"] }
+rfd = "0.16"
+
+[lints]
+workspace = true

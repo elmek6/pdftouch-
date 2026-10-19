@@ -1,0 +1,21 @@
+//! The interface of PDF Touch+: an `egui` window over the document layer.
+//!
+//! The crate is split the way the specification asks for: everything that can be decided
+//! without a window lives in its own module and is tested on its own, and the `egui` half
+//! only draws what those modules say.
+//!
+//! * [`action`] — every command the interface can carry out, with its label, its keyboard
+//!   shortcut and the stage its code arrives in. Data, no drawing.
+//! * [`menu`] — the menu bar as data: Foxit's menu order, and what hangs under each menu.
+//! * [`shell`] — the open documents, the current page, the status line: the state the
+//!   window shows, with the operations that change it.
+//! * [`render`] — the renderer the document layer talks to, which is PDFium when
+//!   `pdfium.dll` is there and a blind stand-in when it is not.
+//! * [`app`] — the `egui` half: it draws [`menu`], carries out [`action`] and shows
+//!   [`shell`]. This is the only module that knows `egui` exists.
+
+pub mod action;
+pub mod app;
+pub mod menu;
+pub mod render;
+pub mod shell;
