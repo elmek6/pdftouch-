@@ -12,6 +12,8 @@ use eframe::egui::{
     self, Align, Color32, Id, Key as GuiKey, Layout, Margin, Modifiers, RichText, Sense, Stroke,
     StrokeKind, vec2,
 };
+use pdftouch_core::editor::Rgb;
+use pdftouch_core::insert::Point as PagePoint;
 use pdftouch_core::pagerange::PageSize;
 
 use crate::action::{Action, Availability, Chord, Key};
@@ -19,7 +21,7 @@ use crate::icons::{self, IconSize};
 use crate::menu::{EDIT_BAR, Entry, Menu, STANDARD_BAR};
 use crate::pageview::{Fit, PageView};
 use crate::render::library_error;
-use crate::shell::{Outcome, Shell};
+use crate::shell::{FaceId, NewText, Outcome, Shell, TEXT_SIZES, TextStyle, Tool};
 use crate::theme::{self, Theme, ThemeKind};
 use crate::view;
 
@@ -77,6 +79,37 @@ enum Dialog {
     About,
     /// A document with unsaved changes is about to go.
     Unsaved(CloseTarget),
+    /// Object > Add Text: the text, its font, size and colour.
+    AddText(Box<AddText>),
+}
+
+/// What the Add Text window is showing.
+struct AddText {
+    /// The page point the text's top-left corner goes to.
+    at: PagePoint,
+    /// What has been typed.
+    text: String,
+    /// The fonts to choose from, with the names they are listed under.
+    faces: Vec<(FaceId, String)>,
+    /// The font chosen.
+    face: Option<FaceId>,
+    /// The size in points.
+    size: f64,
+    /// The colour.
+    color: [f32; 3],
+    /// Whether the text box has been given the keyboard yet.
+    focused: bool,
+}
+
+/// What was pressed in the Add Text window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AddTextAnswer {
+    /// Put the text on the page.
+    Insert,
+    /// Give it up.
+    Cancel,
+    /// Choose a font file.
+    FontFile,
 }
 
 /// What the unsaved-changes question is being asked about.
@@ -279,7 +312,14 @@ impl PdfTouch {
             Action::Deselect => {
                 self.shell.deselect();
                 self.view.cancel();
+                if self.shell.tool() != Tool::Select {
+                    self.shell.set_tool(Tool::Select);
+                }
             }
+            Action::SelectTool => self.pick_tool(Tool::Select),
+            Action::AddText => self.pick_tool(Tool::Text),
+            Action::AddLine => self.pick_tool(Tool::Line),
+            Action::AddRectangle => self.pick_tool(Tool::Rectangle),
             Action::Filter(kind) => self.shell.toggle_kind(kind),
             Action::MakeAllSelectable => self.shell.show_all_kinds(),
             Action::FullScreen => {
@@ -300,6 +340,38 @@ impl PdfTouch {
                 }
             }
         }
+    }
+
+    /// Take a tool, and drop whatever the pointer was doing.
+    fn pick_tool(&mut self, tool: Tool) {
+        self.view.cancel();
+        self.shell.set_tool(tool);
+    }
+
+    /// Open the Add Text window for a click of the Text tool.
+    fn open_add_text(&mut self, at: PagePoint) {
+        let faces: Vec<(FaceId, String)> = self
+            .shell
+            .font_faces()
+            .iter()
+            .map(|face| (FaceId::of(face), face.label()))
+            .collect();
+        let style = self.shell.text_style().clone();
+        let face = self.shell.default_face();
+        let color = [
+            style.color.r as f32,
+            style.color.g as f32,
+            style.color.b as f32,
+        ];
+        self.dialog = Some(Dialog::AddText(Box::new(AddText {
+            at,
+            text: String::new(),
+            faces,
+            face,
+            size: style.size,
+            color,
+            focused: false,
+        })));
     }
 
     /// File > Open: one or more files.
@@ -546,8 +618,13 @@ impl PdfTouch {
         let (rect, response) = ui.allocate_exact_size(content + vec2(2.0 * pad, 2.0 * pad), sense);
         if ui.is_rect_visible(rect) {
             let down = enabled && response.is_pointer_button_down_on();
-            if enabled && (response.hovered() || down) {
-                let fill = if down { colors.pressed } else { colors.hover };
+            let active = self.shell.tool() != Tool::Select && self.shell.tool().action() == action;
+            if enabled && (response.hovered() || down || active) {
+                let fill = if down || active {
+                    colors.pressed
+                } else {
+                    colors.hover
+                };
                 ui.painter().rect(
                     rect,
                     egui::CornerRadius::same(metrics.corner),
@@ -700,10 +777,20 @@ impl PdfTouch {
 
     /// The window that is waiting for an answer, if any.
     fn dialogs(&mut self, ctx: &egui::Context) {
+        if self.dialog.is_none()
+            && let Some(at) = self.shell.text_wanted()
+        {
+            self.open_add_text(at);
+        }
+        if matches!(self.dialog, Some(Dialog::AddText(_))) {
+            self.add_text_dialog(ctx);
+            return;
+        }
         let Some(dialog) = &self.dialog else {
             return;
         };
         match dialog {
+            Dialog::AddText(_) => {}
             Dialog::Shortcuts => {
                 let mut close = false;
                 egui::Modal::new(Id::new("shortcuts")).show(ctx, |ui| {
@@ -789,6 +876,166 @@ impl PdfTouch {
                 });
                 if let Some(answer) = answer {
                     self.answer_unsaved(target, answer, ctx);
+                }
+            }
+        }
+    }
+
+    /// The Add Text window, over the page.
+    fn add_text_dialog(&mut self, ctx: &egui::Context) {
+        let Some(Dialog::AddText(mut state)) = self.dialog.take() else {
+            return;
+        };
+        let missing = match &state.face {
+            Some(face) => self.shell.missing_chars(face, &state.text),
+            None => Err("No font is available.".to_owned()),
+        };
+        let problem = match &missing {
+            Ok(chars) if chars.is_empty() => None,
+            Ok(chars) => Some(format!(
+                "Characters not in this font: {}",
+                chars
+                    .iter()
+                    .map(|c| if *c == ' ' { '␣' } else { *c })
+                    .map(String::from)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )),
+            Err(error) => Some(format!("Cannot read the font: {error}")),
+        };
+        let error_color = theme::paint(self.theme.colors.error);
+        let mut answer = None;
+        let modal = egui::Modal::new(Id::new("add-text")).show(ctx, |ui| {
+            ui.set_width(460.0);
+            ui.heading("Add Text");
+            ui.add_space(6.0);
+            let edit = ui.add(
+                egui::TextEdit::multiline(&mut state.text)
+                    .desired_rows(4)
+                    .desired_width(f32::INFINITY)
+                    .hint_text("Text to add (Enter for a new line)"),
+            );
+            if !state.focused {
+                edit.request_focus();
+                state.focused = true;
+            }
+            ui.add_space(6.0);
+            egui::Grid::new("add-text-form")
+                .num_columns(2)
+                .spacing([10.0, 6.0])
+                .show(ui, |ui| {
+                    ui.label("Font:");
+                    ui.horizontal(|ui| {
+                        let shown = state
+                            .faces
+                            .iter()
+                            .find(|(id, _)| Some(id) == state.face.as_ref())
+                            .map_or("(none)", |(_, name)| name.as_str())
+                            .to_owned();
+                        egui::ComboBox::from_id_salt("add-text-font")
+                            .width(280.0)
+                            .selected_text(shown)
+                            .show_ui(ui, |ui| {
+                                egui::ScrollArea::vertical()
+                                    .max_height(320.0)
+                                    .show(ui, |ui| {
+                                        for (id, name) in &state.faces {
+                                            ui.selectable_value(
+                                                &mut state.face,
+                                                Some(id.clone()),
+                                                name,
+                                            );
+                                        }
+                                    });
+                            });
+                        if ui
+                            .button("From file…")
+                            .on_hover_text("Choose a .ttf / .ttc font file")
+                            .clicked()
+                        {
+                            answer = Some(AddTextAnswer::FontFile);
+                        }
+                    });
+                    ui.end_row();
+                    ui.label("Size:");
+                    ui.add(
+                        egui::DragValue::new(&mut state.size)
+                            .range(TEXT_SIZES.0..=TEXT_SIZES.1)
+                            .suffix(" pt"),
+                    );
+                    ui.end_row();
+                    ui.label("Color:");
+                    ui.color_edit_button_rgb(&mut state.color);
+                    ui.end_row();
+                });
+            if let Some(problem) = &problem {
+                ui.add_space(4.0);
+                ui.colored_label(error_color, problem);
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                let ready = !state.text.trim().is_empty() && problem.is_none();
+                if ui.add_enabled(ready, egui::Button::new("Insert")).clicked() {
+                    answer = Some(AddTextAnswer::Insert);
+                }
+                if ui.button("Cancel").clicked() {
+                    answer = Some(AddTextAnswer::Cancel);
+                }
+            });
+        });
+        if modal.should_close() && answer.is_none() {
+            answer = Some(AddTextAnswer::Cancel);
+        }
+        match answer {
+            None => self.dialog = Some(Dialog::AddText(state)),
+            Some(AddTextAnswer::Cancel) => self.shell.cancel_text(),
+            Some(AddTextAnswer::FontFile) => {
+                let picked = rfd::FileDialog::new()
+                    .add_filter("TrueType fonts", &["ttf", "ttc"])
+                    .add_filter("All files", &["*"])
+                    .pick_file();
+                if let Some(path) = picked {
+                    match self.shell.add_font_file(&path) {
+                        Ok(_) => {
+                            state.faces = self
+                                .shell
+                                .font_faces()
+                                .iter()
+                                .map(|face| (FaceId::of(face), face.label()))
+                                .collect();
+                            let wanted = self
+                                .shell
+                                .font_faces()
+                                .iter()
+                                .find(|face| face.path == path)
+                                .map(FaceId::of);
+                            if wanted.is_some() {
+                                state.face = wanted;
+                            }
+                        }
+                        Err(error) => self.shell.say(error),
+                    }
+                }
+                self.dialog = Some(Dialog::AddText(state));
+            }
+            Some(AddTextAnswer::Insert) => {
+                let new = NewText {
+                    text: state.text.clone(),
+                    style: TextStyle {
+                        face: state.face.clone(),
+                        size: state.size.clamp(TEXT_SIZES.0, TEXT_SIZES.1),
+                        color: Rgb::new(
+                            f64::from(state.color[0]),
+                            f64::from(state.color[1]),
+                            f64::from(state.color[2]),
+                        ),
+                    },
+                };
+                let outcome = self.shell.add_text(state.at, &new);
+                let failed = outcome.is_err();
+                self.shell.report(outcome);
+                if failed {
+                    self.dialog = Some(Dialog::AddText(state));
                 }
             }
         }

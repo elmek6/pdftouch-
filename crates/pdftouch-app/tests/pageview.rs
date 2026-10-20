@@ -6,7 +6,7 @@
 
 use eframe::egui::{self, Event, Modifiers, PointerButton, Pos2, RawInput, Rect, pos2, vec2};
 use pdftouch_app::pageview::PageView;
-use pdftouch_app::shell::Shell;
+use pdftouch_app::shell::{Shell, Tool};
 use pdftouch_core::pagerange::PageSize;
 
 /// A window for a page view, and the frames it is run in.
@@ -249,4 +249,71 @@ fn the_page_view_survives_every_zoom_and_a_page_without_objects() {
     stage.frame(Vec::new());
     stage.shell.close_all();
     stage.frame(Vec::new());
+}
+
+#[test]
+fn dragging_with_the_line_tool_draws_a_line_and_the_tool_is_used_up() {
+    let Some(mut stage) = Stage::new() else {
+        return;
+    };
+    let before = stage.shell.facts().expect("a page").objects;
+    stage.shell.set_tool(Tool::Line);
+    let from = stage.screen(100.0, 500.0);
+    stage.drag(from, from + vec2(120.0, 0.0), Modifiers::NONE);
+
+    assert_eq!(stage.shell.facts().expect("a page").objects, before + 1);
+    assert_eq!(stage.shell.tool(), Tool::Select);
+    assert_eq!(
+        stage.shell.selection(),
+        &[before],
+        "the new line is selected"
+    );
+}
+
+#[test]
+fn dragging_with_the_rectangle_tool_draws_a_rectangle_between_the_corners() {
+    let Some(mut stage) = Stage::new() else {
+        return;
+    };
+    stage.shell.set_tool(Tool::Rectangle);
+    // drawn from the lower right to the upper left, which must not matter
+    let from = stage.screen(300.0, 500.0);
+    stage.drag(from, stage.screen(200.0, 600.0), Modifiers::NONE);
+
+    let bounds = stage.shell.layout().expect("a page").bounds;
+    let drawn = bounds.last().expect("the rectangle");
+    assert!((drawn[0] - 200.0).abs() < 1.5, "{drawn:?}");
+    assert!((drawn[2] - 300.0).abs() < 1.5, "{drawn:?}");
+    assert!((drawn[1] - 500.0).abs() < 1.5, "{drawn:?}");
+    assert!((drawn[3] - 600.0).abs() < 1.5, "{drawn:?}");
+}
+
+#[test]
+fn a_tiny_drag_draws_nothing_and_a_click_with_the_text_tool_asks_for_text() {
+    let Some(mut stage) = Stage::new() else {
+        return;
+    };
+    let before = stage.shell.facts().expect("a page").objects;
+    stage.shell.set_tool(Tool::Line);
+    let at = stage.screen(100.0, 500.0);
+    stage.drag(at, at + vec2(1.0, 1.0), Modifiers::NONE);
+    assert_eq!(stage.shell.facts().expect("a page").objects, before);
+    assert_eq!(
+        stage.shell.tool(),
+        Tool::Line,
+        "an unused tool stays in hand"
+    );
+
+    stage.shell.set_tool(Tool::Text);
+    stage.click(stage.screen(150.0, 400.0), Modifiers::NONE);
+    let asked = stage.shell.text_wanted().expect("the click asks for text");
+    assert!(
+        (asked.x - 150.0).abs() < 1.0 && (asked.y - 400.0).abs() < 1.0,
+        "{asked:?}"
+    );
+    assert_eq!(
+        stage.shell.facts().expect("a page").objects,
+        before,
+        "nothing is added until the dialog answers"
+    );
 }

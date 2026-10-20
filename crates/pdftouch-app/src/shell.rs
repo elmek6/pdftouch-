@@ -19,6 +19,11 @@ use pdftouch_pdfium::{Bitmap, PageLayout, fallback_layout};
 use crate::render::Render;
 use crate::view;
 
+mod tools;
+
+use tools::Tools;
+pub use tools::{FaceId, NewText, TEXT_SIZES, TextStyle, Tool, system_font_folder};
+
 /// What a command leaves behind: the line for the status bar, or what went wrong.
 pub type Outcome = Result<String, String>;
 
@@ -91,6 +96,8 @@ pub struct Shell {
     status: String,
     /// The kinds the Filter menu has switched off: they cannot be selected.
     hidden: BTreeSet<Kind>,
+    /// The adding tools and the fonts they use.
+    tools: Tools,
 }
 
 impl Default for Shell {
@@ -108,6 +115,7 @@ impl Shell {
             current: None,
             status: String::new(),
             hidden: BTreeSet::new(),
+            tools: Tools::new(),
         }
     }
 

@@ -657,6 +657,10 @@ impl Action {
             | Self::Deselect
             | Self::Filter(_)
             | Self::Theme(_)
+            | Self::SelectTool
+            | Self::AddText
+            | Self::AddLine
+            | Self::AddRectangle
             | Self::MakeAllSelectable => Ready,
             Self::RecentFiles | Self::Settings => Later(Settings),
             Self::PrintSetup | Self::Print => Later(Printing),

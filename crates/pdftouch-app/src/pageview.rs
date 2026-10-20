@@ -12,11 +12,12 @@ use eframe::egui::{
     self, Color32, ColorImage, CornerRadius, CursorIcon, Pos2, Rect as ScreenRect, Sense, Shape,
     Stroke, StrokeKind, TextureHandle, TextureOptions, Vec2, pos2, vec2,
 };
+use pdftouch_core::insert::Point as PagePoint;
 use pdftouch_core::kinds::Kind;
 use pdftouch_core::matrix::Matrix;
 use pdftouch_doc::PageVersion;
 
-use crate::shell::{PageFacts, Shell};
+use crate::shell::{PageFacts, Shell, Tool};
 use crate::view::{
     self, DRAG_THRESHOLD, HANDLE, Handle, Modifiers, Objects, Point, Rect, ResizeCursor,
 };
@@ -25,6 +26,8 @@ use crate::view::{
 const MARGIN: f32 = 24.0;
 /// How far the keyboard nudges a selected object, in points; Shift makes it ten times that.
 const NUDGE: f64 = 1.0;
+/// The shortest drag that draws a line or a rectangle, in pixels.
+const MIN_DRAW: f64 = 3.0;
 /// The accent colour of selection boxes and handles.
 const ACCENT: Color32 = Color32::from_rgb(0, 120, 215);
 
@@ -56,6 +59,8 @@ enum Gesture {
         to: Option<Point>,
         add: Vec<usize>,
     },
+    /// Dragging out a new line or rectangle.
+    Draw { start: Point, to: Option<Point> },
 }
 
 /// The texture of the page, with what it was drawn from.
@@ -90,6 +95,7 @@ struct Frame {
     view: Matrix,
     zoom: f64,
     selection: Vec<usize>,
+    tool: Tool,
 }
 
 impl Frame {
@@ -156,6 +162,7 @@ impl PageView {
             hidden: shell.hidden().clone(),
             selection: shell.selection().to_vec(),
             zoom,
+            tool: shell.tool(),
             facts,
         };
 
@@ -262,13 +269,17 @@ impl PageView {
                 ui,
                 frame,
                 to_view(at),
-                editable && self.gesture == Gesture::Idle,
+                editable && self.gesture == Gesture::Idle && frame.tool == Tool::Select,
             );
         } else {
             self.hover = None;
         }
         if !editable {
             self.gesture = Gesture::Idle;
+            return;
+        }
+        if frame.tool != Tool::Select {
+            self.tool_pointer(ui, shell, frame, response, to_view);
             return;
         }
         let here = response.interact_pointer_pos().map(to_view);
@@ -304,7 +315,8 @@ impl PageView {
             match &mut self.gesture {
                 Gesture::Move { to, .. }
                 | Gesture::Resize { to, .. }
-                | Gesture::Band { to, .. } => {
+                | Gesture::Band { to, .. }
+                | Gesture::Draw { to, .. } => {
                     *to = Some(at);
                 }
                 Gesture::Idle => {}
@@ -317,6 +329,51 @@ impl PageView {
         }
         if response.drag_stopped_by(egui::PointerButton::Primary) {
             self.release(shell, frame, modifiers);
+        }
+    }
+
+    /// The pointer with an adding tool in hand: a click for Text, a drag for Line and Rectangle.
+    fn tool_pointer(
+        &mut self,
+        ui: &egui::Ui,
+        shell: &mut Shell,
+        frame: &Frame,
+        response: &egui::Response,
+        to_view: &dyn Fn(Pos2) -> Point,
+    ) {
+        if response.hover_pos().is_some() {
+            ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
+        }
+        let here = response.interact_pointer_pos().map(to_view);
+        match frame.tool {
+            Tool::Select => {}
+            Tool::Text => {
+                if response.clicked_by(egui::PointerButton::Primary)
+                    && let Some(at) = here
+                    && let Some((x, y)) = view::to_page(frame.view, at)
+                {
+                    shell.want_text(PagePoint::new(x, y));
+                }
+            }
+            Tool::Line | Tool::Rectangle => {
+                if response.drag_started_by(egui::PointerButton::Primary) {
+                    let start = ui
+                        .input(|input| input.pointer.press_origin())
+                        .map(to_view)
+                        .or(here);
+                    if let Some(start) = start {
+                        self.gesture = Gesture::Draw { start, to: None };
+                    }
+                }
+                if response.dragged_by(egui::PointerButton::Primary)
+                    && let (Some(at), Gesture::Draw { to, .. }) = (here, &mut self.gesture)
+                {
+                    *to = Some(at);
+                }
+                if response.drag_stopped_by(egui::PointerButton::Primary) {
+                    self.release(shell, frame, Modifiers::default());
+                }
+            }
         }
     }
 
@@ -424,6 +481,24 @@ impl PageView {
         let gesture = std::mem::replace(&mut self.gesture, Gesture::Idle);
         match gesture {
             Gesture::Idle => {}
+            Gesture::Draw { start, to } => {
+                let Some(to) = to else { return };
+                if (to.x - start.x).hypot(to.y - start.y) < MIN_DRAW {
+                    shell.say("Drag to draw.");
+                    return;
+                }
+                if let (Some((x0, y0)), Some((x1, y1))) = (
+                    view::to_page(frame.view, start),
+                    view::to_page(frame.view, to),
+                ) {
+                    let (a, b) = (PagePoint::new(x0, y0), PagePoint::new(x1, y1));
+                    let outcome = match frame.tool {
+                        Tool::Line => shell.add_line(a, b),
+                        _ => shell.add_rectangle(a, b),
+                    };
+                    shell.report(outcome);
+                }
+            }
             Gesture::Band { start, to, add } => {
                 if let Some(to) = to
                     && (to.x - start.x).abs() + (to.y - start.y).abs() >= DRAG_THRESHOLD
@@ -675,6 +750,30 @@ impl PageView {
                     CornerRadius::ZERO,
                     Stroke::new(1.0_f32, Color32::WHITE),
                     StrokeKind::Inside,
+                );
+            }
+        }
+
+        if let Gesture::Draw {
+            start,
+            to: Some(to),
+        } = &self.gesture
+        {
+            let stroke = Stroke::new(1.0_f32, Color32::BLACK);
+            if frame.tool == Tool::Line {
+                painter.line_segment(
+                    [
+                        pos2(start.x as f32 + origin.x, start.y as f32 + origin.y),
+                        pos2(to.x as f32 + origin.x, to.y as f32 + origin.y),
+                    ],
+                    stroke,
+                );
+            } else {
+                painter.rect_stroke(
+                    on_screen(Rect::from_corners(*start, *to)),
+                    CornerRadius::ZERO,
+                    stroke,
+                    StrokeKind::Middle,
                 );
             }
         }
