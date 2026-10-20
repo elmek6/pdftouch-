@@ -17,11 +17,14 @@ use pdftouch_core::insert::Point as PagePoint;
 use pdftouch_core::pagerange::PageSize;
 
 use crate::action::{Action, Availability, Chord, Key};
+use crate::colour;
 use crate::icons::{self, IconSize};
-use crate::menu::{EDIT_BAR, Entry, Menu, STANDARD_BAR};
+use crate::menu::{CONTEXT_MENU, EDIT_BAR, Entry, Menu, STANDARD_BAR};
 use crate::pageview::{Fit, PageView};
 use crate::render::library_error;
-use crate::shell::{FaceId, NewText, Outcome, Shell, TEXT_SIZES, TextStyle, Tool};
+use crate::shell::{
+    FaceId, NewText, ObjectEdit, ObjectInfo, Outcome, Shell, TEXT_SIZES, TextStyle, Tool,
+};
 use crate::theme::{self, Theme, ThemeKind};
 use crate::view;
 
@@ -81,6 +84,49 @@ enum Dialog {
     Unsaved(CloseTarget),
     /// Object > Add Text: the text, its font, size and colour.
     AddText(Box<AddText>),
+    /// Object > Edit Object: text, size, colours, line width, opacity.
+    EditObject(Box<EditObjectState>),
+    /// Object > Fill Color / Stroke Color.
+    Color(ColorState),
+}
+
+/// What the Edit Object window is showing.
+struct EditObjectState {
+    /// The object as it was when the window opened.
+    info: ObjectInfo,
+    /// The text being edited.
+    text: String,
+    /// The font size.
+    size: f64,
+    /// The fill colour, for an object that has one.
+    fill: Option<[f32; 3]>,
+    /// The stroke colour.
+    stroke: Option<[f32; 3]>,
+    /// The line width.
+    width: f64,
+    /// The opacity in percent.
+    opacity: f64,
+    /// Whether the first box has been given the keyboard yet.
+    focused: bool,
+}
+
+/// What the colour window is showing.
+struct ColorState {
+    /// Fill (`true`) or stroke.
+    fill: bool,
+    /// The colour being chosen.
+    color: egui::Color32,
+}
+
+/// An RGB colour as the three floats `egui` edits.
+fn array_of(color: Rgb) -> [f32; 3] {
+    [color.r as f32, color.g as f32, color.b as f32]
+}
+
+/// Three floats from `egui` as the colour the file is written with: four decimals.
+fn rgb_of(color: [f32; 3]) -> Rgb {
+    let round = |value: f32| (f64::from(value) * 10_000.0).round() / 10_000.0;
+    Rgb::new(round(color[0]), round(color[1]), round(color[2]))
 }
 
 /// What the Add Text window is showing.
@@ -228,6 +274,12 @@ impl PdfTouch {
             Action::Theme(_) => true,
             Action::FullScreen => true,
             Action::CloseAll => !self.shell.docs().is_empty(),
+            Action::DeleteObject | Action::FillColor | Action::StrokeColor => {
+                !self.shell.selection().is_empty()
+            }
+            Action::EditObject | Action::SetToBackground | Action::SetToForeground => {
+                self.shell.selection().len() == 1
+            }
             Action::Undo => open.is_some_and(|open| open.document.can_undo()),
             Action::Redo => open.is_some_and(|open| open.document.can_redo()),
             Action::DeletePage => open.is_some_and(|open| open.document.page_count() > 1),
@@ -315,6 +367,31 @@ impl PdfTouch {
                 if self.shell.tool() != Tool::Select {
                     self.shell.set_tool(Tool::Select);
                 }
+            }
+            Action::DeleteObject => {
+                let outcome = self.shell.delete_selection();
+                self.shell.report(outcome);
+            }
+            Action::SetToBackground | Action::SetToForeground => {
+                let outcome = self.shell.set_order(action == Action::SetToForeground);
+                self.shell.report(outcome);
+            }
+            Action::EditObject => self.shell.want_object_edit(),
+            Action::FillColor | Action::StrokeColor => {
+                let fill = action == Action::FillColor;
+                let start = self
+                    .shell
+                    .selected_color(fill)
+                    .unwrap_or(Rgb::new(0.0, 0.0, 0.0));
+                let [r, g, b] = array_of(start);
+                self.dialog = Some(Dialog::Color(ColorState {
+                    fill,
+                    color: egui::Color32::from_rgb(
+                        (r * 255.0).round() as u8,
+                        (g * 255.0).round() as u8,
+                        (b * 255.0).round() as u8,
+                    ),
+                }));
             }
             Action::SelectTool => self.pick_tool(Tool::Select),
             Action::AddText => self.pick_tool(Tool::Text),
@@ -772,7 +849,10 @@ impl PdfTouch {
             return;
         };
         let _ = facts;
-        self.view.show(ui, &mut self.shell);
+        let ctx = ui.ctx().clone();
+        if let Some(page) = self.view.show(ui, &mut self.shell) {
+            page.context_menu(|ui| self.menu_entries(ui, &ctx, CONTEXT_MENU));
+        }
     }
 
     /// The window that is waiting for an answer, if any.
@@ -782,15 +862,23 @@ impl PdfTouch {
         {
             self.open_add_text(at);
         }
-        if matches!(self.dialog, Some(Dialog::AddText(_))) {
-            self.add_text_dialog(ctx);
-            return;
+        if self.dialog.is_none() && self.shell.object_edit_wanted() {
+            match self.shell.object_info() {
+                Some(info) => self.open_edit_object(info),
+                None => self.shell.end_object_edit(),
+            }
+        }
+        match self.dialog {
+            Some(Dialog::AddText(_)) => return self.add_text_dialog(ctx),
+            Some(Dialog::EditObject(_)) => return self.edit_object_dialog(ctx),
+            Some(Dialog::Color(_)) => return self.color_dialog(ctx),
+            _ => {}
         }
         let Some(dialog) = &self.dialog else {
             return;
         };
         match dialog {
-            Dialog::AddText(_) => {}
+            Dialog::AddText(_) | Dialog::EditObject(_) | Dialog::Color(_) => {}
             Dialog::Shortcuts => {
                 let mut close = false;
                 egui::Modal::new(Id::new("shortcuts")).show(ctx, |ui| {
@@ -877,6 +965,198 @@ impl PdfTouch {
                 if let Some(answer) = answer {
                     self.answer_unsaved(target, answer, ctx);
                 }
+            }
+        }
+    }
+
+    /// Open the Edit Object window for the selected object.
+    fn open_edit_object(&mut self, info: ObjectInfo) {
+        self.dialog = Some(Dialog::EditObject(Box::new(EditObjectState {
+            text: info.text.clone().unwrap_or_default(),
+            size: info.font_size.unwrap_or(12.0),
+            fill: info.fill.map(array_of),
+            stroke: info.stroke.map(array_of),
+            width: info.line_width.unwrap_or(1.0),
+            opacity: (info.opacity * 100.0).round(),
+            focused: false,
+            info,
+        })));
+    }
+
+    /// The Edit Object window.
+    fn edit_object_dialog(&mut self, ctx: &egui::Context) {
+        let Some(Dialog::EditObject(mut state)) = self.dialog.take() else {
+            return;
+        };
+        let mut answer = None;
+        let modal = egui::Modal::new(Id::new("edit-object")).show(ctx, |ui| {
+            ui.set_width(440.0);
+            ui.heading(format!("Edit {}", state.info.kind.label()));
+            ui.add_space(6.0);
+            if state.info.text.is_some() {
+                let edit = ui.add(
+                    egui::TextEdit::multiline(&mut state.text)
+                        .desired_rows(4)
+                        .desired_width(f32::INFINITY),
+                );
+                if !state.focused {
+                    edit.request_focus();
+                    state.focused = true;
+                }
+                ui.add_space(6.0);
+            }
+            egui::Grid::new("edit-object-form")
+                .num_columns(2)
+                .spacing([10.0, 6.0])
+                .show(ui, |ui| {
+                    if state.info.font_size.is_some() {
+                        ui.label("Size:");
+                        ui.add(
+                            egui::DragValue::new(&mut state.size)
+                                .range(TEXT_SIZES.0..=TEXT_SIZES.1)
+                                .suffix(" pt"),
+                        );
+                        ui.end_row();
+                    }
+                    if let Some(fill) = &mut state.fill {
+                        ui.label("Fill color:");
+                        ui.color_edit_button_rgb(fill);
+                        ui.end_row();
+                    }
+                    if let Some(stroke) = &mut state.stroke {
+                        ui.label("Stroke color:");
+                        ui.color_edit_button_rgb(stroke);
+                        ui.end_row();
+                    }
+                    if state.info.line_width.is_some() {
+                        ui.label("Line width:");
+                        ui.add(
+                            egui::DragValue::new(&mut state.width)
+                                .range(0.0..=200.0)
+                                .speed(0.1)
+                                .suffix(" pt"),
+                        );
+                        ui.end_row();
+                    }
+                    ui.label("Opacity:");
+                    ui.add(
+                        egui::DragValue::new(&mut state.opacity)
+                            .range(0.0..=100.0)
+                            .suffix(" %"),
+                    );
+                    ui.end_row();
+                });
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button("OK").clicked() {
+                    answer = Some(true);
+                }
+                if ui.button("Cancel").clicked() {
+                    answer = Some(false);
+                }
+            });
+        });
+        if modal.should_close() && answer.is_none() {
+            answer = Some(false);
+        }
+        match answer {
+            None => self.dialog = Some(Dialog::EditObject(state)),
+            Some(false) => self.shell.end_object_edit(),
+            Some(true) => {
+                let info = &state.info;
+                let differs = |a: f64, b: f64| (a - b).abs() > 1e-9;
+                let same_color = |new: Option<[f32; 3]>, old: Option<Rgb>| {
+                    new.map(rgb_of) == old.map(|old| rgb_of(array_of(old)))
+                };
+                let edit = ObjectEdit {
+                    text: info
+                        .text
+                        .as_ref()
+                        .filter(|old| **old != state.text)
+                        .map(|_| state.text.clone()),
+                    font_size: info
+                        .font_size
+                        .filter(|old| differs(*old, state.size))
+                        .map(|_| state.size),
+                    fill: if same_color(state.fill, info.fill) {
+                        None
+                    } else {
+                        state.fill.map(rgb_of)
+                    },
+                    stroke: if same_color(state.stroke, info.stroke) {
+                        None
+                    } else {
+                        state.stroke.map(rgb_of)
+                    },
+                    line_width: info
+                        .line_width
+                        .filter(|old| differs(*old, state.width))
+                        .map(|_| state.width),
+                    opacity: differs(info.opacity, state.opacity / 100.0)
+                        .then_some(state.opacity / 100.0),
+                };
+                let outcome = self.shell.edit_object(&edit);
+                let failed = outcome.is_err();
+                self.shell.report(outcome);
+                if failed {
+                    self.dialog = Some(Dialog::EditObject(state));
+                } else {
+                    self.shell.end_object_edit();
+                }
+            }
+        }
+    }
+
+    /// The Fill Color / Stroke Color window.
+    fn color_dialog(&mut self, ctx: &egui::Context) {
+        let Some(Dialog::Color(mut state)) = self.dialog.take() else {
+            return;
+        };
+        let mut answer = None;
+        let title = if state.fill {
+            "Fill color"
+        } else {
+            "Stroke color"
+        };
+        let modal = egui::Modal::new(Id::new("color")).show(ctx, |ui| {
+            ui.heading(title);
+            ui.add_space(6.0);
+            egui::color_picker::color_picker_color32(
+                ui,
+                &mut state.color,
+                egui::color_picker::Alpha::Opaque,
+            );
+            let [r, g, b, _] = state.color.to_array();
+            ui.label(colour::describe(Rgb::new(
+                f64::from(r) / 255.0,
+                f64::from(g) / 255.0,
+                f64::from(b) / 255.0,
+            )));
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button("OK").clicked() {
+                    answer = Some(true);
+                }
+                if ui.button("Cancel").clicked() {
+                    answer = Some(false);
+                }
+            });
+        });
+        if modal.should_close() && answer.is_none() {
+            answer = Some(false);
+        }
+        match answer {
+            None => self.dialog = Some(Dialog::Color(state)),
+            Some(false) => {}
+            Some(true) => {
+                let [r, g, b, _] = state.color.to_array();
+                let color = rgb_of([
+                    f32::from(r) / 255.0,
+                    f32::from(g) / 255.0,
+                    f32::from(b) / 255.0,
+                ]);
+                let outcome = self.shell.set_color(state.fill, color);
+                self.shell.report(outcome);
             }
         }
     }
@@ -1092,7 +1372,11 @@ impl PdfTouch {
             }
             let selecting = matches!(
                 action,
-                Action::SelectAll | Action::NextObject | Action::PreviousObject | Action::Deselect
+                Action::SelectAll
+                    | Action::NextObject
+                    | Action::PreviousObject
+                    | Action::Deselect
+                    | Action::DeleteObject
             );
             if selecting && ctx.wants_keyboard_input() {
                 continue;

@@ -234,6 +234,26 @@ const FILTER_MENU: &[Entry] = &[
     Entry::Command(Action::MakeAllSelectable),
 ];
 
+/// The page's right-click menu, in the order of Foxit's.
+pub const CONTEXT_MENU: &[Entry] = &[
+    Entry::Command(Action::SetToBackground),
+    Entry::Command(Action::SetToForeground),
+    Entry::Separator,
+    Entry::Command(Action::EditObject),
+    Entry::Separator,
+    Entry::Command(Action::Cut),
+    Entry::Command(Action::Copy),
+    Entry::Command(Action::Paste),
+    Entry::Separator,
+    Entry::Command(Action::DeleteObject),
+    Entry::Separator,
+    Entry::Command(Action::AddText),
+    Entry::Submenu(Submenu::AddGraphics),
+    Entry::Submenu(Submenu::AddImage),
+    Entry::Separator,
+    Entry::Command(Action::GoToPage),
+];
+
 /// The first toolbar row, as the Python original has it.
 pub const STANDARD_BAR: &[Entry] = &[
     Entry::Command(Action::New),

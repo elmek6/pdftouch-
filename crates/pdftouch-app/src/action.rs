@@ -661,6 +661,12 @@ impl Action {
             | Self::AddText
             | Self::AddLine
             | Self::AddRectangle
+            | Self::DeleteObject
+            | Self::EditObject
+            | Self::FillColor
+            | Self::StrokeColor
+            | Self::SetToBackground
+            | Self::SetToForeground
             | Self::MakeAllSelectable => Ready,
             Self::RecentFiles | Self::Settings => Later(Settings),
             Self::PrintSetup | Self::Print => Later(Printing),

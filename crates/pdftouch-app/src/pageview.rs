@@ -137,9 +137,12 @@ impl PageView {
     }
 
     /// Draw the current page and handle the pointer on it.
-    pub fn show(&mut self, ui: &mut egui::Ui, shell: &mut Shell) {
-        let Some(facts) = shell.facts() else { return };
-        let Some(layout) = shell.layout() else { return };
+    ///
+    /// Gives back the response of the page area, so the window can hang the right-click
+    /// menu on it.
+    pub fn show(&mut self, ui: &mut egui::Ui, shell: &mut Shell) -> Option<egui::Response> {
+        let facts = shell.facts()?;
+        let layout = shell.layout()?;
         let open_id = shell.current().map(|open| open.document.id());
         let room = ui.available_size();
         if let Some(fit) = self.fit.take()
@@ -210,7 +213,7 @@ impl PageView {
                 origin = pos2(left, area.top() + MARGIN);
                 response = Some(answer);
             });
-        let Some(response) = response else { return };
+        let response = response?;
         let page_rect = ScreenRect::from_min_size(origin, page_size);
         self.origin = origin;
 
@@ -229,6 +232,7 @@ impl PageView {
 
         let painter = ui.painter_at(response.rect);
         self.paint(&painter, &frame, page_rect, origin, modifiers);
+        Some(response)
     }
 
     /// Render the page and put it in a texture.
@@ -307,6 +311,10 @@ impl PageView {
             {
                 shell.select(&[first]);
             }
+        }
+
+        if response.double_clicked_by(egui::PointerButton::Primary) && !frame.selection.is_empty() {
+            shell.want_object_edit();
         }
 
         if response.dragged_by(egui::PointerButton::Primary)

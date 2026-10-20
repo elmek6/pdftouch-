@@ -19,8 +19,10 @@ use pdftouch_pdfium::{Bitmap, PageLayout, fallback_layout};
 use crate::render::Render;
 use crate::view;
 
+mod objects;
 mod tools;
 
+pub use objects::{ObjectEdit, ObjectInfo};
 use tools::Tools;
 pub use tools::{FaceId, NewText, TEXT_SIZES, TextStyle, Tool, system_font_folder};
 
@@ -98,6 +100,8 @@ pub struct Shell {
     hidden: BTreeSet<Kind>,
     /// The adding tools and the fonts they use.
     tools: Tools,
+    /// Whether the Edit Object window is asked for.
+    edit_wanted: bool,
 }
 
 impl Default for Shell {
@@ -116,6 +120,7 @@ impl Shell {
             status: String::new(),
             hidden: BTreeSet::new(),
             tools: Tools::new(),
+            edit_wanted: false,
         }
     }
 

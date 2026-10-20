@@ -317,3 +317,22 @@ fn a_tiny_drag_draws_nothing_and_a_click_with_the_text_tool_asks_for_text() {
         "nothing is added until the dialog answers"
     );
 }
+
+#[test]
+fn a_double_click_on_an_object_asks_for_the_edit_window() {
+    let Some(mut stage) = Stage::new() else {
+        return;
+    };
+    let blue = stage.screen(125.0, 125.0);
+    stage.click(blue, Modifiers::NONE);
+    assert!(!stage.shell.object_edit_wanted(), "one click only selects");
+
+    stage.held = Modifiers::NONE;
+    stage.frame(vec![Stage::moved(blue)]);
+    stage.frame(vec![Stage::button(blue, true, Modifiers::NONE)]);
+    stage.frame(vec![Stage::button(blue, false, Modifiers::NONE)]);
+    stage.frame(vec![Stage::button(blue, true, Modifiers::NONE)]);
+    stage.frame(vec![Stage::button(blue, false, Modifiers::NONE)]);
+    assert!(stage.shell.object_edit_wanted());
+    assert_eq!(stage.shell.selection(), &[0]);
+}
