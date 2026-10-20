@@ -10,6 +10,8 @@
 
 use pdftouch_core::kinds::Kind;
 
+use crate::theme::ThemeKind;
+
 /// A command of the interface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Action {
@@ -134,6 +136,8 @@ pub enum Action {
     PropertyList,
     /// Show or hide the page thumbnails.
     PageThumbnails,
+    /// Give the window this look.
+    Theme(ThemeKind),
 
     // ---- Filter
     /// Whether this kind of object can be selected.
@@ -430,6 +434,7 @@ impl Action {
     pub fn label(self) -> String {
         match self {
             Self::Filter(kind) => kind.label().to_owned(),
+            Self::Theme(kind) => kind.label().to_owned(),
             other => other.plain_label().to_owned(),
         }
     }
@@ -494,6 +499,7 @@ impl Action {
             Self::PropertyList => "Property List",
             Self::PageThumbnails => "Page Thumbnails",
             Self::Filter(_) => "Filter",
+            Self::Theme(_) => "Theme",
             Self::MakeAllSelectable => "Make All Selectable",
             Self::FullScreen => "Full Screen",
             Self::Shortcuts => "Shortcuts",
@@ -556,6 +562,7 @@ impl Action {
                 "Draw the selected object on top of everything else".to_owned()
             }
             Self::Filter(kind) => format!("Whether a {} may be selected", kind.label()),
+            Self::Theme(kind) => format!("Use the {} theme", kind.label().to_lowercase()),
             Self::PrintSetup => {
                 "Choose the print settings and see how the pages fall on the paper".to_owned()
             }
@@ -649,6 +656,7 @@ impl Action {
             | Self::PreviousObject
             | Self::Deselect
             | Self::Filter(_)
+            | Self::Theme(_)
             | Self::MakeAllSelectable => Ready,
             Self::RecentFiles | Self::Settings => Later(Settings),
             Self::PrintSetup | Self::Print => Later(Printing),

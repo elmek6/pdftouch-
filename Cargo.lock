@@ -2158,6 +2158,7 @@ dependencies = [
  "pdftouch-doc",
  "pdftouch-pdf",
  "pdftouch-pdfium",
+ "png",
  "rfd",
 ]
 

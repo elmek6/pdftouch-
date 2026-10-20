@@ -6,6 +6,7 @@
 //! while the menu is drawn.
 
 use crate::action::{Action, FILTER_KINDS};
+use crate::theme::ThemeKind;
 
 /// One line of a menu or one place in a toolbar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,6 +26,8 @@ pub enum Submenu {
     AddGraphics,
     /// Object > Add Image.
     AddImage,
+    /// View > Theme.
+    Theme,
 }
 
 impl Submenu {
@@ -33,6 +36,7 @@ impl Submenu {
         match self {
             Self::AddGraphics => "Add Graphics",
             Self::AddImage => "Add Image",
+            Self::Theme => "Theme",
         }
     }
 
@@ -46,6 +50,10 @@ impl Submenu {
             Self::AddImage => &[
                 Entry::Command(Action::AddImageFile),
                 Entry::Command(Action::AddImageClipboard),
+            ],
+            Self::Theme => &[
+                Entry::Command(Action::Theme(ThemeKind::Light)),
+                Entry::Command(Action::Theme(ThemeKind::Dark)),
             ],
         }
     }
@@ -186,6 +194,8 @@ impl Menu {
                 C(A::ContinuousScrolling),
                 C(A::PropertyList),
                 C(A::PageThumbnails),
+                S,
+                M(Submenu::Theme),
             ],
             Self::Filter => FILTER_MENU,
             Self::Window => &[C(A::FullScreen), C(A::CloseAll), S],

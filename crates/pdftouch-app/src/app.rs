@@ -1,14 +1,17 @@
 //! The `egui` half: it draws the menus, carries out the commands and shows the state.
 //!
-//! This is the only module that knows `egui` exists. What a command is called, what it
-//! does to the open documents and whether its code is here at all are decided in
+//! `egui` is known here, in [`crate::theme`] and in [`crate::pageview`]. What a command is
+//! called, what it does to the open documents and whether its code is here at all are decided in
 //! [`crate::action`], [`crate::menu`] and [`crate::shell`], which are tested without a
 //! window.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use eframe::egui::{self, Align, Color32, Id, Key as GuiKey, Layout, Modifiers, RichText};
+use eframe::egui::{
+    self, Align, Color32, Id, Key as GuiKey, Layout, Margin, Modifiers, RichText, Sense, Stroke,
+    StrokeKind, vec2,
+};
 use pdftouch_core::pagerange::PageSize;
 
 use crate::action::{Action, Availability, Chord, Key};
@@ -17,6 +20,7 @@ use crate::menu::{EDIT_BAR, Entry, Menu, STANDARD_BAR};
 use crate::pageview::{Fit, PageView};
 use crate::render::library_error;
 use crate::shell::{Outcome, Shell};
+use crate::theme::{self, Theme, ThemeKind};
 use crate::view;
 
 /// The program's name, in the title bar and the About window.
@@ -102,13 +106,20 @@ pub struct PdfTouch {
     title: String,
     /// The page on screen.
     view: PageView,
-    /// The icon textures made so far; `None` for a command that has no icon file.
+    /// The icon textures made so far; `None` for a command that has no icon file. Made for
+    /// the theme in `theme`, so they are thrown away when it changes.
     icons: HashMap<(Action, IconSize), Option<egui::TextureHandle>>,
+    /// A clear square the size of a menu icon, so menu lines without an icon line up.
+    blank: Option<egui::TextureHandle>,
+    /// The look of the window.
+    theme: Theme,
 }
 
 impl PdfTouch {
     /// A window with nothing open yet.
-    pub fn new(_cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let theme = ThemeKind::Light.theme();
+        theme.apply(&cc.egui_ctx);
         let mut shell = Shell::new();
         match library_error() {
             Some(trouble) => shell.say(trouble),
@@ -123,7 +134,30 @@ impl PdfTouch {
             title: WINDOW_TITLE.to_owned(),
             view: PageView::new(),
             icons: HashMap::new(),
+            blank: None,
+            theme,
         }
+    }
+
+    /// Give the window another look. The choice is not kept between runs (B5 does that).
+    fn set_theme(&mut self, kind: ThemeKind, ctx: &egui::Context) {
+        if self.theme.kind == kind {
+            return;
+        }
+        self.theme = kind.theme();
+        self.theme.apply(ctx);
+        self.icons.clear();
+    }
+
+    /// The clear stand-in for a missing menu icon.
+    fn blank_icon(&mut self, ctx: &egui::Context) -> egui::TextureHandle {
+        self.blank
+            .get_or_insert_with(|| {
+                let side = IconSize::Menu.pixels() as usize;
+                let image = egui::ColorImage::filled([side, side], Color32::TRANSPARENT);
+                ctx.load_texture("icon-blank", image, egui::TextureOptions::NEAREST)
+            })
+            .clone()
     }
 
     /// The texture of a command's icon, made on first use.
@@ -133,10 +167,11 @@ impl PdfTouch {
         action: Action,
         size: IconSize,
     ) -> Option<egui::TextureHandle> {
+        let lift = self.theme.colors.icon_lift;
         self.icons
             .entry((action, size))
             .or_insert_with(|| {
-                let pixels = icons::load(action.icon()?, size)?;
+                let pixels = icons::load(action.icon()?, size)?.lifted(lift);
                 let image = egui::ColorImage::from_rgba_unmultiplied(
                     [pixels.width, pixels.height],
                     &pixels.rgba,
@@ -157,6 +192,7 @@ impl PdfTouch {
         let open = self.shell.current();
         match action {
             Action::New | Action::Open | Action::Shortcuts | Action::About | Action::Exit => true,
+            Action::Theme(_) => true,
             Action::FullScreen => true,
             Action::CloseAll => !self.shell.docs().is_empty(),
             Action::Undo => open.is_some_and(|open| open.document.can_undo()),
@@ -250,6 +286,7 @@ impl PdfTouch {
                 let full = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
             }
+            Action::Theme(kind) => self.set_theme(kind, ctx),
             Action::Shortcuts => self.dialog = Some(Dialog::Shortcuts),
             Action::About => self.dialog = Some(Dialog::About),
             other => {
@@ -315,15 +352,40 @@ impl PdfTouch {
     // ------------------------------------------------------------------ drawing
 
     /// The menu bar, with the open documents listed to its right.
+    ///
+    /// Like a desktop menu bar: once one menu is open, resting the pointer on another
+    /// title opens that one instead. A click elsewhere or Esc closes it (`egui` does that).
     fn menu_bar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        egui::MenuBar::new().ui(ui, |ui| {
+        let mut titles: Vec<(Id, bool)> = Vec::new();
+        let bar = egui::MenuBar::new()
+            .style(self.theme.bar_style())
+            .config(egui::containers::menu::MenuConfig::new().style(self.theme.popup_style()));
+        bar.ui(ui, |ui| {
             for menu in Menu::ALL {
-                ui.menu_button(menu.label(), |ui| {
+                let popup = ui.next_auto_id().with("popup");
+                let open = egui::Popup::is_id_open(ctx, popup);
+                // the title of the open menu stays pressed, as in Windows
+                let (inactive, hovered) = (
+                    ui.style().visuals.widgets.inactive,
+                    ui.style().visuals.widgets.hovered,
+                );
+                if open {
+                    let pressed = ui.style().visuals.widgets.open;
+                    ui.style_mut().visuals.widgets.inactive = pressed;
+                    ui.style_mut().visuals.widgets.hovered = pressed;
+                }
+                let title = ui.menu_button(menu.label(), |ui| {
                     self.menu_entries(ui, ctx, menu.entries());
                     if menu == Menu::Window {
                         self.document_list(ui);
                     }
                 });
+                ui.style_mut().visuals.widgets.inactive = inactive;
+                ui.style_mut().visuals.widgets.hovered = hovered;
+                titles.push((
+                    egui::Popup::default_response_id(&title.response),
+                    title.response.contains_pointer(),
+                ));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if self.shell.docs().len() > 1 {
@@ -341,6 +403,17 @@ impl PdfTouch {
                 }
             });
         });
+        let one_is_open = titles
+            .iter()
+            .any(|(id, _)| egui::Popup::is_id_open(ctx, *id));
+        if one_is_open
+            && let Some((id, _)) = titles
+                .iter()
+                .find(|(id, hovered)| *hovered && !egui::Popup::is_id_open(ctx, *id))
+        {
+            egui::Popup::open_id(ctx, *id);
+            ctx.request_repaint();
+        }
     }
 
     /// The lines of one menu.
@@ -362,18 +435,23 @@ impl PdfTouch {
 
     /// One command in a menu: greyed out when its stage is still to come.
     fn menu_command(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, action: Action) {
-        let label = match action {
-            Action::Filter(kind) if !self.shell.hidden().contains(&kind) => {
-                format!("✓ {}", action.label())
-            }
-            Action::Filter(_) => format!("    {}", action.label()),
-            _ => action.label(),
+        // a switch shows a tick when it is on; the other lines keep the same indent
+        let on = match action {
+            Action::Filter(kind) => Some(!self.shell.hidden().contains(&kind)),
+            Action::Theme(kind) => Some(self.theme.kind == kind),
+            _ => None,
+        };
+        let label = match on {
+            Some(true) => format!("✔ {}", action.label()),
+            Some(false) => format!("    {}", action.label()),
+            None => action.label(),
         };
         let side = size_of(IconSize::Menu);
-        let mut button = match self.icon(ctx, action, IconSize::Menu) {
-            Some(texture) => egui::Button::image_and_text((texture.id(), side), label),
-            None => egui::Button::new(label),
+        let texture = match self.icon(ctx, action, IconSize::Menu) {
+            Some(texture) => texture,
+            None => self.blank_icon(ctx),
         };
+        let mut button = egui::Button::image_and_text((texture.id(), side), label);
         if let Some(chord) = action.shortcuts().first() {
             button = button.shortcut_text(chord.label());
         }
@@ -404,33 +482,105 @@ impl PdfTouch {
         }
     }
 
-    /// One toolbar row.
+    /// One toolbar row: flat icons that light up under the mouse, as in the Python version.
     fn tool_row(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, row: &[Entry]) {
+        let metrics = self.theme.metrics;
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(metrics.tool_gap, metrics.tool_gap);
             for entry in row {
                 match entry {
-                    Entry::Separator => {
-                        ui.separator();
-                    }
+                    Entry::Separator => self.tool_separator(ui),
                     Entry::Submenu(_) => {}
                     Entry::Command(action) => {
-                        let enabled = self.enabled(*action);
-                        let side = size_of(IconSize::Tool);
-                        let button = match self.icon(ctx, *action, IconSize::Tool) {
-                            Some(texture) => egui::Button::image((texture.id(), side)),
-                            None => egui::Button::new(action.short_label()).small(),
-                        };
-                        let response = ui.add_enabled(enabled, button);
-                        let response = response.on_hover_text(tip(*action));
-                        if !enabled {
-                            let _ = response.on_disabled_hover_text(tip(*action));
-                        } else if response.clicked() {
+                        if self.tool_button(ui, ctx, *action) {
                             self.perform(*action, ctx);
                         }
                     }
                 }
             }
         });
+    }
+
+    /// The thin line between two groups of toolbar buttons.
+    fn tool_separator(&self, ui: &mut egui::Ui) {
+        let (metrics, colors) = (self.theme.metrics, self.theme.colors);
+        let height = size_of(IconSize::Tool).y + 2.0 * metrics.tool_pad;
+        let (rect, _) =
+            ui.allocate_exact_size(vec2(metrics.tool_separator, height), Sense::hover());
+        let x = rect.center().x.round() + 0.5;
+        ui.painter().vline(
+            x,
+            (rect.top() + 3.0)..=(rect.bottom() - 3.0),
+            Stroke::new(1.0_f32, theme::paint(colors.separator)),
+        );
+    }
+
+    /// One flat toolbar button; whether it was clicked. There is no frame until the mouse
+    /// is over it, and a command that cannot be used shows a faded icon and no highlight.
+    fn tool_button(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, action: Action) -> bool {
+        let (metrics, colors) = (self.theme.metrics, self.theme.colors);
+        let enabled = self.enabled(action);
+        let icon = self.icon(ctx, action, IconSize::Tool);
+        let pad = metrics.tool_pad;
+        let text_color = theme::paint(if enabled {
+            colors.text
+        } else {
+            colors.text_disabled
+        });
+        let galley = icon.is_none().then(|| {
+            ui.painter().layout_no_wrap(
+                action.short_label(),
+                egui::FontId::proportional(metrics.body),
+                text_color,
+            )
+        });
+        let content = match &galley {
+            Some(galley) => galley.size(),
+            None => size_of(IconSize::Tool),
+        };
+        let sense = if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let (rect, response) = ui.allocate_exact_size(content + vec2(2.0 * pad, 2.0 * pad), sense);
+        if ui.is_rect_visible(rect) {
+            let down = enabled && response.is_pointer_button_down_on();
+            if enabled && (response.hovered() || down) {
+                let fill = if down { colors.pressed } else { colors.hover };
+                ui.painter().rect(
+                    rect,
+                    egui::CornerRadius::same(metrics.corner),
+                    theme::paint(fill),
+                    Stroke::new(1.0_f32, theme::paint(colors.hover_edge)),
+                    StrokeKind::Inside,
+                );
+            }
+            let at = egui::Rect::from_center_size(rect.center(), content)
+                .min
+                .round();
+            match (icon, galley) {
+                (_, Some(galley)) => {
+                    ui.painter().galley(at, galley, text_color);
+                }
+                (Some(texture), None) => {
+                    let tint = if enabled {
+                        Color32::WHITE
+                    } else {
+                        Color32::from_white_alpha(metrics.disabled_icon_alpha)
+                    };
+                    ui.painter().image(
+                        texture.id(),
+                        egui::Rect::from_min_size(at, content),
+                        egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                        tint,
+                    );
+                }
+                (None, None) => {}
+            }
+        }
+        let response = response.on_hover_text(tip(action));
+        enabled && response.clicked()
     }
 
     /// The status bar: what the program last said, and where in the document we are.
@@ -539,7 +689,7 @@ impl PdfTouch {
                 ui.label("No document is open. File > Open (Ctrl+O), or File > New (Ctrl+N).");
                 if let Some(trouble) = library_error() {
                     ui.add_space(12.0);
-                    ui.colored_label(Color32::from_rgb(170, 60, 60), trouble);
+                    ui.colored_label(theme::paint(self.theme.colors.error), trouble);
                 }
             });
             return;
@@ -596,7 +746,7 @@ impl PdfTouch {
                     ui.add_space(8.0);
                     ui.label("Pages are drawn with PDFium (pdfium.dll, BSD-3-Clause).");
                     if let Some(trouble) = library_error() {
-                        ui.colored_label(Color32::from_rgb(170, 60, 60), trouble);
+                        ui.colored_label(theme::paint(self.theme.colors.error), trouble);
                     }
                     ui.add_space(8.0);
                     close = ui.button("Close").clicked();
@@ -745,14 +895,36 @@ impl eframe::App for PdfTouch {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.shortcuts(ctx);
 
-        egui::TopBottomPanel::top("menu").show(ctx, |ui| self.menu_bar(ui, ctx));
-        egui::TopBottomPanel::top("toolbars").show(ctx, |ui| {
-            self.tool_row(ui, ctx, STANDARD_BAR);
-            ui.separator();
-            self.tool_row(ui, ctx, EDIT_BAR);
-        });
-        egui::TopBottomPanel::bottom("status").show(ctx, |ui| self.status_bar(ui, ctx));
-        egui::CentralPanel::default().show(ctx, |ui| self.body(ui));
+        let colors = self.theme.colors;
+        let bar = |margin: Margin| {
+            egui::Frame::new()
+                .fill(theme::paint(colors.window))
+                .inner_margin(margin)
+        };
+        let line = Stroke::new(1.0_f32, theme::paint(colors.bar_line));
+        let lines = ctx.layer_painter(egui::LayerId::background());
+        egui::TopBottomPanel::top("menu")
+            .frame(bar(Margin::symmetric(2, 1)))
+            .show_separator_line(false)
+            .show(ctx, |ui| self.menu_bar(ui, ctx));
+        let toolbars = egui::TopBottomPanel::top("toolbars")
+            .frame(bar(Margin::symmetric(3, 2)))
+            .show_separator_line(false)
+            .show(ctx, |ui| {
+                self.tool_row(ui, ctx, STANDARD_BAR);
+                self.tool_row(ui, ctx, EDIT_BAR);
+            });
+        let rect = toolbars.response.rect;
+        lines.hline(rect.x_range(), rect.bottom() - 0.5, line);
+        let status = egui::TopBottomPanel::bottom("status")
+            .frame(bar(Margin::symmetric(6, 3)))
+            .show_separator_line(false)
+            .show(ctx, |ui| self.status_bar(ui, ctx));
+        let rect = status.response.rect;
+        lines.hline(rect.x_range(), rect.top() + 0.5, line);
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(theme::paint(colors.page_area)))
+            .show(ctx, |ui| self.body(ui));
 
         self.dialogs(ctx);
         self.retitle(ctx);

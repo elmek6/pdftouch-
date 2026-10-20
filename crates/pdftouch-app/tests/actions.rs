@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use pdftouch_app::action::{Action, Availability, Chord, FILTER_KINDS, Key};
 use pdftouch_app::menu::{EDIT_BAR, Entry, Menu, STANDARD_BAR};
+use pdftouch_app::theme::ThemeKind;
 use pdftouch_core::kinds::Kind;
 
 #[test]
@@ -128,6 +129,8 @@ fn what_this_stage_carries_out_is_what_it_says_it_does() {
             Action::ActualSize,
             Action::FitWidth,
             Action::FitPage,
+            Action::Theme(ThemeKind::Light),
+            Action::Theme(ThemeKind::Dark),
             Action::Filter(Kind::Text),
             Action::Filter(Kind::Path),
             Action::Filter(Kind::Image),
@@ -153,4 +156,20 @@ fn an_icon_name_is_the_one_the_python_version_uses() {
     assert_eq!(Action::Open.icon(), Some("folder"));
     assert_eq!(Action::RotateRight.icon(), Some("shape_rotate_clockwise"));
     assert_eq!(Action::Exit.icon(), None);
+}
+
+#[test]
+fn the_view_menu_offers_both_themes_as_commands() {
+    let themes: Vec<Action> = Menu::View
+        .commands()
+        .into_iter()
+        .filter(|action| matches!(action, Action::Theme(_)))
+        .collect();
+    let wanted: Vec<Action> = ThemeKind::ALL.into_iter().map(Action::Theme).collect();
+    assert_eq!(themes, wanted);
+    for action in themes {
+        assert!(action.ready(), "{action:?}");
+        assert!(action.shortcuts().is_empty(), "{action:?}");
+        assert_eq!(action.icon(), None, "{action:?}");
+    }
 }

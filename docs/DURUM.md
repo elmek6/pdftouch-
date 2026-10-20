@@ -24,7 +24,7 @@ kaydetme) getirdi, **B0/4** ile de PDFium render'ı bağlandı — **B0 kapandı
 görüntü çözme bilinçli olarak sonraya bırakıldı). **B1** ile arayüz kabuğu geldi:
 `eframe`/`egui` penceresi, Foxit menü sırası, iki araç çubuğu, durum çubuğu, çoklu belge
 ve gerçekten çalışan dosya/sayfa komutları. **B2** ile sayfanın kendisi geldi: PDFium
-bitmap'i, zoom, seçim, taşıma ve tutamaçla boyutlandırma. **443 test** geçiyor ve
+bitmap'i, zoom, seçim, taşıma ve tutamaçla boyutlandırma. **458 test** geçiyor (2026-10-20) ve
 **çalıştırılabilir bir program var** (`target/release/pdftouch.exe`). Python sürümü
 çalışan yedek olarak duruyor ve **değiştirilmiyor** (tek istisna: istenerek eklenen rapor
 dosyası, aşağıda).
@@ -65,6 +65,7 @@ dosyası, aşağıda).
 | B0/4b PDFium (`pdftouch-pdfium`) | **bitti** | `e52fcc7` | 10 test + `karsilastir_render.py`: 14 vaka / 273 satır, **fark yok** |
 | B1 arayüz kabuğu (`pdftouch-app`) | **bitti** | `029e42f` | 17 test; gerçek dosyada aç→kaydet→yeniden aç turu: 1 sayfa, 62 nesne, içerik akışları birebir |
 | B2 sayfa görünümü | **bitti** | `1fd3a1b` | 17 geometri + 7 pencere-siz `egui` testi (gerçek PDFium ile fare akışı); sürekli kaydırma **yok** (aşağıda) |
+| B2+ görünüm cilası ve menü davranışı | **bitti** | bu commit | 6 tema + 1 menü + 1 ikon testi; pencere gözle denendi (açık/koyu tema, menü hover'ı, düğme hover/pasif) |
 | **B3–B8 arayüz** | **B3 sırada** | — | paneller, düzenleme akışı, ayarlar, yazdırma, pano, paketleme |
 | Avare AV-1…AV-7 | **bitti** | `ff3fcea`, `95faa1a` | `pdftouch-print`, `pdftouch-settings`, `pagerange`, ikon iskeleti |
 
@@ -237,7 +238,7 @@ crates/pdftouch-doc/            belge katmanı: geri alma, sayfa işlemleri, sü
 crates/pdftouch-pdfium/         render: PDFium, Viewer trait'inin arkası (B0/4)
 crates/pdftouch-print/          Qt'siz yazdırma yerleşimi — B6'nın yarısı
 crates/pdftouch-settings/       tipli ayar anahtarları, Python'daki saklanan adlar
-crates/pdftouch-app/            arayüz (B1–B2): action, menu, shell, render, view, pageview, app; ikili: pdftouch
+crates/pdftouch-app/            arayüz (B1–B2): action, menu, shell, render, view, theme, pageview, app; ikili: pdftouch
 assets/icons/                   FatCow atıf metni; ikon dosyaları kullanıcı onayıyla gelir
 ```
 
@@ -264,7 +265,7 @@ font gömme, 7 değişmez), arayüz hacimli ama daha düz bir iş.
 Projenin amacı bir de Python → Rust maliyetini görmek. Rust satırları **boş satır ve
 belge yorumu dahil**, `src/` içindeki `#[cfg(test)]` blokları dahil (`missing_docs`
 uyarısı yorumu çoğaltır); bu yüzden Python ile satır satıra karşılaştırma kaba bir
-göstergedir. Ölçüm 2026-10-20, B2 sonrası.
+göstergedir. Ölçüm 2026-10-20, B2 + görünüm cilası sonrası (yalnızca app satırı yeniden sayıldı).
 
 | Crate (katman) | `src/` | `tests/` | Python karşılığı |
 |---|---:|---:|---|
@@ -273,8 +274,8 @@ göstergedir. Ölçüm 2026-10-20, B2 sonrası.
 | `pdftouch-pdf` (L1) | 2.304 | 1.408 | pikepdf'in yaptığı işin yerini alan nesne modeli (Python'da yok) |
 | `pdftouch-doc` (L2) | 697 | 760 | `document.py` |
 | `pdftouch-pdfium` (L3) | 443 | 356 | `document.py`'nin PDFium yarısı |
-| `pdftouch-app` (L4) | 3.721 | 1.126 | `main_window.py` + `page_view.py` (+ ~4.200 satır arayüz henüz yok) |
-| **Toplam** | **14.640** | **8.196** | Python ~8.075 satır program |
+| `pdftouch-app` (L4) | 4.839 | 1.420 | `main_window.py` + `page_view.py` (+ ~4.200 satır arayüz henüz yok) |
+| **Toplam** | **15.758** | **8.490** | Python ~8.075 satır program |
 
 Dağıtım boyutu: Rust `pdftouch.exe` ~7,7 MB + `pdfium.dll` ~7,3 MB (≈15 MB);
 Python `dist/PDFTouch` ~152 MB (PyInstaller, Qt dahil). Çözümleme 3,2×, düzenleme 9,1×
@@ -283,10 +284,13 @@ arayüz (egui'de her şey elle kurulur: ikon, tema, tuval, diyalog).
 
 ## Açık kalemler
 
-- **Görünüm cilası (kullanıcı şikâyeti, 2026-10-20):** `egui` varsayılan teması "eski"
-  görünüyor. Segoe UI fontu (Türkçe karakter), DPI ölçeği, tema ve boşluklar
-  ayarlanmadı; `set_visuals`/`set_fonts` çağrısı yok. B3 ile birlikte ya da hemen
-  öncesinde yapılmalı.
+- ~~Görünüm cilası~~ **kapandı (2026-10-20):** `theme.rs` (renk tablosu + ölçüler, açık/koyu,
+  View > Theme komutları), üst menüde hover ile geçiş, çerçevesiz düz araç çubuğu düğmeleri.
+  Koyu temada FatCow ikonlarının koyu çizgileri kayboluyordu; ikonun arkasına plaka koymak
+  "renkli kutu" şikâyetini geri getireceği için **ikon pikselleri beyaza doğru %55
+  açılıyor** (`Pixels::lifted`). Gömülü egui fontu Türkçe harfleri ve menü işaretlerini
+  taşıyor (testle kontrol edildi); `✓` yoktu, onay işareti `✔` oldu. Tema tercihi henüz
+  kalıcı değil (B5). Pencere kenarındaki başlık çubuğu işletim sisteminin, koyu olmaz.
 - **İkonlar (2026-10-20, kullanıcı onayıyla Python sürümünden kopyalandı):** 41 FatCow
   ikonu 16 ve 24 px olarak `assets/icons/`'ta; `icons_data.rs` onları `include_bytes!`
   ile programa gömüyor, `icons.rs` `png` ile çözüyor (`png 0.18` zaten kilit
@@ -420,7 +424,7 @@ var; her biri tek satırlık yeniden üretme komutuyla.
 ## Nasıl doğrulanır
 
 ```
-Derle.bat                                     (fmt + clippy -D warnings + 443 test + release + programı açar)
+Derle.bat                                     (fmt + clippy -D warnings + test + release + programı açar)
 python tools\karsilastir_lexer.py       %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_yorumlayici.py %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_editor.py      %TEMP%\pdftouch-dogrulama

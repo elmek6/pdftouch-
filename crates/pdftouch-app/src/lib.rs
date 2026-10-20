@@ -12,9 +12,11 @@
 //! * [`render`] — the renderer the document layer talks to, which is PDFium when
 //!   `pdfium.dll` is there and a blind stand-in when it is not.
 //! * [`icons`] — the FatCow icon files, compiled in and decoded to pixels.
+//! * [`theme`] — the colours and measures of the window, light and dark (the colour table
+//!   needs no window; only `apply` and `paint` know `egui`).
 //! * [`view`] — the page view's arithmetic: boxes on screen, hit-tests, handles, resizing.
 //! * [`app`] — the `egui` half: it draws [`menu`], carries out [`action`] and shows
-//!   [`shell`]. This is the only module that knows `egui` exists.
+//!   [`shell`]. With [`theme`] and [`pageview`] it is where `egui` is known.
 
 pub mod action;
 pub mod app;
@@ -24,4 +26,5 @@ pub mod menu;
 pub mod pageview;
 pub mod render;
 pub mod shell;
+pub mod theme;
 pub mod view;

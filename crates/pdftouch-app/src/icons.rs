@@ -34,6 +34,27 @@ pub struct Pixels {
     pub rgba: Vec<u8>,
 }
 
+impl Pixels {
+    /// The same icon with every colour moved `percent` of the way towards white, the
+    /// transparency kept. A dark theme uses it so the icons' dark outlines stay visible.
+    pub fn lifted(&self, percent: u8) -> Pixels {
+        let percent = u32::from(percent.min(100));
+        let lift = |c: u8| (u32::from(c) + (255 - u32::from(c)) * percent / 100) as u8;
+        let rgba = self
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|p| [lift(p[0]), lift(p[1]), lift(p[2]), p[3]])
+            .collect();
+        Pixels {
+            width: self.width,
+            height: self.height,
+            rgba,
+        }
+    }
+}
+
 /// The compiled-in file of an icon, if the program has it.
 fn file(name: &str, size: IconSize) -> Option<&'static [u8]> {
     FILES
@@ -91,6 +112,20 @@ mod tests {
                 assert!(pixels.rgba.chunks(4).any(|p| p[3] > 0), "{name} is blank");
             }
         }
+    }
+
+    #[test]
+    fn lifting_moves_colours_towards_white_and_keeps_transparency() {
+        let icon = Pixels {
+            width: 2,
+            height: 1,
+            rgba: vec![0, 100, 255, 200, 10, 10, 10, 0],
+        };
+        assert_eq!(icon.lifted(0), icon);
+        let half = icon.lifted(50);
+        assert_eq!(half.rgba, vec![127, 177, 255, 200, 132, 132, 132, 0]);
+        assert!(icon.lifted(100).rgba.chunks(4).all(|p| p[..3] == [255; 3]));
+        assert_eq!(icon.lifted(200), icon.lifted(100));
     }
 
     #[test]
