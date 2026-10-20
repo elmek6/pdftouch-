@@ -383,7 +383,7 @@ kendisi ve kök `Cargo.toml`'un `members` satırı), `crates/pdftouch-view/tests
 
 ### AV-18 — üretim kodundaki `expect()` borcu (çökmeme kuralı) · küçük
 
-**Durum: boş**
+**Durum: alındı (Copilot)**
 
 `AGENTS.md`'nin 2. önceliği "asla çökme". Üretim kodunda yaklaşık 12 `expect()` kaldı
 (`pdftouch-app` hariç — orası ana oturumun):
