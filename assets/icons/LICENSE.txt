@@ -5,5 +5,6 @@ Copyright (c) 2006-2009 FatCow Web Hosting.
 Licensed under the Creative Commons Attribution 3.0 License:
 https://creativecommons.org/licenses/by/3.0/
 
-No icon files are included in this directory yet. Icons may be added only after user
-approval. Foxit icons are not part of this set and must not be copied.
+The 16 px and 24 px files here are downscaled copies of the original 32 px icons, taken
+with the user's approval from the Python edition. Foxit icons are not part of this set and
+must not be copied.

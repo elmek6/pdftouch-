@@ -664,12 +664,11 @@ impl Action {
         self.availability() == Availability::Ready
     }
 
-    /// The FatCow icon this command is to be drawn with, once the icon files are there.
+    /// The FatCow icon this command is drawn with, in the toolbar and in the menus.
     ///
     /// The names are the Python original's, which are the file names of the Farm-Fresh
-    /// set. `assets/icons/` holds no icon files yet — they go in with the user's approval
-    /// — so nothing reads this yet. It is here so that the toolbar and the menus will name
-    /// the same icon when they do.
+    /// set in `assets/icons/` (`<name>-16.png` and `<name>-24.png`, compiled in by
+    /// `icons_data.rs`). A command without one is drawn as text.
     pub fn icon(self) -> Option<&'static str> {
         Some(match self {
             Self::New => "page_white",

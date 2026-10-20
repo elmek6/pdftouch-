@@ -287,9 +287,12 @@ arayüz (egui'de her şey elle kurulur: ikon, tema, tuval, diyalog).
   görünüyor. Segoe UI fontu (Türkçe karakter), DPI ölçeği, tema ve boşluklar
   ayarlanmadı; `set_visuals`/`set_fonts` çağrısı yok. B3 ile birlikte ya da hemen
   öncesinde yapılmalı.
-- **İkonlar:** `assets/icons/` boş. FatCow dosyalarını kullanıcı koyar (internetten
-  indirmek yasak); koyulunca araç çubuğu metin düğmeleri yerine ikon çizer
-  (`Action::icon()` adları hazır). Kullanıcı karar verene kadar metin düğmeleri kalır.
+- **İkonlar (2026-10-20, kullanıcı onayıyla Python sürümünden kopyalandı):** 41 FatCow
+  ikonu 16 ve 24 px olarak `assets/icons/`'ta; `icons_data.rs` onları `include_bytes!`
+  ile programa gömüyor, `icons.rs` `png` ile çözüyor (`png 0.18` zaten kilit
+  dosyasındaydı). Araç çubuğu 24 px, menüler 16 px ikon çiziyor; ikonu olmayan komut
+  (`Action::icon() == None`) metin kalıyor. Yeni ikon eklenirse `icons_data.rs` listesi
+  yenilenir; bir test her komutun ikonunun iki boyutta da var olduğunu kontrol ediyor.
 - **Çökmeme borcu (AGENTS.md 2. öncelik):** üretim kodunda yaklaşık 20 `expect()` var
   (`shell.rs` ×9 "a document is open", `pageview.rs`, `clipboard.rs` ×3, `editor.rs` ×2,
   `matrix.rs`, `truetype.rs`, `pdftouch-doc/src/lib.rs`, `pdftouch-pdfium/src/lib.rs`).

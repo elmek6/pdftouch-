@@ -5,12 +5,14 @@
 //! [`crate::action`], [`crate::menu`] and [`crate::shell`], which are tested without a
 //! window.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use eframe::egui::{self, Align, Color32, Id, Key as GuiKey, Layout, Modifiers, RichText};
 use pdftouch_core::pagerange::PageSize;
 
 use crate::action::{Action, Availability, Chord, Key};
+use crate::icons::{self, IconSize};
 use crate::menu::{EDIT_BAR, Entry, Menu, STANDARD_BAR};
 use crate::pageview::{Fit, PageView};
 use crate::render::library_error;
@@ -100,6 +102,8 @@ pub struct PdfTouch {
     title: String,
     /// The page on screen.
     view: PageView,
+    /// The icon textures made so far; `None` for a command that has no icon file.
+    icons: HashMap<(Action, IconSize), Option<egui::TextureHandle>>,
 }
 
 impl PdfTouch {
@@ -118,7 +122,29 @@ impl PdfTouch {
             allow_close: false,
             title: WINDOW_TITLE.to_owned(),
             view: PageView::new(),
+            icons: HashMap::new(),
         }
+    }
+
+    /// The texture of a command's icon, made on first use.
+    fn icon(
+        &mut self,
+        ctx: &egui::Context,
+        action: Action,
+        size: IconSize,
+    ) -> Option<egui::TextureHandle> {
+        self.icons
+            .entry((action, size))
+            .or_insert_with(|| {
+                let pixels = icons::load(action.icon()?, size)?;
+                let image = egui::ColorImage::from_rgba_unmultiplied(
+                    [pixels.width, pixels.height],
+                    &pixels.rgba,
+                );
+                let name = format!("icon-{}", action.icon()?);
+                Some(ctx.load_texture(name, image, egui::TextureOptions::NEAREST))
+            })
+            .clone()
     }
 
     // ------------------------------------------------------------------ commands
@@ -343,7 +369,11 @@ impl PdfTouch {
             Action::Filter(_) => format!("    {}", action.label()),
             _ => action.label(),
         };
-        let mut button = egui::Button::new(label);
+        let side = size_of(IconSize::Menu);
+        let mut button = match self.icon(ctx, action, IconSize::Menu) {
+            Some(texture) => egui::Button::image_and_text((texture.id(), side), label),
+            None => egui::Button::new(label),
+        };
         if let Some(chord) = action.shortcuts().first() {
             button = button.shortcut_text(chord.label());
         }
@@ -385,7 +415,11 @@ impl PdfTouch {
                     Entry::Submenu(_) => {}
                     Entry::Command(action) => {
                         let enabled = self.enabled(*action);
-                        let button = egui::Button::new(action.short_label()).small();
+                        let side = size_of(IconSize::Tool);
+                        let button = match self.icon(ctx, *action, IconSize::Tool) {
+                            Some(texture) => egui::Button::image((texture.id(), side)),
+                            None => egui::Button::new(action.short_label()).small(),
+                        };
                         let response = ui.add_enabled(enabled, button);
                         let response = response.on_hover_text(tip(*action));
                         if !enabled {
@@ -689,6 +723,11 @@ impl PdfTouch {
             self.title = title;
         }
     }
+}
+
+/// An icon's side as an `egui` size.
+fn size_of(size: IconSize) -> egui::Vec2 {
+    egui::Vec2::splat(size.pixels() as f32)
 }
 
 /// An answer to the unsaved-changes question.
