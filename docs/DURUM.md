@@ -61,17 +61,17 @@ dosyası, aşağıda).
 | A5 ölçüm ve rapor | **bitti** | `cdd9461` | sentetik derlem; çözümleme 3,2×, düzenleme 9,1× |
 | B0/1 nesne modeli (`pdftouch-pdf`) | **bitti** | `176e057` | 22 test; dosyalar testte kodla üretiliyor |
 | B0/2a font gömme (`embed.rs`) | **bitti** | `e481a63` | `karsilastir_gomme.py`: 7 font + 11 vaka, 1 sapma |
-| B0/2b görüntü çözme | **bitti (dar kapsam)** | B4/4 ile | kullanıcı kararı 2026-10-20: yalnızca PNG + JPEG, yeni indirme yok; `imagedoc.py` yok |
+| B0/2b görüntü çözme | **bitti (dar kapsam)** | `9471f88` | kullanıcı kararı 2026-10-20: yalnızca PNG + JPEG, yeni indirme yok; `imagedoc.py` yok |
 | B0/3 belge katmanı (`pdftouch-doc`) | **bitti** | `660c03d` | `karsilastir_belge.py`: 17 vaka / 633 satır, 1 sapma |
 | B0/4a tek sayfalık PDF | **bitti** | `0931546` | `single_page`: kaplamanın saf yarısı, 9 test |
 | B0/4b PDFium (`pdftouch-pdfium`) | **bitti** | `e52fcc7` | 10 test + `karsilastir_render.py`: 14 vaka / 273 satır, **fark yok** |
 | B1 arayüz kabuğu (`pdftouch-app`) | **bitti** | `029e42f` | 17 test; gerçek dosyada aç→kaydet→yeniden aç turu: 1 sayfa, 62 nesne, içerik akışları birebir |
 | B2 sayfa görünümü | **bitti** | `1fd3a1b` | 17 geometri + 7 pencere-siz `egui` testi (gerçek PDFium ile fare akışı); sürekli kaydırma **yok** (aşağıda) |
-| B2+ görünüm cilası ve menü davranışı | **bitti** | bu commit | 6 tema + 1 menü + 1 ikon testi; pencere gözle denendi (açık/koyu tema, menü hover'ı, düğme hover/pasif) |
+| B2+ görünüm cilası ve menü davranışı | **bitti** | `198c5d2` | 6 tema + 1 menü + 1 ikon testi; pencere gözle denendi (açık/koyu tema, menü hover'ı, düğme hover/pasif) |
 | B4/1 ekleme araçları (Metin, Çizgi, Dikdörtgen) | **bitti** | `39892ab` | 7 shell + 3 pencere-siz sayfa testi; font listesi, eksik glif uyarısı, tek geri alma adımı |
 | B4/2 nesne düzenleme (sil, öne/arkaya, renkler, Edit Object, sağ tık menüsü) | **bitti** | `91667f3` | 8 nesne + 1 çift tık testi; opaklık metinde iki `gs` (3. değişmez) |
 | B4/3 sayfa diyalogları (sil, döndür, taşı, içe/dışa aktar, yerleşim, yeni sayfa) | **bitti** | `2aa7f0d` | 8 sayfa testi; hepsi tek geri alma adımı |
-| B4/4 görüntü ekleme (dosyadan, panodan) + B0/2b | **bitti** | bu commit | 8 JPEG-başlık/yerleştirme + 15 PNG/DIB/XObject + 6 shell testi; PDFium ile gerçekten çizildiği pikselle denendi |
+| B4/4 görüntü ekleme (dosyadan, panodan) + B0/2b | **bitti** | `9471f88` | 8 JPEG-başlık/yerleştirme + 15 PNG/DIB/XObject + 6 shell testi; PDFium ile gerçekten çizildiği pikselle denendi |
 | B7 pano ve kabuk (kopyala/kes/yapıştır, düz metin, "ile aç") | **bitti** | `72181bd` | `clip.rs` küçük-PDF turu (kesik girdiyle), 6 pano testi, gerçek Windows panosu turu elle (`--ignored`) |
 | **B3, B5, B6, B8 arayüz** | **B3 sırada** | — | paneller, ayarlar, yazdırma, paketleme |
 | Avare AV-1…AV-7 | **bitti** | `ff3fcea`, `95faa1a` | `pdftouch-print`, `pdftouch-settings`, `pagerange`, ikon iskeleti |
