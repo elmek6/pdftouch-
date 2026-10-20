@@ -11,6 +11,7 @@ use std::rc::Rc;
 
 use pdftouch_core::clipboard::DocumentId;
 use pdftouch_core::editor::{EditError, PageEditor};
+use pdftouch_core::imagefile::ImageError;
 use pdftouch_core::truetype::{TrueTypeError, TrueTypeFont};
 
 use crate::page::PageSurface;
@@ -37,6 +38,8 @@ pub enum FileError {
     Rotation(i64),
     /// The bytes are a PDF file but not a clip of copied objects; the text says what is wrong.
     NotAClip(&'static str),
+    /// A picture file cannot be used.
+    Image(ImageError),
 }
 
 impl std::fmt::Display for FileError {
@@ -49,6 +52,7 @@ impl std::fmt::Display for FileError {
             Self::Font(error) => write!(f, "{error}"),
             Self::LastPage => f.write_str("Cannot delete all pages; at least one must remain."),
             Self::NoPath => f.write_str("A new document needs a file name"),
+            Self::Image(error) => write!(f, "{error}"),
             Self::NotAClip(what) => write!(f, "These are not copied objects: {what}"),
             Self::Rotation(degrees) => {
                 write!(

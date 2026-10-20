@@ -2183,6 +2183,7 @@ version = "0.1.0"
 dependencies = [
  "lopdf",
  "pdftouch-core",
+ "png",
 ]
 
 [[package]]

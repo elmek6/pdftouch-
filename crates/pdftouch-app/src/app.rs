@@ -295,6 +295,9 @@ impl PdfTouch {
         if action == Action::Paste {
             return self.shell.current().is_some() && self.shell.can_paste();
         }
+        if action == Action::AddImageClipboard {
+            return self.shell.current().is_some() && self.shell.clipboard_has_image();
+        }
         let open = self.shell.current();
         match action {
             Action::New | Action::Open | Action::Shortcuts | Action::About | Action::Exit => true,
@@ -411,6 +414,20 @@ impl PdfTouch {
             }
             Action::DeleteObject => {
                 let outcome = self.shell.delete_selection();
+                self.shell.report(outcome);
+            }
+            Action::AddImageFile => {
+                let picked = rfd::FileDialog::new()
+                    .add_filter("Pictures", &["png", "jpg", "jpeg"])
+                    .add_filter("All files", &["*"])
+                    .pick_file();
+                if let Some(path) = picked {
+                    let outcome = self.shell.add_image_file(&path);
+                    self.shell.report(outcome);
+                }
+            }
+            Action::AddImageClipboard => {
+                let outcome = self.shell.add_image_from_clipboard();
                 self.shell.report(outcome);
             }
             Action::Copy => {

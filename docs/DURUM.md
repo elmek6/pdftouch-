@@ -1,4 +1,4 @@
-# DURUM — nerede kaldık (2026-10-20, B4 ve B7 bitti; görüntü ekleme B0/2b'yi bekliyor)
+# DURUM — nerede kaldık (2026-10-20, B4 ve B7 bitti; sırada B3 paneller)
 
 Yeni bir oturum bu dosyayı okuyarak kaldığı yerden devam edebilir. Sıra:
 **AGENTS.md** (kurallar, öncelik sırası, katmanlar, 7 değişmez; `.claude/CLAUDE.md` ona
@@ -21,12 +21,12 @@ davranış olarak birebir aynı olduğu karşılaştırmayla kanıtlandı. A5 ö
 başladı: **B0/1** nesne modelini `lopdf` üzerinden bağladı, **B0/2a** font gömmeyi
 kapattı, **B0/3** belge katmanını (sayfa işlemleri, geri alma, sürüm sayaçları,
 kaydetme) getirdi, **B0/4** ile de PDFium render'ı bağlandı — **B0 kapandı** (B0/2b
-görüntü çözme bilinçli olarak sonraya bırakıldı). **B1** ile arayüz kabuğu geldi:
+görüntü çözme B4/4'te, kullanıcının seçtiği dar kapsamla — yalnızca PNG + JPEG — yapıldı). **B1** ile arayüz kabuğu geldi:
 `eframe`/`egui` penceresi, Foxit menü sırası, iki araç çubuğu, durum çubuğu, çoklu belge
 ve gerçekten çalışan dosya/sayfa komutları. **B2** ile sayfanın kendisi geldi: PDFium
 bitmap'i, zoom, seçim, taşıma ve tutamaçla boyutlandırma. **B4** düzenlemeyi getirdi (ekleme
 araçları, nesne düzenleme, sayfa diyalogları), **B7** panoyu (nesne kopyala/kes/yapıştır, düz
-metin, Python ile aynı pano biçimi). **498 test** geçiyor (2026-10-20) ve
+metin, Python ile aynı pano biçimi). **528 test** geçiyor (2026-10-20) ve
 **çalıştırılabilir bir program var** (`target/release/pdftouch.exe`). Python sürümü
 çalışan yedek olarak duruyor ve **değiştirilmiyor** (tek istisna: istenerek eklenen rapor
 dosyası, aşağıda).
@@ -61,7 +61,7 @@ dosyası, aşağıda).
 | A5 ölçüm ve rapor | **bitti** | `cdd9461` | sentetik derlem; çözümleme 3,2×, düzenleme 9,1× |
 | B0/1 nesne modeli (`pdftouch-pdf`) | **bitti** | `176e057` | 22 test; dosyalar testte kodla üretiliyor |
 | B0/2a font gömme (`embed.rs`) | **bitti** | `e481a63` | `karsilastir_gomme.py`: 7 font + 11 vaka, 1 sapma |
-| B0/2b görüntü çözme | **sonraya bırakıldı** | — | açık karar aşağıda |
+| B0/2b görüntü çözme | **bitti (dar kapsam)** | B4/4 ile | kullanıcı kararı 2026-10-20: yalnızca PNG + JPEG, yeni indirme yok; `imagedoc.py` yok |
 | B0/3 belge katmanı (`pdftouch-doc`) | **bitti** | `660c03d` | `karsilastir_belge.py`: 17 vaka / 633 satır, 1 sapma |
 | B0/4a tek sayfalık PDF | **bitti** | `0931546` | `single_page`: kaplamanın saf yarısı, 9 test |
 | B0/4b PDFium (`pdftouch-pdfium`) | **bitti** | `e52fcc7` | 10 test + `karsilastir_render.py`: 14 vaka / 273 satır, **fark yok** |
@@ -71,7 +71,7 @@ dosyası, aşağıda).
 | B4/1 ekleme araçları (Metin, Çizgi, Dikdörtgen) | **bitti** | `39892ab` | 7 shell + 3 pencere-siz sayfa testi; font listesi, eksik glif uyarısı, tek geri alma adımı |
 | B4/2 nesne düzenleme (sil, öne/arkaya, renkler, Edit Object, sağ tık menüsü) | **bitti** | `91667f3` | 8 nesne + 1 çift tık testi; opaklık metinde iki `gs` (3. değişmez) |
 | B4/3 sayfa diyalogları (sil, döndür, taşı, içe/dışa aktar, yerleşim, yeni sayfa) | **bitti** | `2aa7f0d` | 8 sayfa testi; hepsi tek geri alma adımı |
-| B4/4 görüntü ekleme (dosyadan, panodan) | **B0/2b'yi bekliyor** | — | piksel çözücü kararı açık (aşağıda) |
+| B4/4 görüntü ekleme (dosyadan, panodan) + B0/2b | **bitti** | bu commit | 8 JPEG-başlık/yerleştirme + 15 PNG/DIB/XObject + 6 shell testi; PDFium ile gerçekten çizildiği pikselle denendi |
 | B7 pano ve kabuk (kopyala/kes/yapıştır, düz metin, "ile aç") | **bitti** | `72181bd` | `clip.rs` küçük-PDF turu (kesik girdiyle), 6 pano testi, gerçek Windows panosu turu elle (`--ignored`) |
 | **B3, B5, B6, B8 arayüz** | **B3 sırada** | — | paneller, ayarlar, yazdırma, paketleme |
 | Avare AV-1…AV-7 | **bitti** | `ff3fcea`, `95faa1a` | `pdftouch-print`, `pdftouch-settings`, `pagerange`, ikon iskeleti |
@@ -190,12 +190,11 @@ tarifleri duruyor (bir iş alınırken o dosyadaki satır `alındı` yapılıp c
 | # | Adım | Kim | Not |
 |---|---|---|---|
 | 1 | B3 — paneller | ana oturum | özellikler ağacı, küçük resimler (AV-17'nin aritmetiği işe yarar); sürekli kaydırma da buraya çekilebilir. Edit Object penceresi (B4/2) panelin yerini şimdilik tutuyor. |
-| 2 | ~~B4~~ | **bitti** (görüntü ekleme hariç) | B4/4 = B0/2b kararına bağlı. |
+| 2 | ~~B4~~ | **bitti** | B4/1–4. |
 | 3 | B5 — ayarlar | ana oturum (yarısı avare: AV-12) | `pdftouch-settings` adları tutuyor; depolama + `QSettings` devralma. |
 | 4 | B6 — yazdırma | ana oturum (betiği avare: AV-9) | yerleşim aritmetiği `pdftouch-print`'te hazır; GDI/winspool ve Print Setup penceresi. |
-| 5 | ~~B7~~ | **bitti** (görüntü panosu ve Settings onay kutusu hariç) | görüntü panosu B0/2b'ye, "Explorer menüsü" onay kutusu B5 Settings'e bağlı. |
+| 5 | ~~B7~~ | **bitti** (görüntü nesnesini panoya piksel koymak ve Settings onay kutusu hariç) | "Explorer menüsü" onay kutusu B5 Settings'e bağlı. |
 | 6 | B8 — paketleme | ana oturum | release, `pdfium.dll` dağıtımı, kısayol, boyut raporu. |
-| — | **B0/2b — görüntü çözme** | **ana oturum, karar bekliyor** | aşağıdaki açık karar verilmeden başlanmaz; B1–B2'yi engellemez. |
 | — | Doğrulama betikleri: AV-8 (sayfa aralığı), AV-9 (yazdırma), AV-10 (ayarlar), AV-14 (tek sayfalık PDF), AV-15 (bitmap) | **avare** | hepsi bağımsız; güvenlik ağını kalınlaştırır. |
 | — | AV-11 (doğrulama turu + tablo), AV-13 (belge/kod sayı tutarlılığı) | **avare** | bakım işleri, aşamaya bağlı değil. |
 
@@ -206,12 +205,12 @@ program ve tek bir commit gerekiyor, bir de kullanıcıya sorulacak kararlar (B0
 AV-17, AV-12) ya **karşılaştırma betiği** (AV-8…AV-10, AV-14, AV-15) ya da **belge
 bakımı** (AV-11, AV-13) — hiçbiri arayüz tipine dokunmuyor.
 
-**B0/2b'nin açık kararı** (başlamadan kullanıcıya sorulacak): `insert::add_image`'in
-beklediği görüntü XObject'i için `image` crate'i alınsın mı (bağımlılık artar, Pillow
-ile aynı sonucu vermesi garanti değil), yoksa JPEG olduğu gibi `DCTDecode` ile gömülüp
-yalnızca PNG kendimiz mi çözülsün? Çekirdek tarafı hazır (`insert::add_image`,
-`objinfo::ImageInfo`), eksik olan tek şey piksel veren bir çözücü. `imagedoc.py` (bir
-görüntü dosyasını kare başına bir sayfa olan PDF gibi göstermek) da bu işe bağlı.
+**B0/2b'nin kararı (2026-10-20, kullanıcı):** `image` crate'i alınmadı. JPEG olduğu gibi
+`DCTDecode` ile gömülür (başlığı `imagefile.rs` okur: boyut, bileşen, JFIF/EXIF çözünürlüğü,
+EXIF yönü), PNG `png` crate'iyle çözülür (alfa → `/SMask`), pano bitmap'i (`CF_DIB`, 24/32 bit)
+elle okunur. EXIF yönü piksel çevrilerek değil **yerleştirme matrisiyle** giderilir
+(`imagefile::oriented`; Python pikseli çevirir, sonuç görüntüde aynı). BMP/GIF/TIFF/WebP,
+CMYK ve 8 bit dışı JPEG, 24/32 bit dışı pano bitmap'i reddedilir; mesaj nedenini söyler.
 
 ## Dosya düzeni
 
@@ -238,7 +237,9 @@ crates/pdftouch-core/           (sıfır bağımlılık)
   src/insert.rs                 yeni metin/görüntü/çizgi/dikdörtgen, Placement/Point
   src/clipboard.rs              kopyala/yapıştır: snippet, Clip, rewrite, to_front/to_back
   src/pagerange.rs              parse_page_range, PageSize, Anchor, InfoField
+  src/imagefile.rs              JPEG başlığı (boyut, çözünürlük, EXIF yönü), `oriented` yerleştirme
   (pdftouch-pdf/src/clip.rs      kopyanın küçük PDF olarak yazılıp okunması — pano biçimi)
+  (pdftouch-pdf/src/image.rs     PNG/JPEG/DIB → görüntü XObject'i, `PdfFile::embed_image`)
   examples/dump_*.rs            karşılaştırma dökümcüleri
   tests/*.rs                    testlerin çoğu
 crates/pdftouch-pdf/            lopdf üzerine nesne modeli (convert, workspace, page, pages, file, embed)
@@ -257,7 +258,7 @@ Python tarafında program kodu ~8.075 satır (çekirdek 2.121 + arayüz 5.944 + 
 
 | Alan | Durum |
 |---|---|
-| Çekirdek (`core/`, 2.121 satır) | **%96 bitti** — yalnızca `imagedoc.py` (92 satır), B0/2b'ye bağlı |
+| Çekirdek (`core/`, 2.121 satır) | **%96 bitti** — yalnızca `imagedoc.py` (92 satır: görüntü dosyasını belge gibi açmak) yok |
 | Belge katmanı (`ui/document.py`) | **bitti** — Qt'siz yarısı `pdftouch-doc`, PDFium yarısı `pdftouch-pdfium` |
 | Yazdırma (`ui/printing.py`, 198 satır) | yerleşim aritmetiği **bitti**; Qt/yazıcı yarısı B6 |
 | Ayarlar (`ui/settings.py`, 88 satır) | anahtar adları **bitti**; depolama B5 |
@@ -274,17 +275,17 @@ font gömme, 7 değişmez), arayüz hacimli ama daha düz bir iş.
 Projenin amacı bir de Python → Rust maliyetini görmek. Rust satırları **boş satır ve
 belge yorumu dahil**, `src/` içindeki `#[cfg(test)]` blokları dahil (`missing_docs`
 uyarısı yorumu çoğaltır); bu yüzden Python ile satır satıra karşılaştırma kaba bir
-göstergedir. Ölçüm 2026-10-20, B4 + B7 sonrası (pdf, doc ve app satırları yeniden sayıldı).
+göstergedir. Ölçüm 2026-10-20, B4 + B7 + görüntü sonrası (core, pdf ve app satırları yeniden sayıldı).
 
 | Crate (katman) | `src/` | `tests/` | Python karşılığı |
 |---|---:|---:|---|
-| `pdftouch-core` (L0) | 6.926 | 4.176 | çekirdek ~2.121 |
+| `pdftouch-core` (L0) | 7.231 | 4.486 | çekirdek ~2.121 |
 | `pdftouch-print`, `-settings` (L0) | 549 | 370 | `printing.py` + `settings.py` ~286 |
-| `pdftouch-pdf` (L1) | 2.508 | 1.408 | pikepdf'in yaptığı işin yerini alan nesne modeli (Python'da yok) |
+| `pdftouch-pdf` (L1) | 2.831 | 1.971 | pikepdf'in yaptığı işin yerini alan nesne modeli (Python'da yok) |
 | `pdftouch-doc` (L2) | 710 | 825 | `document.py` |
 | `pdftouch-pdfium` (L3) | 443 | 356 | `document.py`'nin PDFium yarısı |
-| `pdftouch-app` (L4) | 7.555 | 2.647 | `main_window.py` + `page_view.py` (+ ~4.200 satır arayüz henüz yok) |
-| **Toplam** | **18.691** | **9.782** | Python ~8.075 satır program |
+| `pdftouch-app` (L4) | 7.771 | 2.939 | `main_window.py` + `page_view.py` (+ ~4.200 satır arayüz henüz yok) |
+| **Toplam** | **19.535** | **10.947** | Python ~8.075 satır program |
 
 Dağıtım boyutu: Rust `pdftouch.exe` ~7,7 MB + `pdfium.dll` ~7,3 MB (≈15 MB);
 Python `dist/PDFTouch` ~152 MB (PyInstaller, Qt dahil). Çözümleme 3,2×, düzenleme 9,1×
@@ -314,10 +315,10 @@ nesne düzenleme, yedi sayfa penceresi, pano) app'e ~2.700 satır, 1.200 test sa
   Hedef: `Result`/`Option` ile taşımak, sonra `clippy::unwrap_used` + `expect_used`
   kuralını `warn` olarak çalışma alanı lint'ine eklemek (`allow-*-in-tests` ile).
   Avare iş olarak `docs/avare.md`'de (AV-18).
-- **B0/2b + B4/4:** görüntü XObject'i (`image_xobject`) + `imagedoc.py`; çözücü kararı açık.
-  Buna bağlı: Object > Add Image (dosyadan/panodan), tek görüntü nesnesini piksel olarak
-  panoya koymak, panodan resim yapıştırmak, görüntü dosyalarını açmak/Explorer'da kaydetmek.
-  Komutlar gri ve ipucunda "comes with stage B4" diyor.
+- **Görüntü kalanı:** `imagedoc.py` (görüntü dosyasını belge gibi açmak, sürükle-bırak ve
+  Explorer'da resim), BMP/GIF/TIFF/WebP/CMYK-JPEG, tek görüntü nesnesini **piksel olarak
+  panoya koymak** (Python Paint uyumu için; PDFium'dan nesne bitmap'i gerekir). Python'da
+  var, Rust'ta bilinçli olarak yok.
 - **B7 kalanı:** `shellreg.rs` (Explorer "Edit with PDF Touch+", HKCU, `reg.exe` ile) hazır ve
   sahte kayıtla testli ama **menüde yok** — Python'da Settings penceresindeki onay kutusu;
   B5 ile gelir. Ctrl+V `egui-winit`'in tuşu hiç bildirmemesi yüzünden `keys.rs`'te Windows'tan
@@ -348,7 +349,7 @@ Python testlerinin gerçek konumu `src/tests/`. Satır sayıları Python dosyala
 | Python testi | Satır | Rust karşılığı / bağlı aşama |
 |---|---:|---|
 | `test_clipboard.py` | 216 | `pdftouch-core/tests/clipboard.rs` |
-| `test_image.py` | 186 | yok — B0/2b; yapıştırma kısımları B6/B7 |
+| `test_image.py` | 186 | kısmi — `pdftouch-core/tests/imagefile.rs`, `pdftouch-pdf/tests/image.rs`, `pdftouch-app/tests/images.rs` (PNG/JPEG/DIB; Pillow karşılaştırması yok) |
 | `test_insert.py` | 197 | `pdftouch-core/tests/insert.rs`, `tests/truetype.rs` |
 | `test_lexer.py` | 51 | `pdftouch-core/tests/lexer.rs`, `tests/interpreter.rs` |
 | `test_overlay.py` | 115 | `pdftouch-pdfium/tests/viewer.rs` |

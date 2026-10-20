@@ -618,7 +618,7 @@ impl Action {
     /// Which stage brings the command, or that it is here.
     pub fn availability(self) -> Availability {
         use Availability::{Ready, Stage as Later};
-        use Stage::{Editing, PageView, Panels, Printing, Settings};
+        use Stage::{PageView, Panels, Printing, Settings};
         match self {
             Self::New
             | Self::Open
@@ -661,6 +661,8 @@ impl Action {
             | Self::Cut
             | Self::Copy
             | Self::Paste
+            | Self::AddImageFile
+            | Self::AddImageClipboard
             | Self::DeletePages
             | Self::RotatePages
             | Self::MovePage
@@ -677,7 +679,6 @@ impl Action {
             Self::PrintSetup | Self::Print => Later(Printing),
             Self::PropertyList | Self::PageThumbnails => Later(Panels),
             Self::ContinuousScrolling => Later(PageView),
-            _ => Later(Editing),
         }
     }
 

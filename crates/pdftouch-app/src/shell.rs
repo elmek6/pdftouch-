@@ -21,6 +21,7 @@ use crate::sysclip::{SystemClipboard, WindowsClipboard};
 use crate::view;
 
 mod clip;
+mod images;
 mod objects;
 mod pages;
 mod tools;

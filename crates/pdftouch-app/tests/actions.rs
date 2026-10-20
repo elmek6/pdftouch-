@@ -122,6 +122,8 @@ fn what_this_stage_carries_out_is_what_it_says_it_does() {
             Action::AddText,
             Action::AddLine,
             Action::AddRectangle,
+            Action::AddImageFile,
+            Action::AddImageClipboard,
             Action::EditObject,
             Action::FillColor,
             Action::StrokeColor,

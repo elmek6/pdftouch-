@@ -9,6 +9,7 @@
 //! What is on the clipboard is not trusted. A format larger than [`MAX_BYTES`] is ignored.
 
 use std::num::NonZeroU32;
+use std::path::PathBuf;
 
 use clipboard_win::options::NoClear;
 use clipboard_win::{Clipboard, raw};
@@ -26,6 +27,23 @@ const ATTEMPTS: usize = 10;
 
 /// The Unicode text format of Windows (`CF_UNICODETEXT`).
 const UNICODE_TEXT: u32 = 13;
+/// The packed bitmap format of Windows (`CF_DIB`).
+const DIB: u32 = 8;
+/// The list of files copied in Explorer (`CF_HDROP`).
+const FILE_LIST: u32 = 15;
+/// The picture files the clipboard may point at.
+const IMAGE_EXTENSIONS: [&str; 3] = ["png", "jpg", "jpeg"];
+
+/// A picture on the clipboard, in whichever form it was put there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClipImage {
+    /// A PNG file's bytes (the `PNG` format browsers and screenshot tools provide).
+    Png(Vec<u8>),
+    /// A packed bitmap (`CF_DIB`), which every program that copies a picture provides.
+    Dib(Vec<u8>),
+    /// An image file copied in Explorer.
+    File(PathBuf),
+}
 
 /// What the program does with the system clipboard.
 pub trait SystemClipboard {
@@ -43,6 +61,12 @@ pub trait SystemClipboard {
     /// The plain text on the clipboard, if there is any.
     fn text(&mut self) -> Option<String>;
 
+    /// A picture on the clipboard, if there is one (a PNG, a bitmap or an image file).
+    fn image(&mut self) -> Option<ClipImage>;
+
+    /// Whether there may be a picture on the clipboard. Cheap: it opens nothing.
+    fn has_image(&mut self) -> bool;
+
     /// Whether there is anything this program could paste. Cheap: it opens nothing.
     fn can_paste(&mut self) -> bool;
 }
@@ -51,6 +75,7 @@ pub trait SystemClipboard {
 pub struct WindowsClipboard {
     objects: Option<NonZeroU32>,
     token: Option<NonZeroU32>,
+    png: Option<NonZeroU32>,
 }
 
 impl WindowsClipboard {
@@ -59,6 +84,7 @@ impl WindowsClipboard {
         Self {
             objects: raw::register_format(OBJECTS_FORMAT),
             token: raw::register_format(TOKEN_FORMAT),
+            png: raw::register_format("PNG"),
         }
     }
 }
@@ -127,10 +153,51 @@ impl SystemClipboard for WindowsClipboard {
         (!text.is_empty()).then_some(text)
     }
 
+    fn image(&mut self) -> Option<ClipImage> {
+        if !self.has_image() {
+            return None;
+        }
+        let _open = Clipboard::new_attempts(ATTEMPTS).ok()?;
+        if let Some(format) = self.png
+            && raw::is_format_avail(format.get())
+            && let Some(bytes) = read(Some(format))
+        {
+            return Some(ClipImage::Png(bytes));
+        }
+        if raw::is_format_avail(DIB)
+            && let Some(bytes) = read(NonZeroU32::new(DIB))
+        {
+            return Some(ClipImage::Dib(bytes));
+        }
+        if raw::is_format_avail(FILE_LIST) {
+            let mut files = Vec::new();
+            raw::get_file_list_path(&mut files).ok()?;
+            return files
+                .into_iter()
+                .find(|path| {
+                    path.extension().is_some_and(|extension| {
+                        IMAGE_EXTENSIONS
+                            .iter()
+                            .any(|wanted| extension.eq_ignore_ascii_case(wanted))
+                    })
+                })
+                .map(ClipImage::File);
+        }
+        None
+    }
+
+    fn has_image(&mut self) -> bool {
+        self.png
+            .is_some_and(|format| raw::is_format_avail(format.get()))
+            || raw::is_format_avail(DIB)
+            || raw::is_format_avail(FILE_LIST)
+    }
+
     fn can_paste(&mut self) -> bool {
         self.objects
             .is_some_and(|format| raw::is_format_avail(format.get()))
             || raw::is_format_avail(UNICODE_TEXT)
+            || self.has_image()
     }
 }
 
@@ -141,6 +208,8 @@ pub struct MemoryClipboard {
     pub objects: Option<(Vec<u8>, String)>,
     /// The text.
     pub text: Option<String>,
+    /// A picture.
+    pub image: Option<ClipImage>,
 }
 
 impl SystemClipboard for MemoryClipboard {
@@ -163,7 +232,15 @@ impl SystemClipboard for MemoryClipboard {
         self.text.clone().filter(|text| !text.is_empty())
     }
 
+    fn image(&mut self) -> Option<ClipImage> {
+        self.image.clone()
+    }
+
+    fn has_image(&mut self) -> bool {
+        self.image.is_some()
+    }
+
     fn can_paste(&mut self) -> bool {
-        self.objects.is_some() || self.text().is_some()
+        self.objects.is_some() || self.text().is_some() || self.image.is_some()
     }
 }

@@ -114,7 +114,7 @@ impl Shell {
             .map_err(|error| format!("{copied} {error}"))
     }
 
-    /// Paste what is on the clipboard.
+    /// Paste what is on the clipboard: the objects of a copy, else a picture, else text.
     pub fn paste(&mut self) -> Result<Pasted, String> {
         let page = self.require()?;
         if let Some((bytes, token)) = self.clipboard.objects() {
@@ -136,6 +136,11 @@ impl Shell {
             let added: Vec<usize> = range.collect();
             self.select(&added);
             return Ok(Pasted::Objects("Pasted (Ctrl+Z undoes it).".to_owned()));
+        }
+        // then a picture, then text
+        if let Some(image) = self.clipboard.image() {
+            let said = self.add_clip_image(image)?;
+            return Ok(Pasted::Objects(said));
         }
         self.paste_text()
             .ok_or_else(|| "There is nothing to paste.".to_owned())

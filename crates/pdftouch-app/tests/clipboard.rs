@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use pdftouch_app::shell::{NewText, Pasted, Shell, TextStyle};
-use pdftouch_app::sysclip::{MemoryClipboard, SystemClipboard};
+use pdftouch_app::sysclip::{ClipImage, MemoryClipboard, SystemClipboard};
 use pdftouch_core::editor::Rgb;
 use pdftouch_core::insert::Point;
 use pdftouch_core::pagerange::PageSize;
@@ -37,6 +37,12 @@ impl SystemClipboard for Shared {
     }
     fn text(&mut self) -> Option<String> {
         self.0.borrow_mut().text()
+    }
+    fn image(&mut self) -> Option<ClipImage> {
+        self.0.borrow_mut().image()
+    }
+    fn has_image(&mut self) -> bool {
+        self.0.borrow_mut().has_image()
     }
     fn can_paste(&mut self) -> bool {
         self.0.borrow_mut().can_paste()
