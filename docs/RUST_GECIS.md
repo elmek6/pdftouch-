@@ -55,12 +55,6 @@ sayfa başına bir görünüm, sürekli kaydırma, görünmeyen sayfanın dokusu
 **saf fonksiyon** olarak yazılıp çizimden ayrı test edilmeli. 1., 2. ve 4. değişmez
 burada tekrar doğrulanır.
 
-## B3 — Paneller
-
-`properties.py` (soldaki ağaç panel, `Prop`/`InfoField` karşılığı; `SidePanel` +
-`collapsing`) ve `thumbnails.py` (küçük resimler). Araç çubuğundaki aç-kapa düğmeleri
-ve ters görünümlü panel düğmeleri.
-
 ## B4 — Düzenleme akışı ve diyaloglar
 
 `main_window.py`'nin düzenleme akışı + `dialogs.py` (sayfa diyalogları). Add Text /

@@ -15,8 +15,10 @@
 //! * [`theme`] — the colours and measures of the window, light and dark (the colour table
 //!   needs no window; only `apply` and `paint` know `egui`).
 //! * [`view`] — the page view's arithmetic: boxes on screen, hit-tests, handles, resizing.
+//! * [`thumbs`] — the page thumbnails' arithmetic; [`panels`] draws them and the property
+//!   list, whose rows [`shell`] decides.
 //! * [`app`] — the `egui` half: it draws [`menu`], carries out [`action`] and shows
-//!   [`shell`]. With [`theme`] and [`pageview`] it is where `egui` is known.
+//!   [`shell`]. With [`theme`], [`pageview`] and [`panels`] it is where `egui` is known.
 
 pub mod action;
 pub mod app;
@@ -27,9 +29,11 @@ mod icons_data;
 pub mod keys;
 pub mod menu;
 pub mod pageview;
+pub mod panels;
 pub mod render;
 pub mod shell;
 pub mod shellreg;
 pub mod sysclip;
 pub mod theme;
+pub mod thumbs;
 pub mod view;

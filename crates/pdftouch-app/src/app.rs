@@ -22,11 +22,14 @@ use crate::dialogs::{PageDialog, PageKind};
 use crate::icons::{self, IconSize};
 use crate::menu::{CONTEXT_MENU, EDIT_BAR, Entry, Menu, STANDARD_BAR};
 use crate::pageview::{Fit, PageView};
+use crate::panels::{Properties, Thumbnails};
 use crate::render::library_error;
 use crate::shell::{
-    FaceId, NewText, ObjectEdit, ObjectInfo, Outcome, Pasted, Shell, TEXT_SIZES, TextStyle, Tool,
+    FaceId, NewText, ObjectEdit, ObjectInfo, Outcome, Pasted, Prop, Shell, TEXT_SIZES, TextStyle,
+    Tool,
 };
 use crate::theme::{self, Theme, ThemeKind};
+use crate::thumbs;
 use crate::view;
 
 /// The program's name, in the title bar and the About window.
@@ -197,6 +200,14 @@ pub struct PdfTouch {
     blank: Option<egui::TextureHandle>,
     /// The look of the window.
     theme: Theme,
+    /// The page thumbnails on the left.
+    thumbs: Thumbnails,
+    /// The property list beside them.
+    props: Properties,
+    /// Whether the thumbnails show (View > Page Thumbnails).
+    show_thumbs: bool,
+    /// Whether the property list shows (View > Property List).
+    show_props: bool,
 }
 
 impl PdfTouch {
@@ -221,6 +232,10 @@ impl PdfTouch {
             icons: HashMap::new(),
             blank: None,
             theme,
+            thumbs: Thumbnails::new(),
+            props: Properties::new(),
+            show_thumbs: true,
+            show_props: true,
         };
         window.open_files(files);
         window
@@ -301,7 +316,7 @@ impl PdfTouch {
         let open = self.shell.current();
         match action {
             Action::New | Action::Open | Action::Shortcuts | Action::About | Action::Exit => true,
-            Action::Theme(_) => true,
+            Action::Theme(_) | Action::PropertyList | Action::PageThumbnails => true,
             Action::FullScreen => true,
             Action::CloseAll => !self.shell.docs().is_empty(),
             Action::DeleteObject
@@ -475,6 +490,8 @@ impl PdfTouch {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
             }
             Action::Theme(kind) => self.set_theme(kind, ctx),
+            Action::PropertyList => self.show_props = !self.show_props,
+            Action::PageThumbnails => self.show_thumbs = !self.show_thumbs,
             Action::Shortcuts => self.dialog = Some(Dialog::Shortcuts),
             Action::About => self.dialog = Some(Dialog::About),
             other => {
@@ -709,6 +726,8 @@ impl PdfTouch {
         let on = match action {
             Action::Filter(kind) => Some(!self.shell.hidden().contains(&kind)),
             Action::Theme(kind) => Some(self.theme.kind == kind),
+            Action::PropertyList => Some(self.show_props),
+            Action::PageThumbnails => Some(self.show_thumbs),
             _ => None,
         };
         let label = match on {
@@ -816,7 +835,10 @@ impl PdfTouch {
         let (rect, response) = ui.allocate_exact_size(content + vec2(2.0 * pad, 2.0 * pad), sense);
         if ui.is_rect_visible(rect) {
             let down = enabled && response.is_pointer_button_down_on();
-            let active = self.shell.tool() != Tool::Select && self.shell.tool().action() == action;
+            let active = (self.shell.tool() != Tool::Select
+                && self.shell.tool().action() == action)
+                || (action == Action::PropertyList && self.show_props)
+                || (action == Action::PageThumbnails && self.show_thumbs);
             if enabled && (response.hovered() || down || active) {
                 let fill = if down || active {
                     colors.pressed
@@ -973,6 +995,40 @@ impl PdfTouch {
         let ctx = ui.ctx().clone();
         if let Some(page) = self.view.show(ui, &mut self.shell) {
             page.context_menu(|ui| self.menu_entries(ui, &ctx, CONTEXT_MENU));
+        }
+    }
+
+    /// The thumbnails and the property list, left of the page while a document is open.
+    fn side_panels(&mut self, ctx: &egui::Context) {
+        if self.shell.current().is_none() {
+            return;
+        }
+        let colors = self.theme.colors;
+        let frame = egui::Frame::new()
+            .fill(theme::paint(colors.window))
+            .inner_margin(Margin::same(2));
+        if self.show_thumbs {
+            let width = thumbs::SIZE as f32 + 2.0 * thumbs::CELL_PAD + 12.0;
+            egui::SidePanel::left("thumbnails")
+                .frame(frame)
+                .resizable(true)
+                .default_width(width)
+                .width_range(width..=width * 2.5)
+                .show(ctx, |ui| self.thumbs.show(ui, &mut self.shell, &colors));
+        }
+        if self.show_props {
+            let asked = egui::SidePanel::left("properties")
+                .frame(frame)
+                .resizable(true)
+                .default_width(280.0)
+                .width_range(180.0..=640.0)
+                .show(ctx, |ui| self.props.show(ui, &mut self.shell, &colors))
+                .inner;
+            match asked {
+                Some(Prop::Fill) => self.perform(Action::FillColor, ctx),
+                Some(Prop::Stroke) => self.perform(Action::StrokeColor, ctx),
+                _ => {}
+            }
         }
     }
 
@@ -1625,6 +1681,7 @@ impl eframe::App for PdfTouch {
             .show(ctx, |ui| self.status_bar(ui, ctx));
         let rect = status.response.rect;
         lines.hline(rect.x_range(), rect.top() + 0.5, line);
+        self.side_panels(ctx);
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(theme::paint(colors.page_area)))
             .show(ctx, |ui| self.body(ui));

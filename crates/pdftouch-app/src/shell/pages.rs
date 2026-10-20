@@ -80,7 +80,7 @@ impl Shell {
     }
 
     /// Where the reader is after a page operation: on `page`, nothing selected.
-    fn land_on(&mut self, page: usize) {
+    pub(super) fn land_on(&mut self, page: usize) {
         if let Some(open) = self.current_mut() {
             open.selection.clear();
             open.page = page.min(open.document.page_count().saturating_sub(1));

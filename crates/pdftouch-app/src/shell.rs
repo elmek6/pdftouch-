@@ -7,29 +7,36 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use pdftouch_core::clipboard::DocumentId;
 use pdftouch_core::editor::{EditError, PageEditor};
 use pdftouch_core::kinds::Kind;
 use pdftouch_core::matrix::Matrix;
 use pdftouch_core::pagerange::PageSize;
-use pdftouch_doc::Document;
+use pdftouch_doc::{Document, PageVersion};
 use pdftouch_pdf::pages::BlankPage;
 use pdftouch_pdf::{FileError, PageSurface, PdfWorkspace};
 use pdftouch_pdfium::{Bitmap, PageLayout, fallback_layout};
 
 use crate::render::Render;
 use crate::sysclip::{SystemClipboard, WindowsClipboard};
+use crate::thumbs;
 use crate::view;
 
 mod clip;
 mod images;
 mod objects;
 mod pages;
+mod props;
 mod tools;
 
 use clip::Held;
 pub use clip::Pasted;
 pub use objects::{ObjectEdit, ObjectInfo};
 pub use pages::{BoxLayout, Position, Scope, SourceFile};
+pub use props::{
+    Edit, Group, Prop, Row, TEXT_MODES, Value, color_text, format_number, geometry_change,
+    group_origin,
+};
 use tools::Tools;
 pub use tools::{FaceId, NewText, TEXT_SIZES, TextStyle, Tool, system_font_folder};
 
@@ -379,6 +386,28 @@ impl Shell {
         viewer
             .pdfium()
             .map(|viewer| viewer.render(page, scale, true, file))
+    }
+
+    /// What a thumbnail of a page is made from: the document and the page's version
+    /// (the fourth invariant). A thumbnail drawn for the same key is still right.
+    pub fn thumbnail_key(&self, page: usize) -> Option<(DocumentId, PageVersion)> {
+        let open = self.current()?;
+        (page < open.document.page_count())
+            .then(|| (open.document.id(), open.document.page_version(page)))
+    }
+
+    /// A page drawn small, its longest side [`crate::thumbs::SIZE`] pixels; `None` without
+    /// the renderer.
+    pub fn thumbnail(&mut self, page: usize) -> Option<Bitmap> {
+        let open = self.current_mut()?;
+        if page >= open.document.page_count() {
+            return None;
+        }
+        let (viewer, file) = open.document.viewer_and_file();
+        let viewer = viewer.pdfium()?;
+        let (width, height) = viewer.page_size(page, file);
+        let fit = thumbs::fit(width, height);
+        Some(viewer.render(page, fit.scale, true, file))
     }
 
     /// The zoom of the current document.
