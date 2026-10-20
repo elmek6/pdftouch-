@@ -24,7 +24,7 @@ use crate::menu::{CONTEXT_MENU, EDIT_BAR, Entry, Menu, STANDARD_BAR};
 use crate::pageview::{Fit, PageView};
 use crate::render::library_error;
 use crate::shell::{
-    FaceId, NewText, ObjectEdit, ObjectInfo, Outcome, Shell, TEXT_SIZES, TextStyle, Tool,
+    FaceId, NewText, ObjectEdit, ObjectInfo, Outcome, Pasted, Shell, TEXT_SIZES, TextStyle, Tool,
 };
 use crate::theme::{self, Theme, ThemeKind};
 use crate::view;
@@ -178,6 +178,8 @@ pub struct PdfTouch {
     shell: Shell,
     /// What is typed in the page box of the status bar.
     page_box: String,
+    /// Whether a paste chord was down in the last frame, so a held key pastes once.
+    paste_was_down: bool,
     /// Whether the page box is to take the keyboard next frame (Ctrl+G).
     focus_page_box: bool,
     /// The window waiting for an answer, if any.
@@ -199,7 +201,7 @@ pub struct PdfTouch {
 
 impl PdfTouch {
     /// A window with nothing open yet.
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, files: Vec<PathBuf>) -> Self {
         let theme = ThemeKind::Light.theme();
         theme.apply(&cc.egui_ctx);
         let mut shell = Shell::new();
@@ -207,9 +209,10 @@ impl PdfTouch {
             Some(trouble) => shell.say(trouble),
             None => shell.say("Open a PDF with Ctrl+O, or start a new one with Ctrl+N."),
         }
-        Self {
+        let mut window = Self {
             shell,
             page_box: String::new(),
+            paste_was_down: false,
             focus_page_box: false,
             dialog: None,
             allow_close: false,
@@ -218,6 +221,24 @@ impl PdfTouch {
             icons: HashMap::new(),
             blank: None,
             theme,
+        };
+        window.open_files(files);
+        window
+    }
+
+    /// Open the files a person handed over: on the command line, or dropped on the window.
+    fn open_files(&mut self, files: Vec<PathBuf>) {
+        for path in files {
+            let is_pdf = path
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"));
+            if is_pdf {
+                let outcome = self.shell.open_path(&path);
+                self.shell.report(outcome);
+            } else {
+                self.shell
+                    .say(format!("{}: only PDF files can be opened.", path.display()));
+            }
         }
     }
 
@@ -267,9 +288,12 @@ impl PdfTouch {
     // ------------------------------------------------------------------ commands
 
     /// Whether a command can be used right now.
-    fn enabled(&self, action: Action) -> bool {
+    fn enabled(&mut self, action: Action) -> bool {
         if !action.ready() {
             return false;
+        }
+        if action == Action::Paste {
+            return self.shell.current().is_some() && self.shell.can_paste();
         }
         let open = self.shell.current();
         match action {
@@ -277,9 +301,11 @@ impl PdfTouch {
             Action::Theme(_) => true,
             Action::FullScreen => true,
             Action::CloseAll => !self.shell.docs().is_empty(),
-            Action::DeleteObject | Action::FillColor | Action::StrokeColor => {
-                !self.shell.selection().is_empty()
-            }
+            Action::DeleteObject
+            | Action::FillColor
+            | Action::StrokeColor
+            | Action::Cut
+            | Action::Copy => !self.shell.selection().is_empty(),
             Action::EditObject | Action::SetToBackground | Action::SetToForeground => {
                 self.shell.selection().len() == 1
             }
@@ -387,6 +413,19 @@ impl PdfTouch {
                 let outcome = self.shell.delete_selection();
                 self.shell.report(outcome);
             }
+            Action::Copy => {
+                let outcome = self.shell.copy();
+                self.shell.report(outcome);
+            }
+            Action::Cut => {
+                let outcome = self.shell.cut();
+                self.shell.report(outcome);
+            }
+            Action::Paste => match self.shell.paste() {
+                Ok(Pasted::Objects(said)) => self.shell.say(said),
+                Ok(Pasted::Text(text)) => self.paste_text(&text),
+                Err(error) => self.shell.say(error),
+            },
             Action::SetToBackground | Action::SetToForeground => {
                 let outcome = self.shell.set_order(action == Action::SetToForeground);
                 self.shell.report(outcome);
@@ -469,6 +508,25 @@ impl PdfTouch {
     fn pick_tool(&mut self, tool: Tool) {
         self.view.cancel();
         self.shell.set_tool(tool);
+    }
+
+    /// Text from another program: the Add Text window, filled with it, for the page's
+    /// top-left corner.
+    fn paste_text(&mut self, text: &str) {
+        let corner = self.shell.layout().and_then(|layout| {
+            let inverse = layout.to_device.inverse()?;
+            let (x, y) = inverse.apply(36.0, 36.0);
+            Some(PagePoint::new(x, y))
+        });
+        match corner {
+            Some(at) => {
+                self.open_add_text(at);
+                if let Some(Dialog::AddText(state)) = &mut self.dialog {
+                    state.text = text.to_owned();
+                }
+            }
+            None => self.shell.say("The page cannot be placed on."),
+        }
     }
 
     /// Open the Add Text window for a click of the Text tool.
@@ -1408,6 +1466,54 @@ impl PdfTouch {
         }
     }
 
+    /// Ctrl+C, Ctrl+X and Ctrl+V. The window library reports the first two as events and
+    /// the third not at all for copied objects (see [`crate::keys`]).
+    fn clipboard_keys(&mut self, ctx: &egui::Context) {
+        let (copy, cut, focused) = ctx.input(|input| {
+            (
+                input
+                    .events
+                    .iter()
+                    .any(|event| matches!(event, egui::Event::Copy)),
+                input
+                    .events
+                    .iter()
+                    .any(|event| matches!(event, egui::Event::Cut)),
+                input.focused,
+            )
+        });
+        let down = focused && crate::keys::paste_chord_down();
+        let pressed = down && !self.paste_was_down;
+        self.paste_was_down = down;
+        if self.dialog.is_some() || ctx.wants_keyboard_input() {
+            return;
+        }
+        for (wanted, action) in [
+            (copy, Action::Copy),
+            (cut, Action::Cut),
+            (pressed, Action::Paste),
+        ] {
+            if wanted && self.enabled(action) {
+                self.perform(action, ctx);
+            }
+        }
+    }
+
+    /// PDF files dropped on the window are opened.
+    fn dropped_files(&mut self, ctx: &egui::Context) {
+        let files: Vec<PathBuf> = ctx.input(|input| {
+            input
+                .raw
+                .dropped_files
+                .iter()
+                .filter_map(|file| file.path.clone())
+                .collect()
+        });
+        if !files.is_empty() {
+            self.open_files(files);
+        }
+    }
+
     /// Carry out the command whose keys were pressed, if any.
     fn shortcuts(&mut self, ctx: &egui::Context) {
         if self.dialog.is_some() {
@@ -1472,6 +1578,8 @@ enum Answer {
 impl eframe::App for PdfTouch {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.shortcuts(ctx);
+        self.clipboard_keys(ctx);
+        self.dropped_files(ctx);
 
         let colors = self.theme.colors;
         let bar = |margin: Margin| {

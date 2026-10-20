@@ -24,6 +24,7 @@
 //! # Ok::<(), pdftouch_pdf::FileError>(())
 //! ```
 
+pub mod clip;
 pub mod convert;
 pub mod embed;
 pub mod file;
@@ -32,6 +33,7 @@ pub mod pages;
 pub mod single;
 pub mod workspace;
 
+pub use clip::{clip_from_bytes, clip_to_bytes};
 pub use embed::{embed, find_embedded};
 pub use file::{FileError, PdfFile, Result};
 pub use page::PageSurface;

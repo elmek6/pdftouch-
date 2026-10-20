@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use pdftouch_core::clipboard::{
-    Clip, ClipSource, DocumentId, PasteTarget, copy_object, copy_objects, paste,
+    Clip, ClipSource, DocumentId, PasteTarget, copy_object, copy_objects, paste, paste_all,
 };
 use pdftouch_core::editor::{EditError, PageEditor};
 use pdftouch_core::pagerange::{InfoField, PageSize};
@@ -356,6 +356,20 @@ impl<V: Viewer> Document<V> {
         });
         let (index, _) = self.edit(page, |editor| paste(editor, clip, into, None))?;
         Ok(index)
+    }
+
+    /// Paste a clip onto a page as one undo step, and say which objects it became.
+    pub fn paste_objects(
+        &mut self,
+        page: usize,
+        clip: &mut Clip<ResourceHandle>,
+    ) -> Result<std::ops::Range<usize>> {
+        let into = Some(PasteTarget {
+            document: self.id(),
+            page,
+        });
+        let (range, _) = self.edit(page, |editor| paste_all(editor, clip, into, None))?;
+        Ok(range)
     }
 
     // ------------------------------------------------------------------ undo

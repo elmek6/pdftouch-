@@ -11,9 +11,11 @@ fn main() -> eframe::Result {
             .with_min_inner_size([640.0, 420.0]),
         ..Default::default()
     };
+    // "Open with" and a file dragged on the program's icon hand the files over as arguments
+    let files: Vec<std::path::PathBuf> = std::env::args_os().skip(1).map(Into::into).collect();
     eframe::run_native(
         WINDOW_TITLE,
         options,
-        Box::new(|cc| Ok(Box::new(PdfTouch::new(cc)))),
+        Box::new(move |cc| Ok(Box::new(PdfTouch::new(cc, files)))),
     )
 }

@@ -2153,6 +2153,7 @@ dependencies = [
 name = "pdftouch-app"
 version = "0.1.0"
 dependencies = [
+ "clipboard-win",
  "eframe",
  "pdftouch-core",
  "pdftouch-doc",
@@ -2160,6 +2161,7 @@ dependencies = [
  "pdftouch-pdfium",
  "png",
  "rfd",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -50,6 +50,8 @@ const CONFINED: &[(&str, u8)] = &[
     ("eframe", 4),
     ("egui", 4),
     ("rfd", 4),
+    ("clipboard-win", 4),
+    ("windows-sys", 4),
     ("winit", 4),
     ("wgpu", 4),
     ("glow", 4),

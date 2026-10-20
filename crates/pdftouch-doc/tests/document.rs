@@ -10,7 +10,7 @@ use pdftouch_core::editor::PathStyle;
 use pdftouch_core::pagerange::{Anchor, InfoField, PageSize};
 use pdftouch_doc::{Document, NoViewer, Viewer};
 use pdftouch_pdf::pages::{BlankPage, PageSetup};
-use pdftouch_pdf::{FileError, PdfFile, PdfWorkspace};
+use pdftouch_pdf::{FileError, PdfFile, PdfWorkspace, clip_from_bytes, clip_to_bytes};
 
 // --------------------------------------------------------------------- building files
 
@@ -757,4 +757,69 @@ fn a_document_without_a_viewer_still_counts_its_versions() {
         .expect("the edit runs");
     assert_eq!(document.version(), 1);
     assert_eq!(document.page_version(0), document.page_version(0));
+}
+
+#[test]
+fn a_clip_survives_the_clipboard_and_the_document_it_came_from() {
+    let (workspace, mut source) = open(&file_of(1));
+    source
+        .edit(0, |editor| editor.set_opacity(0, 0.5))
+        .expect("the line is made half transparent");
+    let clip = source
+        .copy_objects(0, &[0], [0.0, 0.0, 10.0, 10.0])
+        .expect("the object is copied");
+    assert!(
+        clip.resources
+            .iter()
+            .any(|resource| resource.source.is_some()),
+        "the opacity state is a resource the clip carries"
+    );
+    let bytes = clip_to_bytes(&workspace, &clip).expect("the clip is written");
+    drop(source);
+
+    // another program run: a workspace of its own, no trace of the first document
+    let (other, mut target) = open(&file_of(1));
+    let mut back = clip_from_bytes(&other, &bytes).expect("the clip is read");
+    assert_eq!(back.kind, clip.kind);
+    assert_eq!(back.body, clip.body);
+    assert_eq!(back.count, clip.count);
+    assert_eq!(back.source, None, "it came from nowhere this run knows");
+    let names = |clip: &pdftouch_core::clipboard::Clip<pdftouch_pdf::ResourceHandle>| {
+        clip.resources
+            .iter()
+            .map(|resource| (resource.category, resource.name.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&back), names(&clip));
+
+    let before = content(&mut target, 0);
+    let range = target.paste_objects(0, &mut back).expect("it pastes");
+    assert_eq!(range.len(), 1);
+    let after = content(&mut target, 0);
+    assert!(
+        after.len() > before.len() && after.contains(" gs"),
+        "{after}"
+    );
+    target.undo().expect("one undo step");
+    assert_eq!(content(&mut target, 0), before);
+}
+
+#[test]
+fn bytes_that_are_not_a_clip_are_refused_and_never_crash() {
+    let workspace = PdfWorkspace::new();
+    // a PDF that holds no clip, text that is no PDF at all, and damage of every length
+    let plain = file_of(1);
+    assert!(clip_from_bytes(&workspace, &plain).is_err());
+    assert!(clip_from_bytes(&workspace, b"hello").is_err());
+    assert!(clip_from_bytes(&workspace, b"").is_err());
+
+    let (source_workspace, mut document) = open(&file_of(1));
+    let clip = document
+        .copy_objects(0, &[0], [0.0, 0.0, 10.0, 10.0])
+        .expect("copied");
+    let good = clip_to_bytes(&source_workspace, &clip).expect("written");
+    assert!(clip_from_bytes(&workspace, &good).is_ok());
+    for cut in (0..good.len()).step_by(7) {
+        let _ = clip_from_bytes(&workspace, &good[..cut]); // an error or a clip, not a panic
+    }
 }

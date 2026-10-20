@@ -184,8 +184,6 @@ pub enum Stage {
     Settings,
     /// B6 — printing.
     Printing,
-    /// B7 — the clipboard and the shell.
-    Clipboard,
 }
 
 impl Stage {
@@ -197,7 +195,6 @@ impl Stage {
             Self::Editing => "B4",
             Self::Settings => "B5",
             Self::Printing => "B6",
-            Self::Clipboard => "B7",
         }
     }
 
@@ -209,7 +206,6 @@ impl Stage {
             Self::Editing => "editing",
             Self::Settings => "the settings",
             Self::Printing => "printing",
-            Self::Clipboard => "the clipboard",
         }
     }
 }
@@ -622,7 +618,7 @@ impl Action {
     /// Which stage brings the command, or that it is here.
     pub fn availability(self) -> Availability {
         use Availability::{Ready, Stage as Later};
-        use Stage::{Clipboard, Editing, PageView, Panels, Printing, Settings};
+        use Stage::{Editing, PageView, Panels, Printing, Settings};
         match self {
             Self::New
             | Self::Open
@@ -662,6 +658,9 @@ impl Action {
             | Self::AddLine
             | Self::AddRectangle
             | Self::DeleteObject
+            | Self::Cut
+            | Self::Copy
+            | Self::Paste
             | Self::DeletePages
             | Self::RotatePages
             | Self::MovePage
@@ -676,7 +675,6 @@ impl Action {
             | Self::MakeAllSelectable => Ready,
             Self::RecentFiles | Self::Settings => Later(Settings),
             Self::PrintSetup | Self::Print => Later(Printing),
-            Self::Cut | Self::Copy | Self::Paste | Self::AddImageClipboard => Later(Clipboard),
             Self::PropertyList | Self::PageThumbnails => Later(Panels),
             Self::ContinuousScrolling => Later(PageView),
             _ => Later(Editing),

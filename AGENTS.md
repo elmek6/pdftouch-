@@ -40,7 +40,7 @@ eklemek kullanıcı kararıdır ve ekleyen kişi test dosyasındaki katman tablo
 | L1 | `pdftouch-pdf` | `lopdf` üstünde nesne modeli, font gömme | `lopdf` |
 | L2 | `pdftouch-doc` | belge katmanı: sayfa işlemleri, geri alma, sürüm sayaçları | `lopdf` |
 | L3 | `pdftouch-pdfium` | PDFium render (`Viewer` trait'ini doldurur) | `pdfium-render` |
-| L4 | `pdftouch-app` | arayüz: yalnızca burası `egui` bilir | `eframe`, `rfd`, (`windows`) |
+| L4 | `pdftouch-app` | arayüz: yalnızca burası `egui` bilir | `eframe`, `rfd`, `clipboard-win`, `windows-sys` |
 
 Kurallar:
 - **Arayüz kütüphanesi (`eframe`, `egui`, `winit`, `wgpu`, `glow`, `rfd`) yalnızca L4'te.**

@@ -17,12 +17,16 @@ use pdftouch_pdf::{FileError, PageSurface, PdfWorkspace};
 use pdftouch_pdfium::{Bitmap, PageLayout, fallback_layout};
 
 use crate::render::Render;
+use crate::sysclip::{SystemClipboard, WindowsClipboard};
 use crate::view;
 
+mod clip;
 mod objects;
 mod pages;
 mod tools;
 
+use clip::Held;
+pub use clip::Pasted;
 pub use objects::{ObjectEdit, ObjectInfo};
 pub use pages::{BoxLayout, Position, Scope, SourceFile};
 use tools::Tools;
@@ -104,6 +108,12 @@ pub struct Shell {
     tools: Tools,
     /// Whether the Edit Object window is asked for.
     edit_wanted: bool,
+    /// The system clipboard.
+    clipboard: Box<dyn SystemClipboard>,
+    /// The last clip made or read, kept so pasting it again needs no reading.
+    held: Option<Held>,
+    /// How many copies this run has made; part of a copy's token.
+    serial: u64,
 }
 
 impl Default for Shell {
@@ -123,6 +133,9 @@ impl Shell {
             hidden: BTreeSet::new(),
             tools: Tools::new(),
             edit_wanted: false,
+            clipboard: Box::new(WindowsClipboard::new()),
+            held: None,
+            serial: 0,
         }
     }
 
