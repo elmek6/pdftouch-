@@ -383,18 +383,19 @@ kendisi ve kök `Cargo.toml`'un `members` satırı), `crates/pdftouch-view/tests
 
 ### AV-18 — üretim kodundaki `expect()` borcu (çökmeme kuralı) · küçük
 
-**Durum: alındı (Copilot)**
+**Durum: bitti (86dd7a6)**
 
-`AGENTS.md`'nin 2. önceliği "asla çökme". Üretim kodunda yaklaşık 12 `expect()` kaldı
-(`pdftouch-app` hariç — orası ana oturumun):
+`AGENTS.md`'nin 2. önceliği "asla çökme". Bu işte kapsanan sekiz `expect()` kaldırıldı:
 
-- `crates/pdftouch-core/src/clipboard.rs` (3: satır ~149, ~243, ~262)
-- `crates/pdftouch-core/src/editor.rs` (2: ~813, ~923)
-- `crates/pdftouch-core/src/truetype.rs` (~98)
-- `crates/pdftouch-doc/src/lib.rs` (~272)
-- `crates/pdftouch-pdfium/src/lib.rs` (~191)
+- `crates/pdftouch-core/src/clipboard.rs` (3)
+- `crates/pdftouch-core/src/editor.rs` (2)
+- `crates/pdftouch-core/src/truetype.rs` (1)
+- `crates/pdftouch-doc/src/lib.rs` (1)
+- `crates/pdftouch-pdfium/src/lib.rs` (1)
 
-`matrix.rs:201` bir test içinde, dokunma. Satır numaraları kayabilir: `expect(` ara.
+`pdftouch-app` kapsam dışı ve ana oturumun B3 dosyalarına dokunulmadı; kalan on çağrı
+`shell.rs` (9) ve `pageview.rs` (1) içinde. `matrix.rs:201` test içindedir. Çalışma alanı
+lint'ine `unwrap_used`/`expect_used` eklenmedi.
 
 - Her biri bir ön koşula dayanıyor ("editör az önce eklendi", "kesin boş numara var").
   Ön koşulu **kanıtlayan** yapıya geç (`let Some(x) = ... else { return ... }`,
@@ -404,7 +405,7 @@ kendisi ve kök `Cargo.toml`'un `members` satırı), `crates/pdftouch-view/tests
   `FARK YOK` demeli. Hata yoluna ulaşılamıyorsa bile o yol için bir birim test yaz.
 - Bitince çalışma alanı `Cargo.toml` lint'ine `unwrap_used = "warn"` ve
   `expect_used = "warn"` **ekleme** — `pdftouch-app` hâlâ ihlal ediyor ve `Derle.bat`
-  `-D warnings` ile kırılır. Yalnızca "Takıldı"ya kalan app ihlallerini yaz.
+  `-D warnings` ile kırılır.
 
 **Dokunulacak dosyalar:** yukarıdaki beş `src` dosyası, ilgili `tests/`, `docs/avare.md`.
 
