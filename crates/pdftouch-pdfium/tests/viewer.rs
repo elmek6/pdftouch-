@@ -354,3 +354,25 @@ fn the_fallback_layout_turns_the_page_the_way_rotate_says() {
         "and the map turns with it"
     );
 }
+
+#[test]
+fn the_pixels_come_as_red_green_blue_in_that_order() {
+    // the interface turns the bytes into a texture as they are, so a page that is painted
+    // blue has to give 0, 0, 255 — not the blue, green, red PDFium's own format would give
+    let pdfium = pdfium!();
+    let workspace = PdfWorkspace::new();
+    let data = file_of(1);
+    let mut file = PdfFile::open(&workspace, &data).expect("the file opens");
+    let mut editor = file.editor(0).expect("an editor");
+    editor
+        .append(b"0 0 1 rg 0 0 200 100 re f")
+        .expect("a blue page");
+    editor.commit();
+    let painted = file.to_bytes().expect("the file is written");
+
+    let file = PdfFile::open(&workspace, &painted).expect("the file opens");
+    let mut viewer = PdfiumViewer::open(pdfium, &painted, "");
+    let bitmap = viewer.render(0, 1.0, true, &file);
+    let at = bitmap.stride * (bitmap.height / 2) + 3 * (bitmap.width / 2);
+    assert_eq!(&bitmap.data[at..at + 3], &[0, 0, 255], "red, green, blue");
+}

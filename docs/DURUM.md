@@ -1,4 +1,4 @@
-# DURUM — nerede kaldık (2026-10-20, B2 sayfa görünümü bitti)
+# DURUM — nerede kaldık (2026-10-20, B4 ve B7 bitti; görüntü ekleme B0/2b'yi bekliyor)
 
 Yeni bir oturum bu dosyayı okuyarak kaldığı yerden devam edebilir. Sıra:
 **AGENTS.md** (kurallar, öncelik sırası, katmanlar, 7 değişmez; `.claude/CLAUDE.md` ona
@@ -24,7 +24,9 @@ kaydetme) getirdi, **B0/4** ile de PDFium render'ı bağlandı — **B0 kapandı
 görüntü çözme bilinçli olarak sonraya bırakıldı). **B1** ile arayüz kabuğu geldi:
 `eframe`/`egui` penceresi, Foxit menü sırası, iki araç çubuğu, durum çubuğu, çoklu belge
 ve gerçekten çalışan dosya/sayfa komutları. **B2** ile sayfanın kendisi geldi: PDFium
-bitmap'i, zoom, seçim, taşıma ve tutamaçla boyutlandırma. **458 test** geçiyor (2026-10-20) ve
+bitmap'i, zoom, seçim, taşıma ve tutamaçla boyutlandırma. **B4** düzenlemeyi getirdi (ekleme
+araçları, nesne düzenleme, sayfa diyalogları), **B7** panoyu (nesne kopyala/kes/yapıştır, düz
+metin, Python ile aynı pano biçimi). **498 test** geçiyor (2026-10-20) ve
 **çalıştırılabilir bir program var** (`target/release/pdftouch.exe`). Python sürümü
 çalışan yedek olarak duruyor ve **değiştirilmiyor** (tek istisna: istenerek eklenen rapor
 dosyası, aşağıda).
@@ -66,7 +68,12 @@ dosyası, aşağıda).
 | B1 arayüz kabuğu (`pdftouch-app`) | **bitti** | `029e42f` | 17 test; gerçek dosyada aç→kaydet→yeniden aç turu: 1 sayfa, 62 nesne, içerik akışları birebir |
 | B2 sayfa görünümü | **bitti** | `1fd3a1b` | 17 geometri + 7 pencere-siz `egui` testi (gerçek PDFium ile fare akışı); sürekli kaydırma **yok** (aşağıda) |
 | B2+ görünüm cilası ve menü davranışı | **bitti** | bu commit | 6 tema + 1 menü + 1 ikon testi; pencere gözle denendi (açık/koyu tema, menü hover'ı, düğme hover/pasif) |
-| **B3–B8 arayüz** | **B3 sırada** | — | paneller, düzenleme akışı, ayarlar, yazdırma, pano, paketleme |
+| B4/1 ekleme araçları (Metin, Çizgi, Dikdörtgen) | **bitti** | `39892ab` | 7 shell + 3 pencere-siz sayfa testi; font listesi, eksik glif uyarısı, tek geri alma adımı |
+| B4/2 nesne düzenleme (sil, öne/arkaya, renkler, Edit Object, sağ tık menüsü) | **bitti** | `91667f3` | 8 nesne + 1 çift tık testi; opaklık metinde iki `gs` (3. değişmez) |
+| B4/3 sayfa diyalogları (sil, döndür, taşı, içe/dışa aktar, yerleşim, yeni sayfa) | **bitti** | `2aa7f0d` | 8 sayfa testi; hepsi tek geri alma adımı |
+| B4/4 görüntü ekleme (dosyadan, panodan) | **B0/2b'yi bekliyor** | — | piksel çözücü kararı açık (aşağıda) |
+| B7 pano ve kabuk (kopyala/kes/yapıştır, düz metin, "ile aç") | **bitti** | `72181bd` | `clip.rs` küçük-PDF turu (kesik girdiyle), 6 pano testi, gerçek Windows panosu turu elle (`--ignored`) |
+| **B3, B5, B6, B8 arayüz** | **B3 sırada** | — | paneller, ayarlar, yazdırma, paketleme |
 | Avare AV-1…AV-7 | **bitti** | `ff3fcea`, `95faa1a` | `pdftouch-print`, `pdftouch-settings`, `pagerange`, ikon iskeleti |
 
 Ön koşul olarak sırası dışında taşınanlar: `matrix`, `kinds` (yorumlayıcı bunlara
@@ -182,11 +189,11 @@ tarifleri duruyor (bir iş alınırken o dosyadaki satır `alındı` yapılıp c
 
 | # | Adım | Kim | Not |
 |---|---|---|---|
-| 1 | B3 — paneller | ana oturum | özellikler ağacı, küçük resimler (AV-17'nin aritmetiği işe yarar); sürekli kaydırma da buraya çekilebilir. |
-| 2 | B4 — düzenleme akışı ve diyaloglar | ana oturum | ekleme araçları, metin düzenleme, opaklık (3. değişmez), geri al/yinele, sayfa diyalogları. |
+| 1 | B3 — paneller | ana oturum | özellikler ağacı, küçük resimler (AV-17'nin aritmetiği işe yarar); sürekli kaydırma da buraya çekilebilir. Edit Object penceresi (B4/2) panelin yerini şimdilik tutuyor. |
+| 2 | ~~B4~~ | **bitti** (görüntü ekleme hariç) | B4/4 = B0/2b kararına bağlı. |
 | 3 | B5 — ayarlar | ana oturum (yarısı avare: AV-12) | `pdftouch-settings` adları tutuyor; depolama + `QSettings` devralma. |
 | 4 | B6 — yazdırma | ana oturum (betiği avare: AV-9) | yerleşim aritmetiği `pdftouch-print`'te hazır; GDI/winspool ve Print Setup penceresi. |
-| 5 | B7 — pano ve kabuk entegrasyonu | ana oturum | `CLIP_MIME`, düz metin, tek görüntü; "ile birlikte aç". |
+| 5 | ~~B7~~ | **bitti** (görüntü panosu ve Settings onay kutusu hariç) | görüntü panosu B0/2b'ye, "Explorer menüsü" onay kutusu B5 Settings'e bağlı. |
 | 6 | B8 — paketleme | ana oturum | release, `pdfium.dll` dağıtımı, kısayol, boyut raporu. |
 | — | **B0/2b — görüntü çözme** | **ana oturum, karar bekliyor** | aşağıdaki açık karar verilmeden başlanmaz; B1–B2'yi engellemez. |
 | — | Doğrulama betikleri: AV-8 (sayfa aralığı), AV-9 (yazdırma), AV-10 (ayarlar), AV-14 (tek sayfalık PDF), AV-15 (bitmap) | **avare** | hepsi bağımsız; güvenlik ağını kalınlaştırır. |
@@ -231,6 +238,7 @@ crates/pdftouch-core/           (sıfır bağımlılık)
   src/insert.rs                 yeni metin/görüntü/çizgi/dikdörtgen, Placement/Point
   src/clipboard.rs              kopyala/yapıştır: snippet, Clip, rewrite, to_front/to_back
   src/pagerange.rs              parse_page_range, PageSize, Anchor, InfoField
+  (pdftouch-pdf/src/clip.rs      kopyanın küçük PDF olarak yazılıp okunması — pano biçimi)
   examples/dump_*.rs            karşılaştırma dökümcüleri
   tests/*.rs                    testlerin çoğu
 crates/pdftouch-pdf/            lopdf üzerine nesne modeli (convert, workspace, page, pages, file, embed)
@@ -238,7 +246,8 @@ crates/pdftouch-doc/            belge katmanı: geri alma, sayfa işlemleri, sü
 crates/pdftouch-pdfium/         render: PDFium, Viewer trait'inin arkası (B0/4)
 crates/pdftouch-print/          Qt'siz yazdırma yerleşimi — B6'nın yarısı
 crates/pdftouch-settings/       tipli ayar anahtarları, Python'daki saklanan adlar
-crates/pdftouch-app/            arayüz (B1–B2): action, menu, shell, render, view, theme, pageview, app; ikili: pdftouch
+crates/pdftouch-app/            arayüz (B1–B7): action, menu, shell (+tools, objects, pages, clip), render, view, theme,
+                                pageview, dialogs, colour, sysclip, keys, shellreg, app; ikili: pdftouch
 assets/icons/                   FatCow atıf metni; ikon dosyaları kullanıcı onayıyla gelir
 ```
 
@@ -254,8 +263,8 @@ Python tarafında program kodu ~8.075 satır (çekirdek 2.121 + arayüz 5.944 + 
 | Ayarlar (`ui/settings.py`, 88 satır) | anahtar adları **bitti**; depolama B5 |
 | Arayüz kabuğu (`main_window.py`'nin menü/eylem/çoklu belge yarısı) | **bitti** — B1 (`pdftouch-app`) |
 | Sayfa görünümü (`ui/page_view.py`, 741 satır) | **bitti** — B2 (sürekli kaydırma hariç) |
-| Arayüzün geri kalanı (`ui/`, ~4.200 satır) | **%0** — B3–B8 |
-| **Toplam** | kabaca **%47** |
+| Arayüzün geri kalanı (`ui/`, ~4.200 satır) | düzenleme akışı, diyaloglar, pano **bitti** (B4, B7); paneller, ayarlar, yazdırma, paketleme **%0** — B3, B5, B6, B8 |
+| **Toplam** | kabaca **%70** (tahmin) |
 
 Satır sayısı yanıltıcı olabilir: çekirdek işin **zor** kısmıydı (içerik akışı cerrahisi,
 font gömme, 7 değişmez), arayüz hacimli ama daha düz bir iş.
@@ -265,22 +274,23 @@ font gömme, 7 değişmez), arayüz hacimli ama daha düz bir iş.
 Projenin amacı bir de Python → Rust maliyetini görmek. Rust satırları **boş satır ve
 belge yorumu dahil**, `src/` içindeki `#[cfg(test)]` blokları dahil (`missing_docs`
 uyarısı yorumu çoğaltır); bu yüzden Python ile satır satıra karşılaştırma kaba bir
-göstergedir. Ölçüm 2026-10-20, B2 + görünüm cilası sonrası (yalnızca app satırı yeniden sayıldı).
+göstergedir. Ölçüm 2026-10-20, B4 + B7 sonrası (pdf, doc ve app satırları yeniden sayıldı).
 
 | Crate (katman) | `src/` | `tests/` | Python karşılığı |
 |---|---:|---:|---|
 | `pdftouch-core` (L0) | 6.926 | 4.176 | çekirdek ~2.121 |
 | `pdftouch-print`, `-settings` (L0) | 549 | 370 | `printing.py` + `settings.py` ~286 |
-| `pdftouch-pdf` (L1) | 2.304 | 1.408 | pikepdf'in yaptığı işin yerini alan nesne modeli (Python'da yok) |
-| `pdftouch-doc` (L2) | 697 | 760 | `document.py` |
+| `pdftouch-pdf` (L1) | 2.508 | 1.408 | pikepdf'in yaptığı işin yerini alan nesne modeli (Python'da yok) |
+| `pdftouch-doc` (L2) | 710 | 825 | `document.py` |
 | `pdftouch-pdfium` (L3) | 443 | 356 | `document.py`'nin PDFium yarısı |
-| `pdftouch-app` (L4) | 4.839 | 1.420 | `main_window.py` + `page_view.py` (+ ~4.200 satır arayüz henüz yok) |
-| **Toplam** | **15.758** | **8.490** | Python ~8.075 satır program |
+| `pdftouch-app` (L4) | 7.555 | 2.647 | `main_window.py` + `page_view.py` (+ ~4.200 satır arayüz henüz yok) |
+| **Toplam** | **18.691** | **9.782** | Python ~8.075 satır program |
 
 Dağıtım boyutu: Rust `pdftouch.exe` ~7,7 MB + `pdfium.dll` ~7,3 MB (≈15 MB);
 Python `dist/PDFTouch` ~152 MB (PyInstaller, Qt dahil). Çözümleme 3,2×, düzenleme 9,1×
 hızlı (A5). **Gözlem:** Rust'ta çekirdek ucuz ve doğrulanabilir çıktı, pahalı kalem
-arayüz (egui'de her şey elle kurulur: ikon, tema, tuval, diyalog).
+arayüz (egui'de her şey elle kurulur: ikon, tema, tuval, diyalog). B4+B7 (üç ekleme aracı,
+nesne düzenleme, yedi sayfa penceresi, pano) app'e ~2.700 satır, 1.200 test satırı ekledi.
 
 ## Açık kalemler
 
@@ -304,12 +314,28 @@ arayüz (egui'de her şey elle kurulur: ikon, tema, tuval, diyalog).
   Hedef: `Result`/`Option` ile taşımak, sonra `clippy::unwrap_used` + `expect_used`
   kuralını `warn` olarak çalışma alanı lint'ine eklemek (`allow-*-in-tests` ile).
   Avare iş olarak `docs/avare.md`'de (AV-18).
-- **B0/2b:** görüntü XObject'i (`image_xobject`) + `imagedoc.py`; çözücü kararı açık.
+- **B0/2b + B4/4:** görüntü XObject'i (`image_xobject`) + `imagedoc.py`; çözücü kararı açık.
+  Buna bağlı: Object > Add Image (dosyadan/panodan), tek görüntü nesnesini piksel olarak
+  panoya koymak, panodan resim yapıştırmak, görüntü dosyalarını açmak/Explorer'da kaydetmek.
+  Komutlar gri ve ipucunda "comes with stage B4" diyor.
+- **B7 kalanı:** `shellreg.rs` (Explorer "Edit with PDF Touch+", HKCU, `reg.exe` ile) hazır ve
+  sahte kayıtla testli ama **menüde yok** — Python'da Settings penceresindeki onay kutusu;
+  B5 ile gelir. Ctrl+V `egui-winit`'in tuşu hiç bildirmemesi yüzünden `keys.rs`'te Windows'tan
+  tuş durumu okunarak yakalanıyor (Ctrl+C/X olay olarak geliyor).
+- **Gözle bulunan hata (2026-10-20, düzeltildi):** sayfa bitmap'inde kırmızı ile mavi yer
+  değiştirmişti (B2'den beri). `pdfium-render` zaten R-G-B veriyor (`FPDF_REVERSE_BYTE_ORDER`
+  varsayılan açık), `pageview.rs` bir de B-G-R sanıp çeviriyordu. `pdftouch-pdfium/tests/
+  viewer.rs` artık mavi bir sayfanın pikselinin `0,0,255` olduğunu sınıyor. Pencere
+  görüntüsü yalnızca uygulamanın penceresinden (`PrintWindow`) alındı.
+- **B4 gözle denenmedi:** Add Text, Edit Object, renk ve sayfa pencereleri ile sağ tık
+  menüsü yalnızca davranış testleriyle sınandı (pencereli ilk çalıştırmada göze bakılmalı).
+- **Python'daki ama Rust'ta olmayan (bilinçli, küçük):** Import Pages penceresinde kaynak
+  dosyanın küçük önizlemesi ve şifreli dosya sorusu (şifreli dosya reddediliyor); Add Text'te
+  panodan gelen metnin "görünür alanın ortasına" konması (şimdi sayfanın sol üst köşesi).
 - **B5:** ayarların depolaması (`%LOCALAPPDATA%` dosyası + `QSettings` devralma) —
   `pdftouch-settings` yalnızca anahtar adlarını ve tiplerini tutuyor.
 - **B6:** `print_document()`'ın Qt/Windows yarısı — `pdftouch-print` yalnızca yerleşim
   aritmetiğini tutuyor, çizim ve yazıcı sürücüsü `windows` crate'i ile gelir.
-- **B7:** panonun Windows tarafı (`to_bytes`/`from_bytes`, düz metin, tek görüntü).
 - **B8:** paketleme, `pdfium.dll` dağıtımı, kabuk entegrasyonu.
 
 Çekirdekte henüz karşılığı olmayan tek şey `imagedoc.py` (B0/2b). `PageModel` ve

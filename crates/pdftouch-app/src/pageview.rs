@@ -246,10 +246,8 @@ impl PageView {
         let mut rgb = Vec::with_capacity(bitmap.width * bitmap.height * 3);
         for row in 0..bitmap.height {
             let line = &bitmap.data[row * bitmap.stride..row * bitmap.stride + bitmap.width * 3];
-            for pixel in line.as_chunks::<3>().0 {
-                // PDFium hands the pixels over as blue, green, red
-                rgb.extend_from_slice(&[pixel[2], pixel[1], pixel[0]]);
-            }
+            // the renderer already gives red, green, blue (see the viewer's own test)
+            rgb.extend_from_slice(line);
         }
         let image = ColorImage::from_rgb([bitmap.width, bitmap.height], &rgb);
         let texture = ctx.load_texture("page", image, TextureOptions::LINEAR);
