@@ -5,11 +5,12 @@ tek başına doğrulanır ve tek bir commit'le kapanır. Arayüzün kendisi (B1�
 kabuğu, sayfa görünümü, paneller, diyaloglar) buraya **girmez**, o ana oturumda yapılır;
 nerede kaldığımız ve sıradaki adımlar için `docs/DURUM.md`'ye bakın.
 
-Durum (2026-10-19): **B1 bitti** — çekirdek, nesne modeli, font gömme, belge katmanı,
-PDFium render ve arayüz kabuğu (`crates/pdftouch-app`) hazır, **411 test** geçiyor ve
-çalışan bir `.exe` var. Ana oturum **B2 sayfa görünümünde**. Aşağıdaki işler B2'ye
-dokunmaz, bu yüzden paralel yapılabilir — AV-16 ve AV-17 B2'nin saf yarısını önceden
-getirir, ana oturumla **aynı dosyaya dokunmazlar**.
+Durum (2026-10-20): **B2 bitti** — çekirdek, nesne modeli, font gömme, belge katmanı,
+PDFium render, arayüz kabuğu ve sayfa görünümü (`crates/pdftouch-app`) hazır, çalışan bir
+`.exe` var. Ana oturum **B3 panellerinde**. B2'nin saf aritmetiğini (AV-16) ana oturum
+`crates/pdftouch-app/src/view.rs`'e kendisi yazdı; geriye AV-16'nın **Python karşılaştırma
+betiği** ve AV-17 (şerit/küçük resim aritmetiği — B3 küçük resimleri ve ileride sürekli
+kaydırma için) kaldı. Ana oturumla **aynı dosyaya dokunmazlar**.
 
 ---
 
@@ -301,7 +302,15 @@ bu artık ölçülebilir — aynı ölçekte, aynı biçimde (BGR) iki tarafın 
 
 ### AV-16 — sayfa görünümünün saf geometrisi (B2'nin hazırlığı) · zor
 
-**Durum: boş**
+**Durum: yarısı yapıldı — kalan: karşılaştırma betiği.** Aritmetik ana oturumca B2'de
+yazıldı: `crates/pdftouch-app/src/view.rs` (`pdftouch-view` crate'i **açılmadı**, modül
+uygulama crate'inde) ve `crates/pdftouch-app/tests/view.rs`'te elle çıkarılmış 17 testi var.
+Alınacak iş: aşağıdaki **Python karşılaştırma betiği** — `tools/karsilastir_gorunum.py` +
+`crates/pdftouch-app/examples/dump_gorunum.rs`, `view.rs`'in `object_rect`, `hits`,
+`band_hits`, `handle_at`, `resize_scale`, `resized_rect`, `resize_matrix`, `drag_offset`
+fonksiyonlarını Python `PageView` ile aynı girdilerde **ham bit** karşılaştırır. Yeni crate
+açma; `view.rs` olduğu gibi kalır (bir fark çıkarsa durup ana oturuma yaz). Aşağıdaki tarif
+özgün hâliyle duruyor, "yeni crate" ve "`pdftouch-core`'a bağımlılık" kısımlarını yok say.
 
 B2 (sayfa görünümü) en büyük tek kalem ve şartname şunu söylüyor: *hit-test ve tutamaç
 geometrisi **saf fonksiyon** olarak yazılıp çizimden ayrı test edilmeli*. Bu iş o saf

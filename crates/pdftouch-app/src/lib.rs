@@ -11,11 +11,14 @@
 //!   window shows, with the operations that change it.
 //! * [`render`] — the renderer the document layer talks to, which is PDFium when
 //!   `pdfium.dll` is there and a blind stand-in when it is not.
+//! * [`view`] — the page view's arithmetic: boxes on screen, hit-tests, handles, resizing.
 //! * [`app`] — the `egui` half: it draws [`menu`], carries out [`action`] and shows
 //!   [`shell`]. This is the only module that knows `egui` exists.
 
 pub mod action;
 pub mod app;
 pub mod menu;
+pub mod pageview;
 pub mod render;
 pub mod shell;
+pub mod view;

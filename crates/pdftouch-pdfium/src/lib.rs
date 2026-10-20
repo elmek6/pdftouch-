@@ -110,8 +110,12 @@ pub fn load_library() -> Result<Pdfium, RenderError> {
     if let Ok(exe) = std::env::current_exe()
         && let Some(folder) = exe.parent()
     {
+        // beside the program, and in a `vendor/` of it or of a folder above it: a program
+        // built in `target/release/` finds the repository's `vendor/`, and so do the tests
         tried.push(folder.to_path_buf());
-        tried.push(folder.join("vendor"));
+        for above in folder.ancestors().take(5) {
+            tried.push(above.join("vendor"));
+        }
     }
     tried.push(PathBuf::from("vendor"));
     for folder in &tried {

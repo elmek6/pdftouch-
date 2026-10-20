@@ -12,8 +12,10 @@ use pdftouch_core::pagerange::PageSize;
 
 use crate::action::{Action, Availability, Chord, Key};
 use crate::menu::{EDIT_BAR, Entry, Menu, STANDARD_BAR};
+use crate::pageview::{Fit, PageView};
 use crate::render::library_error;
 use crate::shell::{Outcome, Shell};
+use crate::view;
 
 /// The program's name, in the title bar and the About window.
 pub const WINDOW_TITLE: &str = "PDF Touch+";
@@ -34,6 +36,29 @@ const SHORTCUT_NOTES: &[(&str, &str)] = &[
     ("Ctrl+G", "Go to page: the box in the status bar"),
     ("Ctrl+Shift+N / Alt+Del", "Insert a page / delete this page"),
     ("Ctrl+R / Ctrl+Shift+R", "Rotate the page right / left"),
+    ("Ctrl+plus / Ctrl+minus / Ctrl+wheel", "Zoom in / out"),
+    (
+        "Ctrl+0 / Ctrl+1 / Ctrl+2",
+        "Actual size / fit page / fit width",
+    ),
+    ("Ctrl+A / Esc", "Select all objects / select nothing"),
+    ("Tab", "Select the next object"),
+    (
+        "Arrow keys (Shift: ten times)",
+        "Move the selected objects by a point",
+    ),
+    (
+        "Shift or Ctrl + click",
+        "Add an object to the selection, or take it out",
+    ),
+    (
+        "Alt + click",
+        "Select the object underneath the selected one",
+    ),
+    (
+        "Shift while dragging",
+        "One direction only / keep the shape when resizing",
+    ),
     ("F11", "Full screen"),
     ("F1", "This list"),
 ];
@@ -73,6 +98,8 @@ pub struct PdfTouch {
     allow_close: bool,
     /// The title the window was last given.
     title: String,
+    /// The page on screen.
+    view: PageView,
 }
 
 impl PdfTouch {
@@ -90,6 +117,7 @@ impl PdfTouch {
             dialog: None,
             allow_close: false,
             title: WINDOW_TITLE.to_owned(),
+            view: PageView::new(),
         }
     }
 
@@ -174,6 +202,24 @@ impl PdfTouch {
                 let outcome = self.shell.rotate_page(-90);
                 self.shell.report(outcome);
             }
+            Action::ZoomIn => self
+                .shell
+                .set_zoom(view::zoom_stepped(self.shell.zoom(), 1)),
+            Action::ZoomOut => self
+                .shell
+                .set_zoom(view::zoom_stepped(self.shell.zoom(), -1)),
+            Action::ActualSize => self.shell.set_zoom(1.0),
+            Action::FitWidth => self.view.fit = Some(Fit::Width),
+            Action::FitPage => self.view.fit = Some(Fit::Page),
+            Action::SelectAll => self.shell.select_all(),
+            Action::NextObject => self.shell.step_selection(1),
+            Action::PreviousObject => self.shell.step_selection(-1),
+            Action::Deselect => {
+                self.shell.deselect();
+                self.view.cancel();
+            }
+            Action::Filter(kind) => self.shell.toggle_kind(kind),
+            Action::MakeAllSelectable => self.shell.show_all_kinds(),
             Action::FullScreen => {
                 let full = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
@@ -290,7 +336,14 @@ impl PdfTouch {
 
     /// One command in a menu: greyed out when its stage is still to come.
     fn menu_command(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, action: Action) {
-        let mut button = egui::Button::new(action.label());
+        let label = match action {
+            Action::Filter(kind) if !self.shell.hidden().contains(&kind) => {
+                format!("✓ {}", action.label())
+            }
+            Action::Filter(_) => format!("    {}", action.label()),
+            _ => action.label(),
+        };
+        let mut button = egui::Button::new(label);
         if let Some(chord) = action.shortcuts().first() {
             button = button.shortcut_text(chord.label());
         }
@@ -354,10 +407,7 @@ impl PdfTouch {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 // The zoom box and the continuous switch belong to the page view (B2);
                 // they are shown greyed out so the bar does not move when it arrives.
-                ui.add_enabled(
-                    false,
-                    egui::Button::new("100%").min_size(egui::vec2(56.0, 0.0)),
-                );
+                self.zoom_box(ui);
                 let mut continuous = true;
                 ui.add_enabled(
                     false,
@@ -365,6 +415,31 @@ impl PdfTouch {
                 );
                 ui.separator();
                 self.page_navigation(ui, ctx);
+            });
+        });
+    }
+
+    /// The zoom button of the status bar: the zoom, and a list of others to pick.
+    fn zoom_box(&mut self, ui: &mut egui::Ui) {
+        let has_document = self.shell.current().is_some();
+        let label = format!("{:.0}%", self.shell.zoom() * 100.0);
+        ui.add_enabled_ui(has_document, |ui| {
+            ui.menu_button(label, |ui| {
+                for percent in [25, 50, 75, 100, 125, 150, 200, 300, 400] {
+                    if ui.button(format!("{percent}%")).clicked() {
+                        self.shell.set_zoom(f64::from(percent) / 100.0);
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                if ui.button("Fit width").clicked() {
+                    self.view.fit = Some(Fit::Width);
+                    ui.close();
+                }
+                if ui.button("Fit page").clicked() {
+                    self.view.fit = Some(Fit::Page);
+                    ui.close();
+                }
             });
         });
     }
@@ -435,78 +510,8 @@ impl PdfTouch {
             });
             return;
         };
-        let open = self.shell.current().expect("a document is open");
-        let name = open.document.name();
-        let path = open
-            .document
-            .path()
-            .map(|path| path.display().to_string())
-            .unwrap_or_else(|| "(not saved yet)".to_owned());
-        let dirty = open.document.dirty();
-        ui.add_space(8.0);
-        ui.heading(&name);
-        ui.label(path);
-        ui.add_space(8.0);
-        egui::Grid::new("facts")
-            .num_columns(2)
-            .spacing([18.0, 6.0])
-            .show(ui, |ui| {
-                ui.label("Pages");
-                ui.label(format!("{}", facts.count));
-                ui.end_row();
-                ui.label("Current page");
-                ui.label(format!("{} of {}", facts.index + 1, facts.count));
-                ui.end_row();
-                ui.label("Page size");
-                ui.label(format!(
-                    "{:.1} × {:.1} pt   ({:.1} × {:.1} mm)",
-                    facts.size.0,
-                    facts.size.1,
-                    facts.size.0 * 25.4 / 72.0,
-                    facts.size.1 * 25.4 / 72.0
-                ));
-                ui.end_row();
-                ui.label("Rotation");
-                ui.label(format!("{}°", facts.rotation));
-                ui.end_row();
-                ui.label("Objects");
-                ui.label(format!(
-                    "{} found by the interpreter, {} by the renderer",
-                    facts.objects, facts.drawn
-                ));
-                ui.end_row();
-                ui.label("Editable");
-                if facts.editable {
-                    ui.label("yes — the object lists match");
-                } else {
-                    ui.colored_label(
-                        Color32::from_rgb(170, 60, 60),
-                        facts
-                            .error
-                            .clone()
-                            .unwrap_or_else(|| "no — the object list does not match".to_owned()),
-                    );
-                }
-                ui.end_row();
-                ui.label("Unsaved changes");
-                ui.label(if dirty { "yes" } else { "no" });
-                ui.end_row();
-                ui.label("Shown from");
-                ui.label(if facts.overlaid {
-                    "its own one-page document (the overlay)"
-                } else {
-                    "the whole file"
-                });
-                ui.end_row();
-            });
-        ui.add_space(16.0);
-        ui.label(
-            RichText::new(
-                "The page itself is drawn in stage B2; this stage opens the file, \
-                           reads it and changes its pages.",
-            )
-            .italics(),
-        );
+        let _ = facts;
+        self.view.show(ui, &mut self.shell);
     }
 
     /// The window that is waiting for an answer, if any.
@@ -654,6 +659,13 @@ impl PdfTouch {
             if !self.enabled(action) {
                 continue;
             }
+            let selecting = matches!(
+                action,
+                Action::SelectAll | Action::NextObject | Action::PreviousObject | Action::Deselect
+            );
+            if selecting && ctx.wants_keyboard_input() {
+                continue;
+            }
             for chord in action.shortcuts() {
                 let pressed = ctx.input_mut(|input| {
                     input.consume_shortcut(&egui::KeyboardShortcut::new(
@@ -701,11 +713,7 @@ impl eframe::App for PdfTouch {
             self.tool_row(ui, ctx, EDIT_BAR);
         });
         egui::TopBottomPanel::bottom("status").show(ctx, |ui| self.status_bar(ui, ctx));
-        egui::CentralPanel::default().show(ctx, |ui| {
-            egui::ScrollArea::both().show(ui, |ui| {
-                ui.vertical(|ui| self.body(ui));
-            });
-        });
+        egui::CentralPanel::default().show(ctx, |ui| self.body(ui));
 
         self.dialogs(ctx);
         self.retitle(ctx);

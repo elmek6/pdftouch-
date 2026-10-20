@@ -297,11 +297,14 @@ fn past_the_overlay_cap_the_whole_file_is_reloaded() {
         document.viewer().overlay_count() <= MAX_OVERLAYS,
         "the cap holds"
     );
-    let last = pages - 1;
+    // the edit that found no room reloaded the whole file and dropped every overlay; the
+    // pages edited after it start collecting overlays again
+    let last = MAX_OVERLAYS;
     assert!(
         !document.viewer().is_overlaid(last),
         "the page past the cap was shown from the reloaded file"
     );
+    assert_eq!(document.viewer().overlay_count(), pages - 1 - MAX_OVERLAYS);
     let kinds = interpreter_kinds(document.file(), last);
     let (viewer, file) = document.viewer_and_file();
     assert_eq!(

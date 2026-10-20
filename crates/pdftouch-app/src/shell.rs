@@ -4,16 +4,20 @@
 //! half asks this module a question and draws the answer; it keeps no state of its own
 //! beyond what the user is typing at that moment.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use pdftouch_core::editor::{EditError, PageEditor};
 use pdftouch_core::kinds::Kind;
+use pdftouch_core::matrix::Matrix;
 use pdftouch_core::pagerange::PageSize;
 use pdftouch_doc::Document;
 use pdftouch_pdf::pages::BlankPage;
-use pdftouch_pdf::{FileError, PdfWorkspace};
-use pdftouch_pdfium::fallback_layout;
+use pdftouch_pdf::{FileError, PageSurface, PdfWorkspace};
+use pdftouch_pdfium::{Bitmap, PageLayout, fallback_layout};
 
 use crate::render::Render;
+use crate::view;
 
 /// What a command leaves behind: the line for the status bar, or what went wrong.
 pub type Outcome = Result<String, String>;
@@ -29,9 +33,23 @@ pub struct OpenDoc {
     pub document: Document<Render>,
     /// The page being shown, counted from zero.
     pub page: usize,
+    /// How large the page is drawn, as a factor of its own size.
+    pub zoom: f64,
+    /// The selected objects of the current page, ascending.
+    selection: Vec<usize>,
 }
 
 impl OpenDoc {
+    /// A document just opened: first page, natural size, nothing selected.
+    fn start(document: Document<Render>) -> Self {
+        Self {
+            document,
+            page: 0,
+            zoom: 1.0,
+            selection: Vec::new(),
+        }
+    }
+
     /// The name shown in the title bar and the Window menu, with `*` while unsaved.
     pub fn label(&self) -> String {
         let star = if self.document.dirty() { " *" } else { "" };
@@ -71,6 +89,8 @@ pub struct Shell {
     docs: Vec<OpenDoc>,
     current: Option<usize>,
     status: String,
+    /// The kinds the Filter menu has switched off: they cannot be selected.
+    hidden: BTreeSet<Kind>,
 }
 
 impl Default for Shell {
@@ -87,6 +107,7 @@ impl Shell {
             docs: Vec::new(),
             current: None,
             status: String::new(),
+            hidden: BTreeSet::new(),
         }
     }
 
@@ -162,7 +183,7 @@ impl Shell {
             Document::new_with(&self.workspace, size, Render::Blind).map_err(said)?;
         let data = document.to_bytes().map_err(said)?;
         *document.viewer_mut() = Render::of(&data);
-        self.add(OpenDoc { document, page: 0 });
+        self.add(OpenDoc::start(document));
         Ok("New document: use Save to give it a file name.".to_owned())
     }
 
@@ -181,7 +202,7 @@ impl Shell {
             Document::open_path_with(&self.workspace, path, "", Render::of(&data)).map_err(said)?;
         let pages = document.page_count();
         let name = document.name();
-        self.add(OpenDoc { document, page: 0 });
+        self.add(OpenDoc::start(document));
         Ok(format!("{name} opened: {pages} pages"))
     }
 
@@ -242,7 +263,11 @@ impl Shell {
     pub fn go_page(&mut self, page: usize) {
         let last = self.page_count().saturating_sub(1);
         if let Some(open) = self.current_mut() {
-            open.page = page.min(last);
+            let page = page.min(last);
+            if page != open.page {
+                open.selection.clear();
+            }
+            open.page = page;
         }
     }
 
@@ -295,6 +320,172 @@ impl Shell {
         })
     }
 
+    // ------------------------------------------------------------------ the page view
+
+    /// How the page on screen is laid out, or `None` when nothing is open.
+    pub fn layout(&mut self) -> Option<PageLayout> {
+        let open = self.current_mut()?;
+        let page = open.page;
+        let (viewer, file) = open.document.viewer_and_file();
+        Some(match viewer.pdfium() {
+            Some(viewer) => viewer.layout(page, file).clone(),
+            None => {
+                let mut blind = fallback_layout(file, page);
+                blind.error = Some("pdfium.dll is missing".to_owned());
+                blind
+            }
+        })
+    }
+
+    /// Whether the current page's objects may be selected (the first invariant).
+    pub fn editable(&mut self) -> bool {
+        self.facts().is_some_and(|facts| facts.editable)
+    }
+
+    /// The current page drawn at `scale` pixels per point; `None` without the renderer.
+    pub fn render(&mut self, scale: f64) -> Option<Bitmap> {
+        let open = self.current_mut()?;
+        let page = open.page;
+        let (viewer, file) = open.document.viewer_and_file();
+        viewer
+            .pdfium()
+            .map(|viewer| viewer.render(page, scale, true, file))
+    }
+
+    /// The zoom of the current document.
+    pub fn zoom(&self) -> f64 {
+        self.current().map_or(1.0, |open| open.zoom)
+    }
+
+    /// Set the zoom of the current document, kept inside the range.
+    pub fn set_zoom(&mut self, zoom: f64) {
+        if let Some(open) = self.current_mut() {
+            open.zoom = view::clamp_zoom(zoom);
+        }
+    }
+
+    /// The kinds that cannot be selected right now.
+    pub fn hidden(&self) -> &BTreeSet<Kind> {
+        &self.hidden
+    }
+
+    /// Switch one kind on or off for selection.
+    pub fn toggle_kind(&mut self, kind: Kind) {
+        if !self.hidden.remove(&kind) {
+            self.hidden.insert(kind);
+            let kept = self.selection().to_vec();
+            self.select(&kept);
+        }
+    }
+
+    /// Let every kind be selected again.
+    pub fn show_all_kinds(&mut self) {
+        self.hidden.clear();
+    }
+
+    /// The selected objects of the current page.
+    pub fn selection(&self) -> &[usize] {
+        self.current().map_or(&[], |open| &open.selection)
+    }
+
+    /// Select these objects: sorted, without repeats, only ones that exist and may be
+    /// selected, and none at all on a page that is not editable.
+    pub fn select(&mut self, objects: &[usize]) {
+        let editable = self.editable();
+        let Some(layout) = self.layout() else { return };
+        let hidden = self.hidden.clone();
+        if let Some(open) = self.current_mut() {
+            let mut found: Vec<usize> = objects
+                .iter()
+                .copied()
+                .filter(|&index| {
+                    layout
+                        .kinds
+                        .get(index)
+                        .is_some_and(|kind| !hidden.contains(kind))
+                })
+                .collect();
+            found.sort_unstable();
+            found.dedup();
+            open.selection = if editable { found } else { Vec::new() };
+        }
+    }
+
+    /// Select nothing.
+    pub fn deselect(&mut self) {
+        if let Some(open) = self.current_mut() {
+            open.selection.clear();
+        }
+    }
+
+    /// Select every object that may be selected.
+    pub fn select_all(&mut self) {
+        let count = self.layout().map_or(0, |layout| layout.kinds.len());
+        let all: Vec<usize> = (0..count).collect();
+        self.select(&all);
+    }
+
+    /// Select the next (`step > 0`) or previous selectable object, wrapping round.
+    pub fn step_selection(&mut self, step: isize) {
+        let Some(layout) = self.layout() else { return };
+        let allowed: Vec<usize> = (0..layout.kinds.len())
+            .filter(|&index| !self.hidden.contains(&layout.kinds[index]))
+            .collect();
+        if allowed.is_empty() || !self.editable() {
+            return;
+        }
+        let current = match self.selection() {
+            [one] => allowed.iter().position(|index| index == one),
+            _ => None,
+        };
+        let next = match current {
+            Some(at) => (at as isize + step).rem_euclid(allowed.len() as isize) as usize,
+            None if step > 0 => 0,
+            None => allowed.len() - 1,
+        };
+        self.select(&[allowed[next]]);
+    }
+
+    /// Move the selected objects by a page-space offset, as one undo step.
+    pub fn move_selection(&mut self, dx: f64, dy: f64) -> Outcome {
+        self.change_selection(|editor, index| {
+            editor.transform_object(index, Matrix::translate(dx, dy))
+        })
+        .map(|count| format!("{} moved.", noun(count)))
+    }
+
+    /// Scale one object by a page-space matrix, as one undo step.
+    pub fn resize_object(&mut self, index: usize, matrix: Matrix) -> Outcome {
+        let page = self.require()?;
+        let open = self.current_mut().expect("a document is open");
+        open.document
+            .edit(page, |editor| editor.transform_object(index, matrix))
+            .map_err(said)?;
+        Ok("Object resized.".to_owned())
+    }
+
+    /// Run a change on every selected object of the page as one undo step.
+    fn change_selection<F>(&mut self, mut change: F) -> Result<usize, String>
+    where
+        F: FnMut(&mut PageEditor<PageSurface>, usize) -> Result<(), EditError>,
+    {
+        let page = self.require()?;
+        let open = self.current_mut().expect("a document is open");
+        let objects = open.selection.clone();
+        if objects.is_empty() {
+            return Err("Nothing is selected.".to_owned());
+        }
+        open.document
+            .edit(page, |editor| {
+                for &index in &objects {
+                    change(editor, index)?;
+                }
+                Ok(())
+            })
+            .map_err(said)?;
+        Ok(objects.len())
+    }
+
     /// Put an empty page of the current page's size after the current page.
     pub fn insert_page(&mut self) -> Outcome {
         let page = self.require()?;
@@ -305,6 +496,7 @@ impl Shell {
             .page_boxes_effective(page)
             .map_err(said)?;
         let media = boxes.media.unwrap_or([0.0, 0.0, 595.276, 841.89]);
+        open.selection.clear();
         open.document
             .insert_blank(page + 1, BlankPage::of_box(media), 1)
             .map_err(said)?;
@@ -316,6 +508,7 @@ impl Shell {
     pub fn delete_page(&mut self) -> Outcome {
         let page = self.require()?;
         let open = self.current_mut().expect("a document is open");
+        open.selection.clear();
         open.document.delete_pages(&[page]).map_err(said)?;
         let last = open.document.page_count().saturating_sub(1);
         open.page = page.min(last);
@@ -326,6 +519,7 @@ impl Shell {
     pub fn duplicate_page(&mut self) -> Outcome {
         let page = self.require()?;
         let open = self.current_mut().expect("a document is open");
+        open.selection.clear();
         open.document.duplicate_page(page).map_err(said)?;
         open.page = page + 1;
         Ok(format!("Page {} duplicated (Ctrl+Z undoes it).", page + 1))
@@ -335,6 +529,7 @@ impl Shell {
     pub fn rotate_page(&mut self, delta: i64) -> Outcome {
         let page = self.require()?;
         let open = self.current_mut().expect("a document is open");
+        open.selection.clear();
         open.document.rotate_pages(&[page], delta).map_err(said)?;
         let way = if delta > 0 { "right" } else { "left" };
         Ok(format!("Page {} rotated {way}.", page + 1))
@@ -344,6 +539,7 @@ impl Shell {
     pub fn undo(&mut self) -> Outcome {
         let _ = self.require()?;
         let open = self.current_mut().expect("a document is open");
+        open.selection.clear();
         match open.document.undo().map_err(said)? {
             Some(page) => {
                 open.page = page.min(open.document.page_count().saturating_sub(1));
@@ -357,6 +553,7 @@ impl Shell {
     pub fn redo(&mut self) -> Outcome {
         let _ = self.require()?;
         let open = self.current_mut().expect("a document is open");
+        open.selection.clear();
         match open.document.redo().map_err(said)? {
             Some(page) => {
                 open.page = page.min(open.document.page_count().saturating_sub(1));
@@ -385,6 +582,15 @@ impl Shell {
             Some(open) => Ok(open.page),
             None => Err("No document is open.".to_owned()),
         }
+    }
+}
+
+/// "1 object" / "3 objects".
+fn noun(count: usize) -> String {
+    if count == 1 {
+        "1 object".to_owned()
+    } else {
+        format!("{count} objects")
     }
 }
 

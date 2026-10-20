@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use pdftouch_app::action::{Action, Availability, Chord, FILTER_KINDS, Key};
 use pdftouch_app::menu::{EDIT_BAR, Entry, Menu, STANDARD_BAR};
+use pdftouch_core::kinds::Kind;
 
 #[test]
 fn the_menus_follow_foxit() {
@@ -90,7 +91,7 @@ fn every_toolbar_button_is_in_a_menu_as_well() {
 
 #[test]
 fn what_this_stage_carries_out_is_what_it_says_it_does() {
-    // The commands B1 brings. Anything else has to name the stage it comes with, so a
+    // The commands B1 and B2 bring. Anything else has to name the stage it comes with, so a
     // greyed entry can always say when it will work.
     let ready: Vec<Action> = Action::all()
         .into_iter()
@@ -108,6 +109,10 @@ fn what_this_stage_carries_out_is_what_it_says_it_does() {
             Action::Exit,
             Action::Undo,
             Action::Redo,
+            Action::SelectAll,
+            Action::NextObject,
+            Action::PreviousObject,
+            Action::Deselect,
             Action::FirstPage,
             Action::PreviousPage,
             Action::NextPage,
@@ -118,6 +123,17 @@ fn what_this_stage_carries_out_is_what_it_says_it_does() {
             Action::DuplicatePage,
             Action::RotateRight,
             Action::RotateLeft,
+            Action::ZoomIn,
+            Action::ZoomOut,
+            Action::ActualSize,
+            Action::FitWidth,
+            Action::FitPage,
+            Action::Filter(Kind::Text),
+            Action::Filter(Kind::Path),
+            Action::Filter(Kind::Image),
+            Action::Filter(Kind::Shading),
+            Action::Filter(Kind::Form),
+            Action::MakeAllSelectable,
             Action::FullScreen,
             Action::Shortcuts,
             Action::About,

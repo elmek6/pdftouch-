@@ -638,24 +638,23 @@ impl Action {
             | Self::RotateLeft
             | Self::FullScreen
             | Self::Shortcuts
-            | Self::About => Ready,
-            Self::RecentFiles | Self::Settings => Later(Settings),
-            Self::PrintSetup | Self::Print => Later(Printing),
-            Self::Cut | Self::Copy | Self::Paste | Self::AddImageClipboard => Later(Clipboard),
-            Self::PropertyList | Self::PageThumbnails => Later(Panels),
-            Self::ZoomIn
+            | Self::About
+            | Self::ZoomIn
             | Self::ZoomOut
             | Self::ActualSize
             | Self::FitWidth
             | Self::FitPage
-            | Self::ContinuousScrolling
-            | Self::SelectTool
             | Self::SelectAll
             | Self::NextObject
             | Self::PreviousObject
             | Self::Deselect
             | Self::Filter(_)
-            | Self::MakeAllSelectable => Later(PageView),
+            | Self::MakeAllSelectable => Ready,
+            Self::RecentFiles | Self::Settings => Later(Settings),
+            Self::PrintSetup | Self::Print => Later(Printing),
+            Self::Cut | Self::Copy | Self::Paste | Self::AddImageClipboard => Later(Clipboard),
+            Self::PropertyList | Self::PageThumbnails => Later(Panels),
+            Self::ContinuousScrolling => Later(PageView),
             _ => Later(Editing),
         }
     }

@@ -1,4 +1,4 @@
-# DURUM — nerede kaldık (2026-10-19, B1 arayüz kabuğu bitti)
+# DURUM — nerede kaldık (2026-10-20, B2 sayfa görünümü bitti)
 
 Yeni bir oturum bu dosyayı okuyarak kaldığı yerden devam edebilir. Sıra:
 **.claude/CLAUDE.md** (kurallar ve 7 değişmez) → **bu dosya** (durum + açık kalemler)
@@ -22,7 +22,8 @@ kapattı, **B0/3** belge katmanını (sayfa işlemleri, geri alma, sürüm saya�
 kaydetme) getirdi, **B0/4** ile de PDFium render'ı bağlandı — **B0 kapandı** (B0/2b
 görüntü çözme bilinçli olarak sonraya bırakıldı). **B1** ile arayüz kabuğu geldi:
 `eframe`/`egui` penceresi, Foxit menü sırası, iki araç çubuğu, durum çubuğu, çoklu belge
-ve gerçekten çalışan dosya/sayfa komutları. **411 test** geçiyor ve artık
+ve gerçekten çalışan dosya/sayfa komutları. **B2** ile sayfanın kendisi geldi: PDFium
+bitmap'i, zoom, seçim, taşıma ve tutamaçla boyutlandırma. **443 test** geçiyor ve
 **çalıştırılabilir bir program var** (`target/release/pdftouch.exe`). Python sürümü
 çalışan yedek olarak duruyor ve **değiştirilmiyor** (tek istisna: istenerek eklenen rapor
 dosyası, aşağıda).
@@ -62,8 +63,8 @@ dosyası, aşağıda).
 | B0/4a tek sayfalık PDF | **bitti** | `0931546` | `single_page`: kaplamanın saf yarısı, 9 test |
 | B0/4b PDFium (`pdftouch-pdfium`) | **bitti** | `e52fcc7` | 10 test + `karsilastir_render.py`: 14 vaka / 273 satır, **fark yok** |
 | B1 arayüz kabuğu (`pdftouch-app`) | **bitti** | `029e42f` | 17 test; gerçek dosyada aç→kaydet→yeniden aç turu: 1 sayfa, 62 nesne, içerik akışları birebir |
-| **B2 sayfa görünümü** | **sırada** | — | PDFium bitmap'i `egui` dokusu, zoom/kaydırma, seçim, tutamaçlar |
-| B3–B8 arayüz | bekliyor | — | paneller, düzenleme akışı, ayarlar, yazdırma, pano, paketleme |
+| B2 sayfa görünümü | **bitti** | _commit_ | 17 geometri + 7 pencere-siz `egui` testi (gerçek PDFium ile fare akışı); sürekli kaydırma **yok** (aşağıda) |
+| **B3–B8 arayüz** | **B3 sırada** | — | paneller, düzenleme akışı, ayarlar, yazdırma, pano, paketleme |
 | Avare AV-1…AV-7 | **bitti** | `ff3fcea`, `95faa1a` | `pdftouch-print`, `pdftouch-settings`, `pagerange`, ikon iskeleti |
 
 Ön koşul olarak sırası dışında taşınanlar: `matrix`, `kinds` (yorumlayıcı bunlara
@@ -120,10 +121,8 @@ geleceğini söylüyor ("comes with stage B4") — boş vaat yok. Kaydedilmemiş
 kapatma sorusu (Save / Don't save / Cancel) var; `Derle.bat`'ın "programdaki soruyu
 yanıtlayın" akışı bunun üstüne kurulu.
 
-Orta alanda sayfa yerine **belgenin künyesi** duruyor: sayfa sayısı, sayfa ölçüsü
-(pt ve mm), dönme, yorumlayıcının ve PDFium'un bulduğu nesne sayısı, **düzenlenebilir mi**
-(1. değişmez), kaydedilmemiş değişiklik, sayfanın kaplamadan mı (4. değişmez) yoksa
-dosyadan mı gösterildiği. Sayfanın kendisi B2'de çizilir.
+B1'de orta alanda sayfa yerine belgenin künyesi duruyordu; B2 onu sayfanın kendisiyle
+değiştirdi (künyedeki bilgiler `Shell::facts()`'te duruyor, B3'te özellikler paneline gider).
 
 Doğrulama: 17 yeni test (8 menü/komut verisi, 9 kabuk) + şartnamenin risk tablosunun
 istediği **gerçek dosyayla aç → kaydet → yeniden aç** turu: 1 sayfa, 62 nesne,
@@ -136,6 +135,43 @@ girmedi.
 `Action::icon()`'da hazır duruyor. Atıf `assets/icons/LICENSE.txt`'ten okunup Help >
 About'ta gösteriliyor (`include_str!`, ikinci bir kopya yok).
 
+## B2 bitti — sayfa görünümü
+
+- **`view.rs`** (saf, `egui` yok; `tests/view.rs`, 17 test) — Python `PageView`'un
+  Qt'siz aritmetiği: `object_rect`, `hits` (tolerans `2/zoom`, **küçük nesne önce**, eşitlikte
+  üstteki), `band_hits`, `Handle` (8 tutamaç, `enum`), `handle_at` (yassı kutuda kenar
+  tutamaçları atlanır), `resize_scale` (en az 2 px, Shift oranı korur), `resized_rect`,
+  `resize_matrix` (`dev · ölçek · dev⁻¹`), `drag_offset` (Shift tek eksen), zoom adımları ve
+  Fit hesabı. Değerleri elle çıkarıldı; Python ile **ham bit** karşılaştırması (AV-16'nın
+  betiği) henüz yok.
+- **`pageview.rs`** — PDFium bitmap'i `egui` dokusu (anahtar: belge, `page_version`, sayfa,
+  zoom, ppp — 4. değişmez), seçim kutuları, tutamaçlar, taşıma/boyutlandırma hayaleti,
+  lastik bant, imleç şekilleri, ok tuşlarıyla itme (Shift: 10 pt), Ctrl+tekerlek zoom.
+  Doku kenarı ekran kartının sınırını aşarsa sayfa daha küçük çizilip gerilir.
+- **`shell.rs`** — belge başına zoom ve seçim (sayfa değişince/sayfa işleminde/geri almada
+  temizlenir), Filter kümesi, `move_selection` / `resize_object` (**tek geri alma adımı**,
+  çok nesnede de), Tab ile nesne gezme.
+- Komutlar: Zoom In/Out/Actual/Fit Width/Fit Page, Select All, Next/Previous Object,
+  Deselect, Filter (işaretli), Make All Selectable; durum çubuğunda yüzde düğmesi.
+- **`pdftouch-pdfium::load_library`** artık `vendor/`'u program klasöründen **yukarı doğru**
+  da arıyor. Bu, bir buluşa yol açtı: testler `vendor/pdfium.dll`'i **hiç bulamıyordu**,
+  yani PDFium'lu testler B0/4'ten beri sessizce **atlanıp geçiyordu**. Bulunur bulunmaz bir
+  test gerçekten kırıldı (`past_the_overlay_cap…` yanlış bir varsayım içeriyordu: sınır
+  aşılınca dosya yeniden yüklenir, sonraki sayfalar yine kaplama alır) — test düzeltildi.
+- **Pencere açmadan sınama:** `tests/pageview.rs` bir `egui::Context`'i kare kare
+  koşturuyor ve gerçek fare olaylarını (tıkla, sürükle, bant, Shift, ok tuşu) gerçek
+  PDFium üzerinde veriyor. İlk koşuda doku-boyutu çökmesini (2048 sınırı) ve Shift'in
+  `RawInput.modifiers`'tan okunduğunu bu yakaladı.
+
+**B2'de yapılmayan** (bilinçli; kapsam daraltıldı, kullanıcıya söylendi):
+
+- **Sürekli kaydırma** (`PageStrip`, onay kutusu gri) ve zoom'da imlecin altındaki noktayı
+  koruma. Şu an tek sayfa gösteriliyor; sayfalar arası geçiş ilk/önceki/sonraki ile. AV-17
+  (şerit aritmetiği) bunun saf yarısı; B3 küçük resimleriyle birlikte ele alınmalı.
+- Eklem araçları (Text/Line/Rectangle), çift tıkla metin düzenleme, sağ tık menüsü: B4.
+- Pencereyi gözle sınamak (renkler, hayalet opaklığı, imleçler) — yalnızca davranış
+  testleri var; ilk gerçek çalıştırmada göze bakılmalı.
+
 ## Sıradaki adımlar
 
 B0 kapandığı için sıra Yol B'nin arayüz yarısına geçti. Aşağıdaki sıra **ana oturumun**
@@ -144,13 +180,12 @@ tarifleri duruyor (bir iş alınırken o dosyadaki satır `alındı` yapılıp c
 
 | # | Adım | Kim | Not |
 |---|---|---|---|
-| 1 | **B2 — sayfa görünümü** | **ana oturum** (saf yarısı avare: AV-16, AV-17) | PDFium bitmap'i `egui` dokusu, zoom/kaydırma, seçim, sürükleme, tutamaçla boyutlandırma. Hit-test ve tutamaç geometrisi saf fonksiyon olarak ayrı test edilmeli — AV-16 onu önceden getirirse B2 yalnızca çizimi bağlar. |
-| 2 | B3 — paneller | ana oturum | özellikler ağacı, küçük resimler (AV-17'nin aritmetiği işe yarar). |
-| 3 | B4 — düzenleme akışı ve diyaloglar | ana oturum | ekleme araçları, metin düzenleme, opaklık (3. değişmez), geri al/yinele, sayfa diyalogları. |
-| 4 | B5 — ayarlar | ana oturum (yarısı avare: AV-12) | `pdftouch-settings` adları tutuyor; depolama + `QSettings` devralma. |
-| 5 | B6 — yazdırma | ana oturum (betiği avare: AV-9) | yerleşim aritmetiği `pdftouch-print`'te hazır; GDI/winspool ve Print Setup penceresi. |
-| 6 | B7 — pano ve kabuk entegrasyonu | ana oturum | `CLIP_MIME`, düz metin, tek görüntü; "ile birlikte aç". |
-| 7 | B8 — paketleme | ana oturum | release, `pdfium.dll` dağıtımı, kısayol, boyut raporu. |
+| 1 | B3 — paneller | ana oturum | özellikler ağacı, küçük resimler (AV-17'nin aritmetiği işe yarar); sürekli kaydırma da buraya çekilebilir. |
+| 2 | B4 — düzenleme akışı ve diyaloglar | ana oturum | ekleme araçları, metin düzenleme, opaklık (3. değişmez), geri al/yinele, sayfa diyalogları. |
+| 3 | B5 — ayarlar | ana oturum (yarısı avare: AV-12) | `pdftouch-settings` adları tutuyor; depolama + `QSettings` devralma. |
+| 4 | B6 — yazdırma | ana oturum (betiği avare: AV-9) | yerleşim aritmetiği `pdftouch-print`'te hazır; GDI/winspool ve Print Setup penceresi. |
+| 5 | B7 — pano ve kabuk entegrasyonu | ana oturum | `CLIP_MIME`, düz metin, tek görüntü; "ile birlikte aç". |
+| 6 | B8 — paketleme | ana oturum | release, `pdfium.dll` dağıtımı, kısayol, boyut raporu. |
 | — | **B0/2b — görüntü çözme** | **ana oturum, karar bekliyor** | aşağıdaki açık karar verilmeden başlanmaz; B1–B2'yi engellemez. |
 | — | Doğrulama betikleri: AV-8 (sayfa aralığı), AV-9 (yazdırma), AV-10 (ayarlar), AV-14 (tek sayfalık PDF), AV-15 (bitmap) | **avare** | hepsi bağımsız; güvenlik ağını kalınlaştırır. |
 | — | AV-11 (doğrulama turu + tablo), AV-13 (belge/kod sayı tutarlılığı) | **avare** | bakım işleri, aşamaya bağlı değil. |
@@ -200,7 +235,7 @@ crates/pdftouch-doc/            belge katmanı: geri alma, sayfa işlemleri, sü
 crates/pdftouch-pdfium/         render: PDFium, Viewer trait'inin arkası (B0/4)
 crates/pdftouch-print/          Qt'siz yazdırma yerleşimi — B6'nın yarısı
 crates/pdftouch-settings/       tipli ayar anahtarları, Python'daki saklanan adlar
-crates/pdftouch-app/            arayüz (B1): action, menu, shell, render, app; ikili: pdftouch
+crates/pdftouch-app/            arayüz (B1–B2): action, menu, shell, render, view, pageview, app; ikili: pdftouch
 assets/icons/                   FatCow atıf metni; ikon dosyaları kullanıcı onayıyla gelir
 ```
 
@@ -215,7 +250,8 @@ Python tarafında program kodu ~8.075 satır (çekirdek 2.121 + arayüz 5.944 + 
 | Yazdırma (`ui/printing.py`, 198 satır) | yerleşim aritmetiği **bitti**; Qt/yazıcı yarısı B6 |
 | Ayarlar (`ui/settings.py`, 88 satır) | anahtar adları **bitti**; depolama B5 |
 | Arayüz kabuğu (`main_window.py`'nin menü/eylem/çoklu belge yarısı) | **bitti** — B1 (`pdftouch-app`) |
-| Arayüzün geri kalanı (`ui/`, ~5.000 satır) | **%0** — B2–B8 |
+| Sayfa görünümü (`ui/page_view.py`, 741 satır) | **bitti** — B2 (sürekli kaydırma hariç) |
+| Arayüzün geri kalanı (`ui/`, ~4.200 satır) | **%0** — B3–B8 |
 | **Toplam** | kabaca **%47** |
 
 Satır sayısı yanıltıcı olabilir: çekirdek işin **zor** kısmıydı (içerik akışı cerrahisi,
@@ -343,7 +379,7 @@ var; her biri tek satırlık yeniden üretme komutuyla.
 ## Nasıl doğrulanır
 
 ```
-Derle.bat                                     (fmt + clippy -D warnings + 411 test + release + programı açar)
+Derle.bat                                     (fmt + clippy -D warnings + 443 test + release + programı açar)
 python tools\karsilastir_lexer.py       %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_yorumlayici.py %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_editor.py      %TEMP%\pdftouch-dogrulama

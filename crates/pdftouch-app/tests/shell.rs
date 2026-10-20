@@ -223,3 +223,170 @@ fn content_streams(shell: &mut Shell) -> Vec<Vec<u8>> {
         })
         .collect()
 }
+
+// ---------------------------------------------------------------------- the page view
+
+/// A shell whose one page holds two rectangles, or `None` when `pdfium.dll` is missing
+/// (without the renderer no object can be selected, so there is nothing to test).
+fn with_two_rectangles() -> Option<Shell> {
+    let mut shell = Shell::new();
+    shell.new_document(PageSize::A4).expect("a new document");
+    let open = shell.current_mut().expect("it is shown");
+    open.document
+        .edit(0, |editor| {
+            editor.append(b"0 0 1 rg 100 100 50 50 re f 1 0 0 rg 300 300 80 40 re f")
+        })
+        .expect("the rectangles are drawn");
+    shell.editable().then_some(shell)
+}
+
+#[test]
+fn zoom_is_kept_per_document_and_inside_its_range() {
+    let (mut shell, _) = saved("zoom", 1);
+    assert_eq!(shell.zoom(), 1.0);
+    shell.set_zoom(2.0);
+    assert_eq!(shell.zoom(), 2.0);
+    shell.set_zoom(1000.0);
+    assert_eq!(shell.zoom(), pdftouch_app::view::ZOOM_MAX);
+
+    shell.new_document(PageSize::A4).expect("a second document");
+    assert_eq!(shell.zoom(), 1.0, "a new document starts at its own size");
+    shell.switch_to(0);
+    assert_eq!(shell.zoom(), pdftouch_app::view::ZOOM_MAX);
+}
+
+#[test]
+fn a_blind_page_has_nothing_to_select() {
+    // without the renderer nothing is editable, whatever is asked
+    let mut shell = Shell::new();
+    shell.new_document(PageSize::A4).expect("a new document");
+    if shell.editable() {
+        return; // pdfium.dll is there: the next tests cover this
+    }
+    shell.select(&[0, 1]);
+    assert!(shell.selection().is_empty());
+    shell.select_all();
+    assert!(shell.selection().is_empty());
+}
+
+#[test]
+fn the_selection_is_sorted_and_only_holds_objects_that_exist() {
+    let Some(mut shell) = with_two_rectangles() else {
+        eprintln!("pdfium.dll yok, bu test atlandi (vendor/pdfium.dll)");
+        return;
+    };
+    shell.select(&[1, 0, 1, 7]);
+    assert_eq!(shell.selection(), &[0, 1]);
+    shell.deselect();
+    assert!(shell.selection().is_empty());
+    shell.select_all();
+    assert_eq!(shell.selection(), &[0, 1]);
+}
+
+#[test]
+fn a_switched_off_kind_leaves_the_selection_and_cannot_come_back_in() {
+    let Some(mut shell) = with_two_rectangles() else {
+        eprintln!("pdfium.dll yok, bu test atlandi (vendor/pdfium.dll)");
+        return;
+    };
+    shell.select_all();
+    shell.toggle_kind(pdftouch_core::kinds::Kind::Path);
+    assert!(shell.selection().is_empty(), "both are paths");
+    shell.select_all();
+    assert!(shell.selection().is_empty());
+    shell.show_all_kinds();
+    shell.select_all();
+    assert_eq!(shell.selection().len(), 2);
+}
+
+#[test]
+fn tab_walks_through_the_objects_and_wraps_round() {
+    let Some(mut shell) = with_two_rectangles() else {
+        eprintln!("pdfium.dll yok, bu test atlandi (vendor/pdfium.dll)");
+        return;
+    };
+    shell.step_selection(1);
+    assert_eq!(shell.selection(), &[0]);
+    shell.step_selection(1);
+    assert_eq!(shell.selection(), &[1]);
+    shell.step_selection(1);
+    assert_eq!(shell.selection(), &[0], "after the last comes the first");
+    shell.step_selection(-1);
+    assert_eq!(shell.selection(), &[1], "before the first comes the last");
+}
+
+#[test]
+fn moving_the_selection_is_one_undo_step_and_moves_only_what_is_selected() {
+    let Some(mut shell) = with_two_rectangles() else {
+        eprintln!("pdfium.dll yok, bu test atlandi (vendor/pdfium.dll)");
+        return;
+    };
+    let before = shell.layout().expect("a page").bounds;
+    assert!(
+        shell.move_selection(5.0, 5.0).is_err(),
+        "nothing is selected"
+    );
+
+    shell.select(&[0]);
+    shell.move_selection(10.0, -20.0).expect("it moves");
+    let after = shell.layout().expect("a page").bounds;
+    assert_eq!(after.len(), 2, "no object is lost or added");
+    let shift = |old: [f64; 4], new: [f64; 4]| -> Vec<f64> {
+        old.iter().zip(new).map(|(old, new)| new - old).collect()
+    };
+    let moved = shift(before[0], after[0]);
+    assert!(
+        (moved[0] - 10.0).abs() < 0.01 && (moved[2] - 10.0).abs() < 0.01,
+        "{moved:?}"
+    );
+    assert!(
+        (moved[1] + 20.0).abs() < 0.01 && (moved[3] + 20.0).abs() < 0.01,
+        "{moved:?}"
+    );
+    assert_eq!(after[1], before[1], "the other rectangle stayed");
+    assert_eq!(shell.selection(), &[0], "the selection survives a move");
+
+    shell.undo().expect("it undoes");
+    assert_eq!(shell.layout().expect("a page").bounds, before);
+}
+
+#[test]
+fn a_resize_scales_about_the_matrix_it_is_given() {
+    let Some(mut shell) = with_two_rectangles() else {
+        eprintln!("pdfium.dll yok, bu test atlandi (vendor/pdfium.dll)");
+        return;
+    };
+    let before = shell.layout().expect("a page").bounds;
+    // double the first rectangle about its own lower left corner (100, 100)
+    let matrix = pdftouch_core::matrix::Matrix::new(2.0, 0.0, 0.0, 2.0, -100.0, -100.0);
+    shell.resize_object(0, matrix).expect("it resizes");
+    let after = shell.layout().expect("a page").bounds;
+    let width = |b: [f64; 4]| b[2] - b[0];
+    assert!(
+        (width(after[0]) - 2.0 * width(before[0])).abs() < 0.01,
+        "{after:?}"
+    );
+    assert!(
+        (after[0][0] - before[0][0]).abs() < 0.01,
+        "the anchor stayed"
+    );
+    assert_eq!(after[1], before[1]);
+}
+
+#[test]
+fn changing_page_or_turning_it_drops_the_selection() {
+    let Some(mut shell) = with_two_rectangles() else {
+        eprintln!("pdfium.dll yok, bu test atlandi (vendor/pdfium.dll)");
+        return;
+    };
+    shell.insert_page().expect("a page is inserted");
+    shell.go_page(0);
+    shell.select(&[0]);
+    assert_eq!(shell.selection(), &[0]);
+    shell.rotate_page(90).expect("it turns");
+    assert!(shell.selection().is_empty());
+    shell.select(&[0]);
+    shell.go_page(1);
+    shell.go_page(0);
+    assert!(shell.selection().is_empty());
+}
