@@ -74,7 +74,7 @@ dosyası, aşağıda).
 | B4/3 sayfa diyalogları (sil, döndür, taşı, içe/dışa aktar, yerleşim, yeni sayfa) | **bitti** | `2aa7f0d` | 8 sayfa testi; hepsi tek geri alma adımı |
 | B4/4 görüntü ekleme (dosyadan, panodan) + B0/2b | **bitti** | `9471f88` | 8 JPEG-başlık/yerleştirme + 15 PNG/DIB/XObject + 6 shell testi; PDFium ile gerçekten çizildiği pikselle denendi |
 | B7 pano ve kabuk (kopyala/kes/yapıştır, düz metin, "ile aç") | **bitti** | `72181bd` | `clip.rs` küçük-PDF turu (kesik girdiyle), 6 pano testi, gerçek Windows panosu turu elle (`--ignored`) |
-| B3 paneller (küçük resimler F3, özellik ağacı F4) | **bitti** | `B3COMMIT` | 21 panel testi (aritmetik, satırlar, satır düzenleme, çizim); pencere gözle denendi (3 sayfalık örnek) |
+| B3 paneller (küçük resimler F3, özellik ağacı F4) | **bitti** | `eaab398` | 21 panel testi (aritmetik, satırlar, satır düzenleme, çizim); pencere gözle denendi (3 sayfalık örnek) |
 | **B5, B6, B8 arayüz** | **B5 sırada** | — | ayarlar, yazdırma, paketleme |
 | Avare AV-1…AV-7 | **bitti** | `ff3fcea`, `95faa1a` | `pdftouch-print`, `pdftouch-settings`, `pagerange`, ikon iskeleti |
 
