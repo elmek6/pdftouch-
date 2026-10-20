@@ -94,7 +94,7 @@ Bu işin açtığı tek uç: `str.strip()` ile `str::trim`'in boşluk kümesi fa
 
 ### AV-8 — `tools/karsilastir_sayfa_araligi.py` · kolay
 
-**Durum: boş**
+**Durum: alındı (Copilot)**
 
 `pagerange.rs`'in Python karşılığı (`ui/document.py` içindeki `parse_page_range`,
 `PageSize`, `Anchor`, `InfoField`) hiç betikle karşılaştırılmadı; AV-3'te elle
