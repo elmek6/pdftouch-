@@ -135,6 +135,20 @@ python tools\karsilastir_render.py %TEMP%\pdftouch-dogrulama
 ```
 Beklenen çıktı: `14 vaka, 273 satır` + `FARK YOK`. `vendor/pdfium.dll` gerekir.
 
+`karsilastir_sayfa_araligi.py` `parse_page_range` için kodla üretilen aralıkları
+1/3/50 sayfalı belgelerde karşılaştırır; başarılı sonuçlarda sayfa dizisi, başarısız
+sonuçlarda yalnızca hata olup olmadığı kıyaslanır. Ayrıca `PageSize` ölçülerinin ham
+bitlerini ve etiketlerini, `Anchor`/`InfoField` adlarını ve bilgi alanlarının PDF
+anahtarlarını doğrular. U+001C–U+001F ile başlayan dört durum her sayfa sayısında
+Python `str.strip()` ile Rust `str::trim()` farkı olarak bilinen sapma kümesinde
+tutulur; PDF veya dış dosya kullanılmaz.
+
+```
+python tools\karsilastir_sayfa_araligi.py
+```
+Beklenen çıktı: `51 vaka, 66 satir` + `bilinen sapma (13. sapma): 12 satir, 12 vaka`
++ `GERCEK FARK YOK`.
+
 ## Son doğrulama turu (2026-10-18)
 
 Sekiz betik sırasıyla çalıştırıldı; tümü `exit=0` ile tamamlandı. Bilinen sapmalar ayrı
