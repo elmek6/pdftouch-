@@ -20,9 +20,11 @@ use crate::render::Render;
 use crate::view;
 
 mod objects;
+mod pages;
 mod tools;
 
 pub use objects::{ObjectEdit, ObjectInfo};
+pub use pages::{BoxLayout, Position, Scope, SourceFile};
 use tools::Tools;
 pub use tools::{FaceId, NewText, TEXT_SIZES, TextStyle, Tool, system_font_folder};
 

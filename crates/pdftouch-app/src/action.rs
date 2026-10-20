@@ -662,6 +662,12 @@ impl Action {
             | Self::AddLine
             | Self::AddRectangle
             | Self::DeleteObject
+            | Self::DeletePages
+            | Self::RotatePages
+            | Self::MovePage
+            | Self::ImportPages
+            | Self::ExportPages
+            | Self::Layout
             | Self::EditObject
             | Self::FillColor
             | Self::StrokeColor

@@ -18,6 +18,7 @@ use pdftouch_core::pagerange::PageSize;
 
 use crate::action::{Action, Availability, Chord, Key};
 use crate::colour;
+use crate::dialogs::{PageDialog, PageKind};
 use crate::icons::{self, IconSize};
 use crate::menu::{CONTEXT_MENU, EDIT_BAR, Entry, Menu, STANDARD_BAR};
 use crate::pageview::{Fit, PageView};
@@ -88,6 +89,8 @@ enum Dialog {
     EditObject(Box<EditObjectState>),
     /// Object > Fill Color / Stroke Color.
     Color(ColorState),
+    /// One of the Document menu's page windows.
+    Page(Box<PageDialog>),
 }
 
 /// What the Edit Object window is showing.
@@ -282,7 +285,9 @@ impl PdfTouch {
             }
             Action::Undo => open.is_some_and(|open| open.document.can_undo()),
             Action::Redo => open.is_some_and(|open| open.document.can_redo()),
-            Action::DeletePage => open.is_some_and(|open| open.document.page_count() > 1),
+            Action::DeletePage | Action::DeletePages | Action::MovePage => {
+                open.is_some_and(|open| open.document.page_count() > 1)
+            }
             Action::FirstPage | Action::PreviousPage => open.is_some_and(|open| open.page > 0),
             Action::NextPage | Action::LastPage => {
                 open.is_some_and(|open| open.page + 1 < open.document.page_count())
@@ -329,10 +334,20 @@ impl PdfTouch {
             Action::NextPage => self.shell.step_page(1),
             Action::LastPage => self.shell.go_page(usize::MAX),
             Action::GoToPage => self.focus_page_box = true,
-            Action::InsertPage => {
-                let outcome = self.shell.insert_page();
-                self.shell.report(outcome);
+            Action::InsertPage => self.open_page_dialog(PageKind::Insert),
+            Action::DeletePages => {
+                if self.shell.page_count() < 2 {
+                    self.shell
+                        .say("The document has only one page; it cannot be deleted.");
+                } else {
+                    self.open_page_dialog(PageKind::Delete);
+                }
             }
+            Action::RotatePages => self.open_page_dialog(PageKind::Rotate),
+            Action::ExportPages => self.open_page_dialog(PageKind::Export),
+            Action::Layout => self.open_page_dialog(PageKind::Layout),
+            Action::MovePage => self.open_page_dialog(PageKind::Move),
+            Action::ImportPages => self.import_dialog(),
             Action::DeletePage => {
                 let outcome = self.shell.delete_page();
                 self.shell.report(outcome);
@@ -416,6 +431,37 @@ impl PdfTouch {
                     ));
                 }
             }
+        }
+    }
+
+    /// Open one of the Document menu's page windows.
+    fn open_page_dialog(&mut self, kind: PageKind) {
+        if let Some(dialog) = PageDialog::new(kind, &mut self.shell) {
+            self.dialog = Some(Dialog::Page(Box::new(dialog)));
+        }
+    }
+
+    /// Document > Import Page(s): choose the file, then ask which of its pages.
+    fn import_dialog(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("PDF documents", &["pdf"])
+            .pick_file()
+        else {
+            return;
+        };
+        match self.shell.inspect_pdf(&path) {
+            Ok(source) => self.open_page_dialog(PageKind::Import(path, source)),
+            Err(error) => self.shell.say(error),
+        }
+    }
+
+    /// The page window that is open, drawn; it is dropped once it has been answered.
+    fn page_dialog(&mut self, ctx: &egui::Context) {
+        let Some(Dialog::Page(mut dialog)) = self.dialog.take() else {
+            return;
+        };
+        if dialog.show(ctx, &mut self.shell) {
+            self.dialog = Some(Dialog::Page(dialog));
         }
     }
 
@@ -872,13 +918,14 @@ impl PdfTouch {
             Some(Dialog::AddText(_)) => return self.add_text_dialog(ctx),
             Some(Dialog::EditObject(_)) => return self.edit_object_dialog(ctx),
             Some(Dialog::Color(_)) => return self.color_dialog(ctx),
+            Some(Dialog::Page(_)) => return self.page_dialog(ctx),
             _ => {}
         }
         let Some(dialog) = &self.dialog else {
             return;
         };
         match dialog {
-            Dialog::AddText(_) | Dialog::EditObject(_) | Dialog::Color(_) => {}
+            Dialog::AddText(_) | Dialog::EditObject(_) | Dialog::Color(_) | Dialog::Page(_) => {}
             Dialog::Shortcuts => {
                 let mut close = false;
                 egui::Modal::new(Id::new("shortcuts")).show(ctx, |ui| {

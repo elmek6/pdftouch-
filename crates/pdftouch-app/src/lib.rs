@@ -21,6 +21,7 @@
 pub mod action;
 pub mod app;
 pub mod colour;
+pub mod dialogs;
 pub mod icons;
 mod icons_data;
 pub mod menu;
