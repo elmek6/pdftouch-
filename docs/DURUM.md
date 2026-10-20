@@ -1,7 +1,8 @@
 # DURUM — nerede kaldık (2026-10-20, B2 sayfa görünümü bitti)
 
 Yeni bir oturum bu dosyayı okuyarak kaldığı yerden devam edebilir. Sıra:
-**.claude/CLAUDE.md** (kurallar ve 7 değişmez) → **bu dosya** (durum + açık kalemler)
+**AGENTS.md** (kurallar, öncelik sırası, katmanlar, 7 değişmez; `.claude/CLAUDE.md` ona
+işaret eder) → **bu dosya** (durum + açık kalemler)
 → **RUST_GECIS.md** (kalan aşamaların şartnamesi) → **tools/README.md** (doğrulama).
 Paralel agent'lara verilebilecek küçük işler ve tarifleri: **avare.md** (AV-8…AV-17).
 
@@ -209,7 +210,8 @@ görüntü dosyasını kare başına bir sayfa olan PDF gibi göstermek) da bu i
 ```
 Derle.bat                       fmt + clippy + test + release; exe gelince kısayolları yeniler
 Cargo.toml / Cargo.lock         workspace (edition 2024, resolver 3), lock commit edilir
-.claude/CLAUDE.md               kurallar ve 7 değişmez
+AGENTS.md                       kurallar, öncelik, katmanlar, 7 değişmez (tek talimat kaynağı)
+.claude/CLAUDE.md               yalnızca AGENTS.md'yi içe aktarır
 docs/DURUM.md                   bu dosya: durum + açık kalemler + bilinen sapmalar
 docs/RUST_GECIS.md              kalan aşamaların şartnamesi (B0/4–B8)
 docs/avare.md                   paralel agent'lara verilebilecek küçük işler
@@ -257,8 +259,44 @@ Python tarafında program kodu ~8.075 satır (çekirdek 2.121 + arayüz 5.944 + 
 Satır sayısı yanıltıcı olabilir: çekirdek işin **zor** kısmıydı (içerik akışı cerrahisi,
 font gömme, 7 değişmez), arayüz hacimli ama daha düz bir iş.
 
+## Maliyet (geçişin ölçümü — her aşama sonunda güncelle)
+
+Projenin amacı bir de Python → Rust maliyetini görmek. Rust satırları **boş satır ve
+belge yorumu dahil**, `src/` içindeki `#[cfg(test)]` blokları dahil (`missing_docs`
+uyarısı yorumu çoğaltır); bu yüzden Python ile satır satıra karşılaştırma kaba bir
+göstergedir. Ölçüm 2026-10-20, B2 sonrası.
+
+| Crate (katman) | `src/` | `tests/` | Python karşılığı |
+|---|---:|---:|---|
+| `pdftouch-core` (L0) | 6.926 | 4.176 | çekirdek ~2.121 |
+| `pdftouch-print`, `-settings` (L0) | 549 | 370 | `printing.py` + `settings.py` ~286 |
+| `pdftouch-pdf` (L1) | 2.304 | 1.408 | pikepdf'in yaptığı işin yerini alan nesne modeli (Python'da yok) |
+| `pdftouch-doc` (L2) | 697 | 760 | `document.py` |
+| `pdftouch-pdfium` (L3) | 443 | 356 | `document.py`'nin PDFium yarısı |
+| `pdftouch-app` (L4) | 3.721 | 1.126 | `main_window.py` + `page_view.py` (+ ~4.200 satır arayüz henüz yok) |
+| **Toplam** | **14.640** | **8.196** | Python ~8.075 satır program |
+
+Dağıtım boyutu: Rust `pdftouch.exe` ~7,7 MB + `pdfium.dll` ~7,3 MB (≈15 MB);
+Python `dist/PDFTouch` ~152 MB (PyInstaller, Qt dahil). Çözümleme 3,2×, düzenleme 9,1×
+hızlı (A5). **Gözlem:** Rust'ta çekirdek ucuz ve doğrulanabilir çıktı, pahalı kalem
+arayüz (egui'de her şey elle kurulur: ikon, tema, tuval, diyalog).
+
 ## Açık kalemler
 
+- **Görünüm cilası (kullanıcı şikâyeti, 2026-10-20):** `egui` varsayılan teması "eski"
+  görünüyor. Segoe UI fontu (Türkçe karakter), DPI ölçeği, tema ve boşluklar
+  ayarlanmadı; `set_visuals`/`set_fonts` çağrısı yok. B3 ile birlikte ya da hemen
+  öncesinde yapılmalı.
+- **İkonlar:** `assets/icons/` boş. FatCow dosyalarını kullanıcı koyar (internetten
+  indirmek yasak); koyulunca araç çubuğu metin düğmeleri yerine ikon çizer
+  (`Action::icon()` adları hazır). Kullanıcı karar verene kadar metin düğmeleri kalır.
+- **Çökmeme borcu (AGENTS.md 2. öncelik):** üretim kodunda yaklaşık 20 `expect()` var
+  (`shell.rs` ×9 "a document is open", `pageview.rs`, `clipboard.rs` ×3, `editor.rs` ×2,
+  `matrix.rs`, `truetype.rs`, `pdftouch-doc/src/lib.rs`, `pdftouch-pdfium/src/lib.rs`).
+  Hepsi bir ön koşula dayanıyor ama bozuk girdide ya da yarış durumunda düşürür.
+  Hedef: `Result`/`Option` ile taşımak, sonra `clippy::unwrap_used` + `expect_used`
+  kuralını `warn` olarak çalışma alanı lint'ine eklemek (`allow-*-in-tests` ile).
+  Avare iş olarak `docs/avare.md`'de (AV-18).
 - **B0/2b:** görüntü XObject'i (`image_xobject`) + `imagedoc.py`; çözücü kararı açık.
 - **B5:** ayarların depolaması (`%LOCALAPPDATA%` dosyası + `QSettings` devralma) —
   `pdftouch-settings` yalnızca anahtar adlarını ve tiplerini tutuyor.

@@ -1,7 +1,7 @@
 # Şartname — kalan aşamalar (B2 → B8)
 
 Bu dosya sohbet özeti değil, **uygulanacak iş emridir**. Kurallar ve 7 değişmez
-`.claude/CLAUDE.md`'de, nerede kaldığımız `docs/DURUM.md`'de. Aşamalar **sırayla**
+`AGENTS.md`'de, nerede kaldığımız `docs/DURUM.md`'de. Aşamalar **sırayla**
 uygulanır, aşama bitmeden sonrakine geçilmez; her aşama kendi commit'i olur.
 
 2026-10-18'de bu dosyadan **biten aşamaların şartnamesi çıkarıldı** (A0–A5 ve B0/1–B0/4:

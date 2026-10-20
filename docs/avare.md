@@ -16,7 +16,7 @@ kaydırma için) kaldı. Ana oturumla **aynı dosyaya dokunmazlar**.
 
 ## Kurallar (bir işe başlamadan önce oku, hepsi zorunlu)
 
-1. **Önce şunları oku:** `.claude/CLAUDE.md` (kurallar ve 7 değişmez) →
+1. **Önce şunları oku:** `AGENTS.md` (kurallar, öncelik sırası, katmanlar, 7 değişmez) →
    `docs/DURUM.md` (nerede kaldığımız, açık kalemler, bilinen sapmalar).
    Kalan aşamaların şartnamesi `docs/RUST_GECIS.md`, doğrulama betikleri
    `tools/README.md`.
@@ -26,7 +26,9 @@ kaydırma için) kaldı. Ana oturumla **aynı dosyaya dokunmazlar**.
    `Durum: bitti (<commit>)` yap. İki agent aynı işe girmesin.
 4. **Yalnızca işin "Dokunulacak dosyalar" listesindeki dosyalara dokun.** Başka bir
    dosyayı değiştirmen gerekiyorsa işi bırak ve nedenini yaz. Kök `Cargo.toml`'da
-   yalnızca `members` satırına dokunulabilir.
+   yalnızca `members` satırına dokunulabilir. **Yeni crate açarsan** katmanını
+   `AGENTS.md` tablosuna **ve** `crates/pdftouch-app/tests/layers.rs`'e de yaz
+   (ikisi izinli); yazmazsan `every_crate_is_in_the_table` testi kırılır.
 5. **Proje klasörünün dışına çıkma.** Tek izinli istisna: Python sürümünü **okumak**
    (`C:\DEPO-1\FIXED\pl\Phyton\PDFTouch`). Oraya **yazmak yasak**. Başka klasörde
    arama, internetten font/PDF/ikon/DLL indirme **yasak**. Örnek dosya gerekiyorsa
@@ -376,6 +378,35 @@ AV-16'dan bağımsızdır (ayrı dosya, ayrı modül).
 **Dokunulacak dosyalar:** `crates/pdftouch-view/src/strip.rs` (+ gerekiyorsa crate'in
 kendisi ve kök `Cargo.toml`'un `members` satırı), `crates/pdftouch-view/tests/`,
 `tools/karsilastir_serit.py`, `tools/README.md`, `docs/avare.md`.
+
+---
+
+### AV-18 — üretim kodundaki `expect()` borcu (çökmeme kuralı) · küçük
+
+**Durum: boş**
+
+`AGENTS.md`'nin 2. önceliği "asla çökme". Üretim kodunda yaklaşık 12 `expect()` kaldı
+(`pdftouch-app` hariç — orası ana oturumun):
+
+- `crates/pdftouch-core/src/clipboard.rs` (3: satır ~149, ~243, ~262)
+- `crates/pdftouch-core/src/editor.rs` (2: ~813, ~923)
+- `crates/pdftouch-core/src/truetype.rs` (~98)
+- `crates/pdftouch-doc/src/lib.rs` (~272)
+- `crates/pdftouch-pdfium/src/lib.rs` (~191)
+
+`matrix.rs:201` bir test içinde, dokunma. Satır numaraları kayabilir: `expect(` ara.
+
+- Her biri bir ön koşula dayanıyor ("editör az önce eklendi", "kesin boş numara var").
+  Ön koşulu **kanıtlayan** yapıya geç (`let Some(x) = ... else { return ... }`,
+  `?`, ya da değeri tipte taşıyıp `Option`'ı hiç oluşturmama). Mümkünse `Result`
+  tipini genelleme; kamuya açık imza değişecekse **dur** ve "Takıldı"ya yaz.
+- Davranış **bire bir aynı** kalmalı: karşılaştırma betikleri (`tools/`) ve testler
+  `FARK YOK` demeli. Hata yoluna ulaşılamıyorsa bile o yol için bir birim test yaz.
+- Bitince çalışma alanı `Cargo.toml` lint'ine `unwrap_used = "warn"` ve
+  `expect_used = "warn"` **ekleme** — `pdftouch-app` hâlâ ihlal ediyor ve `Derle.bat`
+  `-D warnings` ile kırılır. Yalnızca "Takıldı"ya kalan app ihlallerini yaz.
+
+**Dokunulacak dosyalar:** yukarıdaki beş `src` dosyası, ilgili `tests/`, `docs/avare.md`.
 
 ---
 
