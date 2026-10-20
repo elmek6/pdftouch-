@@ -262,14 +262,13 @@ impl<V: Viewer> Document<V> {
 
     /// The editor over one page, built on first use and kept until a page operation.
     pub fn editor(&mut self, page: usize) -> Result<&mut PageEditor<PageSurface>> {
-        if !self.editors.contains_key(&page) {
-            let editor = self.file.editor(page)?;
-            self.editors.insert(page, editor);
+        match self.editors.entry(page) {
+            std::collections::btree_map::Entry::Occupied(entry) => Ok(entry.into_mut()),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                let editor = self.file.editor(page)?;
+                Ok(entry.insert(editor))
+            }
         }
-        Ok(self
-            .editors
-            .get_mut(&page)
-            .expect("the editor was just inserted"))
     }
 
     /// Write every editor's bytes into the file, which is what a save or a render sees.

@@ -78,7 +78,7 @@ fn clamped(data: &[u8], offset: usize, length: usize) -> &[u8] {
 }
 
 fn u16(data: &[u8], at: usize) -> Result<u16> {
-    Ok(u16::from_be_bytes(*first_chunk(strict(data, at, 2)?)))
+    Ok(u16::from_be_bytes(*first_chunk(strict(data, at, 2)?)?))
 }
 
 fn i16(data: &[u8], at: usize) -> Result<i16> {
@@ -86,7 +86,7 @@ fn i16(data: &[u8], at: usize) -> Result<i16> {
 }
 
 fn u32(data: &[u8], at: usize) -> Result<u32> {
-    Ok(u32::from_be_bytes(*first_chunk(strict(data, at, 4)?)))
+    Ok(u32::from_be_bytes(*first_chunk(strict(data, at, 4)?)?))
 }
 
 fn i32(data: &[u8], at: usize) -> Result<i32> {
@@ -94,8 +94,8 @@ fn i32(data: &[u8], at: usize) -> Result<i32> {
 }
 
 /// The fixed-size head of a slice `strict` already measured.
-fn first_chunk<const N: usize>(data: &[u8]) -> &[u8; N] {
-    data.first_chunk::<N>().expect("strict checked the length")
+fn first_chunk<const N: usize>(data: &[u8]) -> Result<&[u8; N]> {
+    data.first_chunk::<N>().ok_or(TrueTypeError::Truncated)
 }
 
 // --------------------------------------------------------------------------- directory

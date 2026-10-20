@@ -17,7 +17,7 @@
 use std::ops::Range;
 
 use crate::fonts::{CodeBytes, FontInfo, MissingGlyphs, REPLACEMENT};
-use crate::interpreter::{GState, Interpreter, PageObject, Resources};
+use crate::interpreter::{GState, Interpreter, ObjectData, PageObject, Resources, TextObject};
 use crate::kinds::Kind;
 use crate::lexer::{
     ContentError, DELIMITERS, Instruction, Name, Object, PdfString, WHITESPACE, op, tokenize,
@@ -703,7 +703,7 @@ impl<M: PageModel> PageEditor<M> {
         let layout_changed =
             edit.move_by.is_some() || new_raw.is_some() || metrics_changed || leading_moves;
         if text_object.followers && layout_changed {
-            post.push(restore_text_position(&object)?);
+            post.push(restore_text_position(text_object, state)?);
         }
 
         let mut parts = lead;
@@ -809,8 +809,7 @@ impl<M: PageModel> PageEditor<M> {
     pub fn delete_object(&mut self, index: usize) -> Result<()> {
         let object = self.object(index)?.clone();
         match &object.data {
-            _ if object.kind() == Kind::Text => {
-                let text = object.text().expect("text object");
+            ObjectData::Text(text) => {
                 let instruction = self.instructions[object.first].clone();
                 let mut parts: Vec<Vec<u8>> = Vec::new();
                 if instruction.op == "'" {
@@ -919,23 +918,16 @@ fn change(
 }
 
 /// Instructions that put the text position back where the following text expects it.
-fn restore_text_position(object: &PageObject) -> Result<Vec<u8>> {
-    let text = object.text().expect("text object");
+fn restore_text_position(text: &TextObject, state: &GState) -> Result<Vec<u8>> {
     let (Some(h0), Some(advance)) = (text.h0, text.advance) else {
         return Err(EditError::UnknownWidths {
-            font: Some(
-                object
-                    .state
-                    .font
-                    .clone()
-                    .unwrap_or_else(|| "None".to_owned()),
-            ),
+            font: Some(state.font.clone().unwrap_or_else(|| "None".to_owned())),
         });
     };
     let mut parts = vec![matrix_op(text.tlm, "Tm")];
     let offset = h0 + advance;
     if offset.abs() > 1e-9 {
-        let scale = object.state.font_size * object.state.hscale / 100.0;
+        let scale = state.font_size * state.hscale / 100.0;
         if scale == 0.0 {
             return Err(EditError::ZeroFontSize);
         }

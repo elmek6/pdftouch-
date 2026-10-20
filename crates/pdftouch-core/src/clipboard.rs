@@ -23,7 +23,7 @@ use std::ops::Range;
 use crate::editor::{
     EditError, NewObject, PageEditor, PageModel, ResourceCategory, Result, matrix_op,
 };
-use crate::interpreter::Operator;
+use crate::interpreter::{ObjectData, Operator};
 use crate::kinds::Kind;
 use crate::lexer::{Instruction, Name, Object, op, tokenize};
 use crate::matrix::{IDENTITY, Matrix};
@@ -144,9 +144,8 @@ pub fn snippet<M: PageModel>(editor: &PageEditor<M>, index: usize) -> Result<Vec
     parts.push(state.fill_restore());
     parts.push(state.stroke_restore());
 
-    match object.kind() {
-        Kind::Text => {
-            let text = object.text().expect("a text object has text");
+    match &object.data {
+        ObjectData::Text(text) => {
             let font = state
                 .font
                 .clone()
@@ -179,7 +178,7 @@ pub fn snippet<M: PageModel>(editor: &PageEditor<M>, index: usize) -> Result<Vec
             }
             parts.push(b"ET".to_vec());
         }
-        Kind::Path if object.has_clip() => {
+        ObjectData::Path(_) if object.has_clip() => {
             // copy the visible painting only, not the clipping effect
             parts.push(without_clip_operators(
                 &editor.bytes(object.first, object.last),
@@ -207,7 +206,7 @@ fn without_clip_operators(body: &[u8], instructions: &[Instruction]) -> Vec<u8> 
 // ---------------------------------------------------------------------- references
 
 /// The resource one instruction names, if it names one.
-fn reference(instruction: &Instruction) -> Option<(usize, ResourceCategory)> {
+fn reference(instruction: &Instruction) -> Option<(usize, ResourceCategory, &str)> {
     let operands = &instruction.operands;
     let first_name = || operands.first()?.as_name();
     let category = match instruction.op.as_str() {
@@ -219,8 +218,8 @@ fn reference(instruction: &Instruction) -> Option<(usize, ResourceCategory)> {
         // a pattern is the last operand, after the colour components
         "scn" | "SCN" => {
             let last = operands.len().checked_sub(1)?;
-            operands[last].as_name()?;
-            return Some((last, ResourceCategory::Pattern));
+            let name = operands[last].as_name()?;
+            return Some((last, ResourceCategory::Pattern, name));
         }
         _ => return None,
     };
@@ -228,22 +227,21 @@ fn reference(instruction: &Instruction) -> Option<(usize, ResourceCategory)> {
     if category == ResourceCategory::ColorSpace && DEVICE_SPACES.contains(&name) {
         return None;
     }
-    Some((0, category))
+    Some((0, category, name))
 }
 
 /// Every resource a body names, in the order it first names them.
 pub fn references(body: &[u8]) -> Result<Vec<(ResourceCategory, String)>> {
     let mut out: Vec<(ResourceCategory, String)> = Vec::new();
     for instruction in tokenize(body)? {
-        let Some((at, category)) = reference(&instruction) else {
+        let Some((_, category, name)) = reference(&instruction) else {
             continue;
         };
-        let name = instruction.operands[at]
-            .as_name()
-            .expect("reference checked the operand")
-            .to_owned();
-        if !out.contains(&(category, name.clone())) {
-            out.push((category, name));
+        if !out
+            .iter()
+            .any(|(known_category, known_name)| *known_category == category && known_name == name)
+        {
+            out.push((category, name.to_owned()));
         }
     }
     Ok(out)
@@ -256,10 +254,29 @@ pub fn free_clip_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
     if !taken(name) {
         return name.to_owned();
     }
-    (1usize..)
-        .map(|n| format!("{name}_c{n}"))
-        .find(|candidate| !taken(candidate))
-        .expect("there is always a free number")
+    let mut digits = vec![1u8];
+    loop {
+        let mut suffix = String::with_capacity(digits.len());
+        for digit in digits.iter().rev() {
+            suffix.push(char::from(b'0' + digit));
+        }
+        let candidate = format!("{name}_c{suffix}");
+        if !taken(&candidate) {
+            return candidate;
+        }
+        let mut carry = true;
+        for digit in &mut digits {
+            if *digit < 9 {
+                *digit += 1;
+                carry = false;
+                break;
+            }
+            *digit = 0;
+        }
+        if carry {
+            digits.push(1);
+        }
+    }
 }
 
 /// Rename the resources a body names; an instruction that names none keeps its bytes.
@@ -267,8 +284,7 @@ pub fn rewrite(body: &[u8], renames: &[Rename]) -> Result<Vec<u8>> {
     let mut out: Vec<Vec<u8>> = Vec::new();
     for instruction in tokenize(body)? {
         let raw = body[instruction.start..instruction.end].to_vec();
-        let renamed = reference(&instruction).and_then(|(at, category)| {
-            let name = instruction.operands[at].as_name()?;
+        let renamed = reference(&instruction).and_then(|(at, category, name)| {
             let rename = renames
                 .iter()
                 .find(|rename| rename.category == category && rename.from == name)?;

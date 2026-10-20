@@ -224,6 +224,15 @@ fn a_taken_name_is_numbered_until_it_is_free() {
 }
 
 #[test]
+fn a_free_name_counter_carries_into_more_digits() {
+    assert_eq!(
+        free_clip_name("F1", |name| name == "F1"
+            || (1..=9).any(|n| name == format!("F1_c{n}"))),
+        "F1_c10"
+    );
+}
+
+#[test]
 fn renaming_touches_only_the_named_resource_of_the_named_bucket() {
     let renamed = rewrite(
         b"/F1 12 Tf /F1 Do /GS0 gs",

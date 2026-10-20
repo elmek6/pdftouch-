@@ -178,17 +178,18 @@ impl<'a> PdfiumViewer<'a> {
     /// `file` is asked only for what PDFium cannot answer: the page dictionary a blank,
     /// read-only page is sized from.
     pub fn layout(&mut self, page: usize, file: &PdfFile) -> &PageLayout {
-        if !self.layouts.contains_key(&page) {
-            let layout = self.read_layout(page).unwrap_or_else(|error| {
-                let mut fallback = fallback_layout(file, page);
-                fallback.error = Some(error);
-                fallback
-            });
-            self.layouts.insert(page, layout);
+        match self.layouts.entry(page) {
+            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                let layout = Self::read_layout(self.document.as_ref(), &self.overlays, page)
+                    .unwrap_or_else(|error| {
+                        let mut fallback = fallback_layout(file, page);
+                        fallback.error = Some(error);
+                        fallback
+                    });
+                entry.insert(layout)
+            }
         }
-        self.layouts
-            .get(&page)
-            .expect("the layout was just put there")
     }
 
     /// The displayed size of a page in points, rotation applied.
@@ -232,19 +233,16 @@ impl<'a> PdfiumViewer<'a> {
 
     /// The page as PDFium holds it right now: its overlay, or the page of the whole file.
     fn pdfium_page(&self, page: usize) -> Option<pdfium_render::prelude::PdfPage<'_>> {
-        match self.overlays.get(&page) {
-            Some(overlay) => overlay.pages().get(0).ok(),
-            None => {
-                let index = i32::try_from(page).ok()?;
-                self.document.as_ref()?.pages().get(index).ok()
-            }
-        }
+        pdfium_page(self.document.as_ref(), &self.overlays, page)
     }
 
     /// Read a page's size, geometry and objects, or say why it could not be read.
-    fn read_layout(&self, page: usize) -> Result<PageLayout, String> {
-        let loaded = self
-            .pdfium_page(page)
+    fn read_layout(
+        document: Option<&PdfDocument<'a>>,
+        overlays: &BTreeMap<usize, PdfDocument<'a>>,
+        page: usize,
+    ) -> Result<PageLayout, String> {
+        let loaded = pdfium_page(document, overlays, page)
             .ok_or_else(|| String::from("the page could not be loaded"))?;
         let width = f64::from(loaded.width().value);
         let height = f64::from(loaded.height().value);
@@ -350,6 +348,20 @@ fn kind_of(object_type: PdfPageObjectType) -> Kind {
 /// PDFium is asked where three page points land on a device `SAMPLE` times the page size,
 /// which gives the matrix to within a hundredth of a pixel. The Python original asks the
 /// same three questions of the same device.
+fn pdfium_page<'a, 'b>(
+    document: Option<&'b PdfDocument<'a>>,
+    overlays: &'b BTreeMap<usize, PdfDocument<'a>>,
+    page: usize,
+) -> Option<pdfium_render::prelude::PdfPage<'b>> {
+    match overlays.get(&page) {
+        Some(overlay) => overlay.pages().get(0).ok(),
+        None => {
+            let index = i32::try_from(page).ok()?;
+            document?.pages().get(index).ok()
+        }
+    }
+}
+
 fn device_matrix(page: &pdfium_render::prelude::PdfPage<'_>, width: f64, height: f64) -> Matrix {
     let config = PdfRenderConfig::new().set_target_size(
         (width * SAMPLE).round() as i32,
