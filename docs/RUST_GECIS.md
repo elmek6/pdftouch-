@@ -62,15 +62,6 @@ görüntü / çizgi / dikdörtgen ekleme (`insert`), metin düzenleme, opaklık
 (**3. değişmez**: `q`/`Q` metnin içine konmaz, iki `gs`). Geri al/yinele. Sayfa
 işlemlerinden sonra editörlerin yeniden oluşturulması (**5. değişmez**).
 
-## B5 — Ayarlar
-
-`pdftouch-settings` anahtar adlarını ve tiplerini tutuyor (`Setting`/`PrintSetting`
-enum'ları, değer addan üretilir: `HIDDEN_KINDS` → `hiddenKinds`; kayıtlı değerde enum
-`.name`'i saklanır, eski küçük harfli değerler de okunur). Bu aşamada **depolama**
-gelir: `%LOCALAPPDATA%\PDFTouch` altında dosya (biçim elle yazılır, `serde`/`toml`
-eklenmez) + Python'un `QSettings('PDFTouch')` değerlerini **okuyup devralma**
-(`windows` crate, kayıt defteri) — kullanıcı ayarlarını kaybetmesin.
-
 ## B6 — Yazdırma
 
 `pdftouch-print` yerleşim aritmetiğini (`BoxLayout`/`Fit`/`Scaling`/`RangeMode`) tutuyor

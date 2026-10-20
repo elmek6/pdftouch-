@@ -33,6 +33,7 @@ pub mod panels;
 pub mod render;
 pub mod shell;
 pub mod shellreg;
+pub mod store;
 pub mod sysclip;
 pub mod theme;
 pub mod thumbs;

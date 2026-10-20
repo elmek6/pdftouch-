@@ -2,12 +2,17 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use pdftouch_app::app::{PdfTouch, WINDOW_TITLE};
+use pdftouch_app::store::Store;
 
 fn main() -> eframe::Result {
+    // the window comes back the size it was closed at
+    let window = Store::open().window();
+    let (width, height) = window.map_or((1100.0, 760.0), |window| (window.width, window.height));
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title(WINDOW_TITLE)
-            .with_inner_size([1100.0, 760.0])
+            .with_inner_size([width, height])
+            .with_maximized(window.is_some_and(|window| window.maximized))
             .with_min_inner_size([640.0, 420.0]),
         ..Default::default()
     };

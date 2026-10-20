@@ -20,8 +20,8 @@ pub enum Action {
     New,
     /// Open a PDF from disk.
     Open,
-    /// The files opened before.
-    RecentFiles,
+    /// Forget the files opened before.
+    ClearRecent,
     /// Close the current document.
     Close,
     /// Close every open document.
@@ -142,6 +142,8 @@ pub enum Action {
     // ---- Filter
     /// Whether this kind of object can be selected.
     Filter(Kind),
+    /// Open this one of the recent files again (counted from the newest).
+    OpenRecent(usize),
     /// Let every kind of object be selected again.
     MakeAllSelectable,
 
@@ -440,7 +442,7 @@ impl Action {
         match self {
             Self::New => "New",
             Self::Open => "Open…",
-            Self::RecentFiles => "Recent Files",
+            Self::ClearRecent => "Clear List",
             Self::Close => "Close",
             Self::CloseAll => "Close All",
             Self::Save => "Save",
@@ -495,6 +497,7 @@ impl Action {
             Self::PropertyList => "Property List",
             Self::PageThumbnails => "Page Thumbnails",
             Self::Filter(_) => "Filter",
+            Self::OpenRecent(_) => "Recent file",
             Self::Theme(_) => "Theme",
             Self::MakeAllSelectable => "Make All Selectable",
             Self::FullScreen => "Full Screen",
@@ -558,6 +561,8 @@ impl Action {
                 "Draw the selected object on top of everything else".to_owned()
             }
             Self::Filter(kind) => format!("Whether a {} may be selected", kind.label()),
+            Self::OpenRecent(_) => "Open this file again".to_owned(),
+            Self::ClearRecent => "Forget the recent files".to_owned(),
             Self::Theme(kind) => format!("Use the {} theme", kind.label().to_lowercase()),
             Self::PrintSetup => {
                 "Choose the print settings and see how the pages fall on the paper".to_owned()
@@ -618,7 +623,7 @@ impl Action {
     /// Which stage brings the command, or that it is here.
     pub fn availability(self) -> Availability {
         use Availability::{Ready, Stage as Later};
-        use Stage::{PageView, Printing, Settings};
+        use Stage::{PageView, Printing};
         match self {
             Self::New
             | Self::Open
@@ -652,6 +657,9 @@ impl Action {
             | Self::PreviousObject
             | Self::Deselect
             | Self::Filter(_)
+            | Self::OpenRecent(_)
+            | Self::ClearRecent
+            | Self::Settings
             | Self::Theme(_)
             | Self::SelectTool
             | Self::AddText
@@ -677,7 +685,6 @@ impl Action {
             | Self::PropertyList
             | Self::PageThumbnails
             | Self::MakeAllSelectable => Ready,
-            Self::RecentFiles | Self::Settings => Later(Settings),
             Self::PrintSetup | Self::Print => Later(Printing),
             Self::ContinuousScrolling => Later(PageView),
         }

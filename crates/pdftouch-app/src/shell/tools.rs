@@ -309,6 +309,7 @@ impl Shell {
             })
             .map_err(said)?;
         self.tools.style = new.style.clone();
+        self.keep_text_style();
         self.tools.tool = Tool::Select;
         self.tools.wanted = None;
         self.select(&[added.start]);

@@ -18,6 +18,7 @@ use pdftouch_pdf::{FileError, PageSurface, PdfWorkspace};
 use pdftouch_pdfium::{Bitmap, PageLayout, fallback_layout};
 
 use crate::render::Render;
+use crate::store::Store;
 use crate::sysclip::{SystemClipboard, WindowsClipboard};
 use crate::thumbs;
 use crate::view;
@@ -26,6 +27,7 @@ mod clip;
 mod images;
 mod objects;
 mod pages;
+mod prefs;
 mod props;
 mod tools;
 
@@ -33,6 +35,7 @@ use clip::Held;
 pub use clip::Pasted;
 pub use objects::{ObjectEdit, ObjectInfo};
 pub use pages::{BoxLayout, Position, Scope, SourceFile};
+pub use prefs::MAX_RECENT;
 pub use props::{
     Edit, Group, Prop, Row, TEXT_MODES, Value, color_text, format_number, geometry_change,
     group_origin,
@@ -122,6 +125,8 @@ pub struct Shell {
     held: Option<Held>,
     /// How many copies this run has made; part of a copy's token.
     serial: u64,
+    /// The settings kept between runs.
+    store: Store,
 }
 
 impl Default for Shell {
@@ -144,6 +149,7 @@ impl Shell {
             clipboard: Box::new(WindowsClipboard::new()),
             held: None,
             serial: 0,
+            store: Store::in_memory(),
         }
     }
 
@@ -228,6 +234,7 @@ impl Shell {
         let path = path.as_ref();
         if let Some(index) = self.index_of(path) {
             self.switch_to(index);
+            self.remember(path);
             return Ok(format!(
                 "{} is already open.",
                 self.docs[index].document.name()
@@ -239,6 +246,7 @@ impl Shell {
         let pages = document.page_count();
         let name = document.name();
         self.add(OpenDoc::start(document));
+        self.remember(path);
         Ok(format!("{name} opened: {pages} pages"))
     }
 
@@ -434,11 +442,13 @@ impl Shell {
             let kept = self.selection().to_vec();
             self.select(&kept);
         }
+        self.keep_filter();
     }
 
     /// Let every kind be selected again.
     pub fn show_all_kinds(&mut self) {
         self.hidden.clear();
+        self.keep_filter();
     }
 
     /// The selected objects of the current page.
@@ -631,6 +641,9 @@ impl Shell {
             .path()
             .map(|path| path.display().to_string())
             .unwrap_or_default();
+        if !where_to.is_empty() {
+            self.remember(&PathBuf::from(&where_to));
+        }
         Ok(format!("Saved: {where_to}"))
     }
 

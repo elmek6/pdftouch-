@@ -31,6 +31,11 @@ pub enum Setting {
     Recent,
     /// Last-used add-text style.
     AddText,
+    /// The look of the window (PDF Touch+ only; Python has no theme).
+    Theme,
+    /// The window's size and whether it was maximized (PDF Touch+ only: Python keeps Qt's
+    /// own binary `geometry`, which cannot be read here).
+    Window,
 }
 
 impl SettingKey for Setting {
@@ -44,6 +49,8 @@ impl SettingKey for Setting {
             Self::LastDir => "lastDir",
             Self::Recent => "recent",
             Self::AddText => "addText",
+            Self::Theme => "theme",
+            Self::Window => "window",
         }
     }
 
@@ -57,6 +64,8 @@ impl SettingKey for Setting {
             Self::LastDir,
             Self::Recent,
             Self::AddText,
+            Self::Theme,
+            Self::Window,
         ]
         .into_iter()
         .find(|key| key.stored_name().eq_ignore_ascii_case(name))
@@ -145,6 +154,8 @@ mod tests {
             (Setting::LastDir, "lastDir"),
             (Setting::Recent, "recent"),
             (Setting::AddText, "addText"),
+            (Setting::Theme, "theme"),
+            (Setting::Window, "window"),
         ];
         for (key, name) in expected {
             assert_eq!(key.stored_name(), name);

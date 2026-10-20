@@ -103,10 +103,12 @@ fn what_this_stage_carries_out_is_what_it_says_it_does() {
         vec![
             Action::New,
             Action::Open,
+            Action::ClearRecent,
             Action::Close,
             Action::CloseAll,
             Action::Save,
             Action::SaveAs,
+            Action::Settings,
             Action::Exit,
             Action::Undo,
             Action::Redo,

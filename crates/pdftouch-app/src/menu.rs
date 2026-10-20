@@ -28,6 +28,8 @@ pub enum Submenu {
     AddImage,
     /// View > Theme.
     Theme,
+    /// File > Recent Files: the files themselves are listed by the window.
+    Recent,
 }
 
 impl Submenu {
@@ -37,6 +39,7 @@ impl Submenu {
             Self::AddGraphics => "Add Graphics",
             Self::AddImage => "Add Image",
             Self::Theme => "Theme",
+            Self::Recent => "Recent Files",
         }
     }
 
@@ -55,6 +58,7 @@ impl Submenu {
                 Entry::Command(Action::Theme(ThemeKind::Light)),
                 Entry::Command(Action::Theme(ThemeKind::Dark)),
             ],
+            Self::Recent => &[Entry::Command(Action::ClearRecent)],
         }
     }
 }
@@ -115,7 +119,7 @@ impl Menu {
             Self::File => &[
                 C(A::New),
                 C(A::Open),
-                C(A::RecentFiles),
+                M(Submenu::Recent),
                 C(A::Close),
                 C(A::CloseAll),
                 S,

@@ -1,6 +1,8 @@
-# DURUM — nerede kaldık (2026-10-20, B3 paneller bitti; sırada B5 ayarlar)
+# DURUM — nerede kaldık (2026-10-20, B5 ayarlar bitti; sırada B6 yazdırma)
 
-Yeni bir oturum bu dosyayı okuyarak kaldığı yerden devam edebilir. Sıra:
+**Yeni oturuma yazılacak tek cümle:** «`docs/DURUM.md`'yi oku ve "Sıradaki adımlar"daki ilk
+bitmemiş işten devam et.» (`.claude/CLAUDE.md` `AGENTS.md`'yi kendiliğinden yükler; kök dizinde
+`README.md` yok ve AGENTS.md kuralı gereği eklenmez.) Okuma sırası:
 **AGENTS.md** (kurallar, öncelik sırası, katmanlar, 7 değişmez; `.claude/CLAUDE.md` ona
 işaret eder) → **bu dosya** (durum + açık kalemler)
 → **RUST_GECIS.md** (kalan aşamaların şartnamesi) → **tools/README.md** (doğrulama).
@@ -27,7 +29,7 @@ ve gerçekten çalışan dosya/sayfa komutları. **B2** ile sayfanın kendisi ge
 bitmap'i, zoom, seçim, taşıma ve tutamaçla boyutlandırma. **B4** düzenlemeyi getirdi (ekleme
 araçları, nesne düzenleme, sayfa diyalogları), **B7** panoyu (nesne kopyala/kes/yapıştır, düz
 metin, Python ile aynı pano biçimi), **B3** soldaki iki paneli (küçük resimler, özellik ağacı).
-**549 test** geçiyor (2026-10-20) ve
+**559 test** geçiyor (2026-10-20) ve
 **çalıştırılabilir bir program var** (`target/release/pdftouch.exe`). Python sürümü
 çalışan yedek olarak duruyor ve **değiştirilmiyor** (tek istisna: istenerek eklenen rapor
 dosyası, aşağıda).
@@ -75,7 +77,8 @@ dosyası, aşağıda).
 | B4/4 görüntü ekleme (dosyadan, panodan) + B0/2b | **bitti** | `9471f88` | 8 JPEG-başlık/yerleştirme + 15 PNG/DIB/XObject + 6 shell testi; PDFium ile gerçekten çizildiği pikselle denendi |
 | B7 pano ve kabuk (kopyala/kes/yapıştır, düz metin, "ile aç") | **bitti** | `72181bd` | `clip.rs` küçük-PDF turu (kesik girdiyle), 6 pano testi, gerçek Windows panosu turu elle (`--ignored`) |
 | B3 paneller (küçük resimler F3, özellik ağacı F4) | **bitti** | `eaab398` | 21 panel testi (aritmetik, satırlar, satır düzenleme, çizim); pencere gözle denendi (3 sayfalık örnek) |
-| **B5, B6, B8 arayüz** | **B5 sırada** | — | ayarlar, yazdırma, paketleme |
+| B5 ayarlar (depolama, `QSettings` devralma, Recent Files, Settings penceresi) | **bitti** | `B5COMMIT` | 10 ayar testi; gerçek kayıt defterinden devralma denendi (anahtar adları basıldı, değerler değil) |
+| **B6, B8 arayüz** | **B6 sırada** | — | yazdırma, paketleme |
 | Avare AV-1…AV-7 | **bitti** | `ff3fcea`, `95faa1a` | `pdftouch-print`, `pdftouch-settings`, `pagerange`, ikon iskeleti |
 
 Ön koşul olarak sırası dışında taşınanlar: `matrix`, `kinds` (yorumlayıcı bunlara
@@ -204,7 +207,28 @@ About'ta gösteriliyor (`include_str!`, ikinci bir kopya yok).
 
 **B3'te yapılmayan:** sürekli kaydırma (`PageStrip`, AV-17'nin geri kalanı), belgenin "PDF version"
 ve "Encrypted" satırları (`PdfFile` bunları açmıyor), "Image file" grubu (`imagedoc.py` yok),
-panel görünürlüğünün kalıcılığı (B5), küçük resim sürükle-bırak yok (Python'da da yok).
+panel görünürlüğünün kalıcılığı (yalnızca küçük resim paneli kalıcı; özellik paneli Python'da da değil), küçük resim sürükle-bırak yok (Python'da da yok).
+
+## B5 bitti — ayarlar
+
+- **`store.rs`** (egui yok; `tests/settings.rs`) — `Store`: `%LOCALAPPDATA%\PDFTouch\settings.txt`,
+  satır başına bir ayar (`ad<TAB>değer<TAB>değer…`, kaçışlı), geçici dosyaya yazıp yeniden
+  adlandırma, bozuk dosya = boş depo, yazılamayan dosya sessiz (ayar hiçbir zaman çökme nedeni
+  değil). Anahtar adları `pdftouch-settings`'ten (`Setting`'e `Theme` ve `Window` eklendi — Python'da
+  yok). İlk çalışmada dosya yoksa `reg query HKCU\Software\PDFTouch\PDFTouch` çıktısından Python'un
+  **ortak** ayarları devralınır: Recent, LastDir, HiddenKinds, Thumbnails, Continuous (Qt'nin ikili
+  `geometry`/`splitter4`/`addText` değerleri okunamaz, alınmaz; `print/*` B6'nın işi).
+- **`shell/prefs.rs`** — `Shell::with_store`; açılan/kaydedilen dosya `remember` ile son klasör +
+  Recent (en çok 10, tekrarsız, olmayan dosya listelenmez); Filter ve son Add Text stili anında yazılır.
+  Dosya pencereleri son klasörde açılır.
+- **Arayüz:** File > Recent Files alt menüsü (`Action::OpenRecent(n)` + `ClearRecent`), File >
+  Settings penceresi (Explorer "Edit with PDF Touch+" onay kutusu, `shellreg` + `reg.exe`),
+  tema, küçük resim paneli ve pencere boyutu/büyütülmüş durumu kalıcı.
+- **Bilinçli sınır:** Settings penceresi yalnızca Explorer kutusunu taşıyor (Python'daki gibi).
+  Geliştirme sürümünde (`target\debug`) kutu o exe'yi kaydeder. Pencere konumu saklanmıyor, yalnızca boyut.
+- **Gözle denendi:** Python'un `thumbnails=false` değeri devralındı ve küçük resim paneli kapalı
+  açıldı. Settings penceresine ve Recent alt menüsüne pencerede elle tıklanmadı (yalnızca
+  davranış testleri).
 
 ## Sıradaki adımlar
 
@@ -216,9 +240,9 @@ tarifleri duruyor (bir iş alınırken o dosyadaki satır `alındı` yapılıp c
 |---|---|---|---|
 | 1 | ~~B3 — paneller~~ | **bitti** | küçük resimler + özellik ağacı; sürekli kaydırma yapılmadı (aşağıda). |
 | 2 | ~~B4~~ | **bitti** | B4/1–4. |
-| 3 | B5 — ayarlar (ana sıradaki) | ana oturum (yarısı avare: AV-12) | `pdftouch-settings` adları tutuyor; depolama + `QSettings` devralma. |
+| 3 | ~~B5 — ayarlar~~ | **bitti** | `store.rs`, `shell/prefs.rs`, Settings penceresi (aşağıda). |
 | 4 | B6 — yazdırma | ana oturum (betiği avare: AV-9) | yerleşim aritmetiği `pdftouch-print`'te hazır; GDI/winspool ve Print Setup penceresi. |
-| 5 | ~~B7~~ | **bitti** (görüntü nesnesini panoya piksel koymak ve Settings onay kutusu hariç) | "Explorer menüsü" onay kutusu B5 Settings'e bağlı. |
+| 5 | ~~B7~~ | **bitti** (görüntü nesnesini panoya piksel koymak hariç) | Explorer menüsü onay kutusu Settings'te. |
 | 6 | B8 — paketleme | ana oturum | release, `pdfium.dll` dağıtımı, kısayol, boyut raporu. |
 | — | Doğrulama betikleri: AV-8 (sayfa aralığı), AV-9 (yazdırma), AV-10 (ayarlar), AV-14 (tek sayfalık PDF), AV-15 (bitmap) | **avare** | hepsi bağımsız; güvenlik ağını kalınlaştırır. |
 | — | AV-11 (doğrulama turu + tablo), AV-13 (belge/kod sayı tutarlılığı) | **avare** | bakım işleri, aşamaya bağlı değil. |
@@ -273,7 +297,7 @@ crates/pdftouch-pdfium/         render: PDFium, Viewer trait'inin arkası (B0/4)
 crates/pdftouch-print/          Qt'siz yazdırma yerleşimi — B6'nın yarısı
 crates/pdftouch-settings/       tipli ayar anahtarları, Python'daki saklanan adlar
 crates/pdftouch-app/            arayüz (B1–B7): action, menu, shell (+tools, objects, pages, clip, props), render, view, theme,
-                                pageview, panels, thumbs, dialogs, colour, sysclip, keys, shellreg, app; ikili: pdftouch
+                                pageview, panels, thumbs, store, dialogs, colour, sysclip, keys, shellreg, app; ikili: pdftouch
 assets/icons/                   FatCow atıf metni; ikon dosyaları kullanıcı onayıyla gelir
 ```
 
@@ -286,10 +310,10 @@ Python tarafında program kodu ~8.075 satır (çekirdek 2.121 + arayüz 5.944 + 
 | Çekirdek (`core/`, 2.121 satır) | **%96 bitti** — yalnızca `imagedoc.py` (92 satır: görüntü dosyasını belge gibi açmak) yok |
 | Belge katmanı (`ui/document.py`) | **bitti** — Qt'siz yarısı `pdftouch-doc`, PDFium yarısı `pdftouch-pdfium` |
 | Yazdırma (`ui/printing.py`, 198 satır) | yerleşim aritmetiği **bitti**; Qt/yazıcı yarısı B6 |
-| Ayarlar (`ui/settings.py`, 88 satır) | anahtar adları **bitti**; depolama B5 |
+| Ayarlar (`ui/settings.py`, 88 satır) | **bitti** — adlar `pdftouch-settings`, depolama `store.rs` |
 | Arayüz kabuğu (`main_window.py`'nin menü/eylem/çoklu belge yarısı) | **bitti** — B1 (`pdftouch-app`) |
 | Sayfa görünümü (`ui/page_view.py`, 741 satır) | **bitti** — B2 (sürekli kaydırma hariç) |
-| Arayüzün geri kalanı (`ui/`, ~4.200 satır) | düzenleme akışı, diyaloglar, pano **bitti** (B4, B7); paneller **bitti** (B3); ayarlar, yazdırma, paketleme **%0** — B5, B6, B8 |
+| Arayüzün geri kalanı (`ui/`, ~4.200 satır) | düzenleme akışı, diyaloglar, pano **bitti** (B4, B7); paneller **bitti** (B3); yazdırma, paketleme **%0** — B6, B8 |
 | **Toplam** | kabaca **%70** (tahmin) |
 
 Satır sayısı yanıltıcı olabilir: çekirdek işin **zor** kısmıydı (içerik akışı cerrahisi,
@@ -300,7 +324,7 @@ font gömme, 7 değişmez), arayüz hacimli ama daha düz bir iş.
 Projenin amacı bir de Python → Rust maliyetini görmek. Rust satırları **boş satır ve
 belge yorumu dahil**, `src/` içindeki `#[cfg(test)]` blokları dahil (`missing_docs`
 uyarısı yorumu çoğaltır); bu yüzden Python ile satır satıra karşılaştırma kaba bir
-göstergedir. Ölçüm 2026-10-20, B3 sonrası (hepsi yeniden sayıldı).
+göstergedir. Ölçüm 2026-10-20, B5 sonrası (hepsi yeniden sayıldı).
 
 | Crate (katman) | `src/` | `tests/` | Python karşılığı |
 |---|---:|---:|---|
@@ -309,10 +333,10 @@ göstergedir. Ölçüm 2026-10-20, B3 sonrası (hepsi yeniden sayıldı).
 | `pdftouch-pdf` (L1) | 2.831 | 1.971 | pikepdf'in yaptığı işin yerini alan nesne modeli (Python'da yok) |
 | `pdftouch-doc` (L2) | 710 | 825 | `document.py` |
 | `pdftouch-pdfium` (L3) | 455 | 378 | `document.py`'nin PDFium yarısı |
-| `pdftouch-app` (L4) | 9.442 | 3.365 | `main_window.py` + `page_view.py` (+ ~4.200 satır arayüz henüz yok) |
-| **Toplam** | **21.225** | **11.404** | Python ~8.075 satır program |
+| `pdftouch-app` (L4) | 10.087 | 3.597 | `main_window.py` + `page_view.py` (+ ~4.200 satır arayüz henüz yok) |
+| **Toplam** | **21.882** | **11.636** | Python ~8.075 satır program |
 
-Dağıtım boyutu: Rust `pdftouch.exe` ~9,1 MB + `pdfium.dll` ~7,3 MB (≈15 MB);
+Dağıtım boyutu: Rust `pdftouch.exe` ~9,2 MB + `pdfium.dll` ~7,3 MB (≈15 MB);
 Python `dist/PDFTouch` ~152 MB (PyInstaller, Qt dahil). Çözümleme 3,2×, düzenleme 9,1×
 hızlı (A5). **Gözlem:** Rust'ta çekirdek ucuz ve doğrulanabilir çıktı, pahalı kalem
 arayüz (egui'de her şey elle kurulur: ikon, tema, tuval, diyalog). B4+B7 (üç ekleme aracı,
@@ -359,8 +383,7 @@ B3 (iki panel) ~1.050 satır `src/` + ~420 satır test.
 - **Python'daki ama Rust'ta olmayan (bilinçli, küçük):** Import Pages penceresinde kaynak
   dosyanın küçük önizlemesi ve şifreli dosya sorusu (şifreli dosya reddediliyor); Add Text'te
   panodan gelen metnin "görünür alanın ortasına" konması (şimdi sayfanın sol üst köşesi).
-- **B5:** ayarların depolaması (`%LOCALAPPDATA%` dosyası + `QSettings` devralma) —
-  `pdftouch-settings` yalnızca anahtar adlarını ve tiplerini tutuyor.
+- ~~B5 ayarların depolaması~~ bitti (aşağıda, "B5 bitti"). Eskisi:   `pdftouch-settings` yalnızca anahtar adlarını ve tiplerini tutuyor.
 - **B6:** `print_document()`'ın Qt/Windows yarısı — `pdftouch-print` yalnızca yerleşim
   aritmetiğini tutuyor, çizim ve yazıcı sürücüsü `windows` crate'i ile gelir.
 - **B8:** paketleme, `pdfium.dll` dağıtımı, kabuk entegrasyonu.

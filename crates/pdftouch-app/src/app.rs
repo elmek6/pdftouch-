@@ -20,7 +20,7 @@ use crate::action::{Action, Availability, Chord, Key};
 use crate::colour;
 use crate::dialogs::{PageDialog, PageKind};
 use crate::icons::{self, IconSize};
-use crate::menu::{CONTEXT_MENU, EDIT_BAR, Entry, Menu, STANDARD_BAR};
+use crate::menu::{CONTEXT_MENU, EDIT_BAR, Entry, Menu, STANDARD_BAR, Submenu};
 use crate::pageview::{Fit, PageView};
 use crate::panels::{Properties, Thumbnails};
 use crate::render::library_error;
@@ -28,9 +28,12 @@ use crate::shell::{
     FaceId, NewText, ObjectEdit, ObjectInfo, Outcome, Pasted, Prop, Shell, TEXT_SIZES, TextStyle,
     Tool,
 };
+use crate::shellreg::{self, RegExe};
+use crate::store::{Store, WindowState};
 use crate::theme::{self, Theme, ThemeKind};
 use crate::thumbs;
 use crate::view;
+use pdftouch_settings::Setting;
 
 /// The program's name, in the title bar and the About window.
 pub const WINDOW_TITLE: &str = "PDF Touch+";
@@ -94,6 +97,18 @@ enum Dialog {
     Color(ColorState),
     /// One of the Document menu's page windows.
     Page(Box<PageDialog>),
+    /// File > Settings.
+    Settings(SettingsState),
+}
+
+/// What the Settings window is showing.
+struct SettingsState {
+    /// Whether the Explorer entry is to be there.
+    explorer: bool,
+    /// Whether it was there when the window opened.
+    was: bool,
+    /// What went wrong the last time OK was pressed.
+    error: Option<String>,
 }
 
 /// What the Edit Object window is showing.
@@ -213,9 +228,15 @@ pub struct PdfTouch {
 impl PdfTouch {
     /// A window with nothing open yet.
     pub fn new(cc: &eframe::CreationContext<'_>, files: Vec<PathBuf>) -> Self {
-        let theme = ThemeKind::Light.theme();
+        let store = Store::open();
+        let kind = ThemeKind::ALL
+            .into_iter()
+            .find(|kind| Some(kind.label()) == store.text(Setting::Theme).as_deref())
+            .unwrap_or(ThemeKind::Light);
+        let show_thumbs = store.flag(Setting::Thumbnails, true);
+        let theme = kind.theme();
         theme.apply(&cc.egui_ctx);
-        let mut shell = Shell::new();
+        let mut shell = Shell::with_store(store);
         match library_error() {
             Some(trouble) => shell.say(trouble),
             None => shell.say("Open a PDF with Ctrl+O, or start a new one with Ctrl+N."),
@@ -234,7 +255,7 @@ impl PdfTouch {
             theme,
             thumbs: Thumbnails::new(),
             props: Properties::new(),
-            show_thumbs: true,
+            show_thumbs,
             show_props: true,
         };
         window.open_files(files);
@@ -263,6 +284,9 @@ impl PdfTouch {
             return;
         }
         self.theme = kind.theme();
+        self.shell
+            .store_mut()
+            .put_text(Setting::Theme, kind.label());
         self.theme.apply(ctx);
         self.icons.clear();
     }
@@ -317,6 +341,9 @@ impl PdfTouch {
         match action {
             Action::New | Action::Open | Action::Shortcuts | Action::About | Action::Exit => true,
             Action::Theme(_) | Action::PropertyList | Action::PageThumbnails => true,
+            Action::Settings => true,
+            Action::ClearRecent => !self.shell.recent().is_empty(),
+            Action::OpenRecent(slot) => slot < self.shell.recent().len(),
             Action::FullScreen => true,
             Action::CloseAll => !self.shell.docs().is_empty(),
             Action::DeleteObject
@@ -432,7 +459,8 @@ impl PdfTouch {
                 self.shell.report(outcome);
             }
             Action::AddImageFile => {
-                let picked = rfd::FileDialog::new()
+                let picked = self
+                    .file_dialog()
                     .add_filter("Pictures", &["png", "jpg", "jpeg"])
                     .add_filter("All files", &["*"])
                     .pick_file();
@@ -491,7 +519,19 @@ impl PdfTouch {
             }
             Action::Theme(kind) => self.set_theme(kind, ctx),
             Action::PropertyList => self.show_props = !self.show_props,
-            Action::PageThumbnails => self.show_thumbs = !self.show_thumbs,
+            Action::PageThumbnails => {
+                self.show_thumbs = !self.show_thumbs;
+                let on = self.show_thumbs;
+                self.shell.store_mut().put_flag(Setting::Thumbnails, on);
+            }
+            Action::Settings => self.open_settings(),
+            Action::ClearRecent => self.shell.clear_recent(),
+            Action::OpenRecent(slot) => {
+                if let Some(path) = self.shell.recent().get(slot).cloned() {
+                    let outcome = self.shell.open_path(path);
+                    self.shell.report(outcome);
+                }
+            }
             Action::Shortcuts => self.dialog = Some(Dialog::Shortcuts),
             Action::About => self.dialog = Some(Dialog::About),
             other => {
@@ -516,7 +556,8 @@ impl PdfTouch {
 
     /// Document > Import Page(s): choose the file, then ask which of its pages.
     fn import_dialog(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = self
+            .file_dialog()
             .add_filter("PDF documents", &["pdf"])
             .pick_file()
         else {
@@ -589,9 +630,19 @@ impl PdfTouch {
         })));
     }
 
+    /// A file window that starts in the folder the last file came from.
+    fn file_dialog(&self) -> rfd::FileDialog {
+        let dialog = rfd::FileDialog::new();
+        match self.shell.last_dir() {
+            Some(folder) => dialog.set_directory(folder),
+            None => dialog,
+        }
+    }
+
     /// File > Open: one or more files.
     fn open_dialog(&mut self) {
-        let picked = rfd::FileDialog::new()
+        let picked = self
+            .file_dialog()
             .add_filter("PDF documents", &["pdf"])
             .add_filter("All files", &["*"])
             .pick_files();
@@ -712,12 +763,106 @@ impl PdfTouch {
                 }
                 Entry::Submenu(submenu) => {
                     ui.menu_button(submenu.label(), |ui| {
+                        if *submenu == Submenu::Recent {
+                            self.recent_list(ui, ctx);
+                        }
                         self.menu_entries(ui, ctx, submenu.entries());
                     });
                 }
                 Entry::Command(action) => self.menu_command(ui, ctx, *action),
             }
         }
+    }
+
+    /// The recent files, newest first, each a line that opens it.
+    fn recent_list(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let recent = self.shell.recent();
+        if recent.is_empty() {
+            ui.add_enabled(false, egui::Button::new("(empty)"));
+        }
+        for (slot, path) in recent.iter().enumerate() {
+            let name = path.file_name().map_or_else(
+                || path.display().to_string(),
+                |n| n.to_string_lossy().into_owned(),
+            );
+            let response = ui
+                .button(format!("{} {name}", slot + 1))
+                .on_hover_text(path.display().to_string());
+            if response.clicked() {
+                self.perform(Action::OpenRecent(slot), ctx);
+                ui.close();
+            }
+        }
+        ui.separator();
+    }
+
+    /// File > Settings: ask the registry whether the Explorer entry is there.
+    fn open_settings(&mut self) {
+        let was = std::env::current_exe()
+            .ok()
+            .is_some_and(|exe| shellreg::is_registered(&mut RegExe, &exe.display().to_string()));
+        self.dialog = Some(Dialog::Settings(SettingsState {
+            explorer: was,
+            was,
+            error: None,
+        }));
+    }
+
+    /// The Settings window; OK writes the registry when the box was changed.
+    fn settings_dialog(&mut self, ctx: &egui::Context) {
+        let Some(Dialog::Settings(mut state)) = self.dialog.take() else {
+            return;
+        };
+        let (mut ok, mut cancel) = (false, false);
+        let modal = egui::Modal::new(Id::new("settings")).show(ctx, |ui| {
+            ui.set_width(460.0);
+            ui.heading("Settings");
+            ui.add_space(6.0);
+            ui.group(|ui| {
+                ui.label(RichText::new("Windows").strong());
+                ui.checkbox(
+                    &mut state.explorer,
+                    format!(
+                        "Add \"{}\" to the right-click menu for PDF files",
+                        shellreg::LABEL
+                    ),
+                );
+            });
+            if let Some(error) = &state.error {
+                ui.colored_label(theme::paint(self.theme.colors.error), error);
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ok = ui.button("OK").clicked();
+                cancel = ui.button("Cancel").clicked();
+            });
+        });
+        cancel |= modal.should_close();
+        if ok {
+            match self.apply_settings(&state) {
+                Ok(()) => return,
+                Err(error) => state.error = Some(error),
+            }
+        }
+        if !cancel && !ok || state.error.is_some() {
+            self.dialog = Some(Dialog::Settings(state));
+        }
+    }
+
+    /// Put the Explorer entry where the box says.
+    fn apply_settings(&mut self, state: &SettingsState) -> Result<(), String> {
+        if state.explorer == state.was {
+            return Ok(());
+        }
+        if state.explorer {
+            let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+            shellreg::register(&mut RegExe, &exe.display().to_string())?;
+            self.shell.say("The Explorer entry was added.");
+        } else {
+            shellreg::unregister(&mut RegExe)?;
+            self.shell.say("The Explorer entry was removed.");
+        }
+        Ok(())
     }
 
     /// One command in a menu: greyed out when its stage is still to come.
@@ -1050,13 +1195,18 @@ impl PdfTouch {
             Some(Dialog::EditObject(_)) => return self.edit_object_dialog(ctx),
             Some(Dialog::Color(_)) => return self.color_dialog(ctx),
             Some(Dialog::Page(_)) => return self.page_dialog(ctx),
+            Some(Dialog::Settings(_)) => return self.settings_dialog(ctx),
             _ => {}
         }
         let Some(dialog) = &self.dialog else {
             return;
         };
         match dialog {
-            Dialog::AddText(_) | Dialog::EditObject(_) | Dialog::Color(_) | Dialog::Page(_) => {}
+            Dialog::AddText(_)
+            | Dialog::EditObject(_)
+            | Dialog::Color(_)
+            | Dialog::Page(_)
+            | Dialog::Settings(_) => {}
             Dialog::Shortcuts => {
                 let mut close = false;
                 egui::Modal::new(Id::new("shortcuts")).show(ctx, |ui| {
@@ -1448,7 +1598,8 @@ impl PdfTouch {
             None => self.dialog = Some(Dialog::AddText(state)),
             Some(AddTextAnswer::Cancel) => self.shell.cancel_text(),
             Some(AddTextAnswer::FontFile) => {
-                let picked = rfd::FileDialog::new()
+                let picked = self
+                    .file_dialog()
                     .add_filter("TrueType fonts", &["ttf", "ttc"])
                     .add_filter("All files", &["*"])
                     .pick_file();
@@ -1622,6 +1773,29 @@ impl PdfTouch {
         }
     }
 
+    /// Write the window's size down, for the next run.
+    fn keep_window(&mut self, ctx: &egui::Context) {
+        let (rect, maximized) = ctx.input(|input| {
+            let viewport = input.viewport();
+            (viewport.inner_rect, viewport.maximized.unwrap_or(false))
+        });
+        let Some(rect) = rect else { return };
+        // a maximized window keeps the size it had before, which the stored one still is
+        let size = rect.size();
+        let window = match (maximized, self.shell.store().window()) {
+            (true, Some(old)) => WindowState {
+                maximized: true,
+                ..old
+            },
+            _ => WindowState {
+                width: size.x,
+                height: size.y,
+                maximized,
+            },
+        };
+        self.shell.store_mut().put_window(window);
+    }
+
     /// Give the window the title of the document being shown.
     fn retitle(&mut self, ctx: &egui::Context) {
         let title = self.shell.title();
@@ -1689,6 +1863,9 @@ impl eframe::App for PdfTouch {
         self.dialogs(ctx);
         self.retitle(ctx);
 
+        if ctx.input(|input| input.viewport().close_requested()) {
+            self.keep_window(ctx);
+        }
         if ctx.input(|input| input.viewport().close_requested()) && !self.allow_close {
             if self.shell.unsaved().is_empty() {
                 self.allow_close = true;

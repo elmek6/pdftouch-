@@ -2159,6 +2159,7 @@ dependencies = [
  "pdftouch-doc",
  "pdftouch-pdf",
  "pdftouch-pdfium",
+ "pdftouch-settings",
  "png",
  "rfd",
  "windows-sys 0.61.2",
