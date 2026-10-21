@@ -227,6 +227,16 @@ impl PdfFile {
         Ok(())
     }
 
+    /// The version in the file header (`1.7`).
+    pub fn version(&self) -> String {
+        self.file.borrow().version.clone()
+    }
+
+    /// Whether the file was encrypted when it was read (it is held decrypted).
+    pub fn was_encrypted(&self) -> bool {
+        self.file.borrow().was_encrypted()
+    }
+
     /// The password the file was opened with, which a reload needs again.
     pub fn password(&self) -> &str {
         &self.password

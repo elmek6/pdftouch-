@@ -340,6 +340,15 @@ impl Shell {
                     .map_or_else(|| "(not saved)".to_owned(), |p| p.display().to_string()),
             ),
             Row::info("Pages", document.page_count().to_string()),
+            Row::info("PDF version", document.file().version()),
+            Row::info(
+                "Encrypted",
+                if document.file().was_encrypted() {
+                    "Yes"
+                } else {
+                    "No"
+                },
+            ),
         ];
         for (info_field, label) in [
             (InfoField::Producer, "Producer"),

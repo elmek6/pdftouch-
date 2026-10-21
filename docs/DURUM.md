@@ -207,8 +207,7 @@ About'ta gösteriliyor (`include_str!`, ikinci bir kopya yok).
   istemeden doğrudan açılır kutu; çift tık nesnede Edit Object penceresini açar (Python'da panelde
   Text satırını), spin düğmesi okları yok (yazılan sayı Enter ya da odak kaybıyla uygulanır).
 
-**B3'te yapılmayan:** sürekli kaydırma (`PageStrip`, AV-17'nin geri kalanı), belgenin "PDF version"
-ve "Encrypted" satırları (`PdfFile` bunları açmıyor), "Image file" grubu (`imagedoc.py` yok),
+**B3'te yapılmayan:** sürekli kaydırma (`PageStrip`, AV-17'nin geri kalanı), "Image file" grubu (`imagedoc.py` yok),
 panel görünürlüğünün kalıcılığı (yalnızca küçük resim paneli kalıcı; özellik paneli Python'da da değil), küçük resim sürükle-bırak yok (Python'da da yok).
 
 ## B5 bitti — ayarlar

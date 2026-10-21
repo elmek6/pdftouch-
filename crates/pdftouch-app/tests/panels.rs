@@ -171,6 +171,26 @@ fn the_box_around_several_objects_starts_at_its_lower_left_corner() {
 // ---------------------------------------------------------------- the rows
 
 #[test]
+fn the_document_group_names_the_version_and_whether_it_was_encrypted() {
+    let mut shell = Shell::new();
+    shell.new_document(PageSize::A4).expect("a new document");
+    let groups = shell.properties();
+    let shown = |label: &str| {
+        groups
+            .iter()
+            .flat_map(|group| &group.rows)
+            .find(|row| row.label == label)
+            .map(|row| row.shown.clone())
+    };
+    let version = shown("PDF version").expect("a version row");
+    assert!(
+        version.starts_with("1.") || version.starts_with("2."),
+        "{version}"
+    );
+    assert_eq!(shown("Encrypted").as_deref(), Some("No"));
+}
+
+#[test]
 fn with_nothing_selected_the_document_and_the_page_are_shown() {
     let Some(mut shell) = staged() else { return };
     let groups = shell.properties();
