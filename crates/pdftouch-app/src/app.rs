@@ -120,6 +120,10 @@ struct SettingsState {
     explorer: bool,
     /// Whether it was there when the window opened.
     was: bool,
+    /// Whether the program is to be offered as a PDF viewer.
+    viewer: bool,
+    /// Whether it was offered when the window opened.
+    viewer_was: bool,
     /// Where the strip of open documents is to sit.
     tabs: TabsLayout,
     /// What went wrong the last time OK was pressed.
@@ -1021,9 +1025,14 @@ impl PdfTouch {
         let was = std::env::current_exe()
             .ok()
             .is_some_and(|exe| shellreg::is_registered(&mut RegExe, &exe.display().to_string()));
+        let viewer_was = std::env::current_exe()
+            .ok()
+            .is_some_and(|exe| shellreg::is_viewer(&mut RegExe, &exe.display().to_string()));
         self.dialog = Some(Dialog::Settings(SettingsState {
             explorer: was,
             was,
+            viewer: viewer_was,
+            viewer_was,
             tabs: self.tabs_layout,
             error: None,
         }));
@@ -1048,6 +1057,23 @@ impl PdfTouch {
                         shellreg::LABEL
                     ),
                 );
+            });
+            ui.add_space(4.0);
+            ui.group(|ui| {
+                ui.label(RichText::new("PDF viewer").strong());
+                ui.checkbox(
+                    &mut state.viewer,
+                    "List PDF Touch+ among the programs that can open PDF files",
+                );
+                ui.label(
+                    "Windows lets only you choose the default program. After OK, pick \
+                     PDF Touch+ for .pdf in Default apps:",
+                );
+                if ui.button("Open Windows Default apps").clicked() {
+                    let _ = std::process::Command::new("cmd")
+                        .args(["/c", "start", "", shellreg::DEFAULT_APPS_PAGE])
+                        .spawn();
+                }
             });
             ui.add_space(4.0);
             ui.group(|ui| {
@@ -1087,6 +1113,19 @@ impl PdfTouch {
             self.shell
                 .store_mut()
                 .put_text(Setting::Tabs, state.tabs.label());
+        }
+        if state.viewer != state.viewer_was {
+            let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+            let exe = exe.display().to_string();
+            if state.viewer {
+                shellreg::register_viewer(&mut RegExe, &exe)?;
+                self.shell
+                    .say("PDF Touch+ is listed as a PDF viewer: choose it in Default apps.");
+            } else {
+                shellreg::unregister_viewer(&mut RegExe, &exe)?;
+                self.shell
+                    .say("PDF Touch+ is no longer listed as a PDF viewer.");
+            }
         }
         if state.explorer == state.was {
             return Ok(());

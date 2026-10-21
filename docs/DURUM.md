@@ -312,6 +312,11 @@ referans görüntüdeki gibi (sekmeler menü satırıyla aynı yükseklikte) cil
 (4) arama büyük/küçük harf ve "tam sözcük" seçenekleri yok (`PdfSearchOptions` hazır); (5) araç çubuğunda "Page: [ ] / n" kutusu
 yalnızca durum çubuğunda; (6) Find/Edit ikonu yok (`text_edit` yeniden kullanıldı), kullanıcı ikon koyarsa `Action::icon`.
 
+**PDF görüntüleyici olarak kayıt (2026-10-21):** Settings > "PDF viewer": `shellreg::register_viewer` (HKCU: ProgID, Applications, Capabilities,
+RegisteredApplications) programı Windows "Varsayılan uygulamalar"da listeler; varsayılan seçimini Windows yalnızca kullanıcıya bırakır, bu yüzden
+"Open Windows Default apps" düğmesi `ms-settings:defaultapps`'i açar. Gerçek kayıt defterine elle denenmedi (testler bellek içi). Kalan: Explorer'da
+birden çok dosya seçince tek pencerede açılması (tek örnek / adlandırılmış boru) yok; her dosya ayrı süreç açar. Pencereye sürüklenen çoklu dosya zaten aynı pencerede açılır.
+
 Ek: dizi indeksi ile girdiye bağlı erişim denetlenmedi (çökmeme kuralı); `Derle.bat`'taki "Çökmeme denetimi" yalnızca
 `unwrap/expect/panic/unreachable` yakalar. Pencereyle elle denenmeyenler yukarıdaki "gözle denenmedi" kalemlerinde.
 

@@ -28,7 +28,115 @@ pub trait Registry {
 
     /// Delete a key that has no subkeys. A key that is not there is not an error.
     fn delete(&mut self, key: &str) -> Result<(), String>;
+
+    /// Delete one value of a key. A value that is not there is not an error.
+    fn delete_value(&mut self, key: &str, name: &str) -> Result<(), String>;
 }
+
+/// The program id the PDF viewer entry points at.
+pub const PROG_ID: &str = "PDFTouchPlus.Document";
+/// The name the program is listed under in Windows' Default apps.
+pub const APP_NAME: &str = "PDF Touch+";
+/// The key the program's capabilities are described under.
+pub const CAPABILITIES: &str = r"Software\PDFTouchPlus\Capabilities";
+
+/// The keys of the viewer entry, children before parents, so they can be deleted in order.
+fn viewer_keys(exe_name: &str) -> Vec<String> {
+    let classes = format!(r"Software\Classes\{PROG_ID}");
+    let app = format!(r"Software\Classes\Applications\{exe_name}");
+    vec![
+        format!(r"{classes}\shell\open\command"),
+        format!(r"{classes}\shell\open"),
+        format!(r"{classes}\shell"),
+        format!(r"{classes}\DefaultIcon"),
+        classes,
+        format!(r"{app}\shell\open\command"),
+        format!(r"{app}\shell\open"),
+        format!(r"{app}\shell"),
+        format!(r"{app}\SupportedTypes"),
+        app,
+        format!(r"{CAPABILITIES}\FileAssociations"),
+        CAPABILITIES.to_owned(),
+        r"Software\PDFTouchPlus".to_owned(),
+    ]
+}
+
+/// The file name of the program, as Windows lists it among the applications.
+fn exe_name(exe: &str) -> &str {
+    exe.rsplit(['\\', '/']).next().unwrap_or(exe)
+}
+
+/// Whether the program is offered as a PDF viewer.
+pub fn is_viewer(registry: &mut dyn Registry, exe: &str) -> bool {
+    let key = format!(r"Software\Classes\{PROG_ID}\shell\open\command");
+    registry
+        .get(&key, None)
+        .is_some_and(|value| value.eq_ignore_ascii_case(&command(exe)))
+}
+
+/// Offer the program as a PDF viewer: it is then listed in Windows' Default apps and in
+/// "Open with". Windows keeps the *choice* of the default program to the person (an
+/// application may not make it for them), so this is the half a program can do; the other
+/// half is picking it under Settings > Apps > Default apps.
+pub fn register_viewer(registry: &mut dyn Registry, exe: &str) -> Result<(), String> {
+    let classes = format!(r"Software\Classes\{PROG_ID}");
+    registry.set(&classes, None, "PDF Document (PDF Touch+)")?;
+    registry.set(
+        &format!(r"{classes}\DefaultIcon"),
+        None,
+        &format!("{exe},0"),
+    )?;
+    registry.set(
+        &format!(r"{classes}\shell\open\command"),
+        None,
+        &command(exe),
+    )?;
+    let app = format!(r"Software\Classes\Applications\{}", exe_name(exe));
+    registry.set(&app, Some("FriendlyAppName"), APP_NAME)?;
+    registry.set(&format!(r"{app}\shell\open\command"), None, &command(exe))?;
+    registry.set(&format!(r"{app}\SupportedTypes"), Some(".pdf"), "")?;
+    for extension in EXTENSIONS {
+        registry.set(
+            &format!(r"Software\Classes\{extension}\OpenWithProgids"),
+            Some(PROG_ID),
+            "",
+        )?;
+        registry.set(
+            &format!(r"{CAPABILITIES}\FileAssociations"),
+            Some(extension),
+            PROG_ID,
+        )?;
+    }
+    registry.set(CAPABILITIES, Some("ApplicationName"), APP_NAME)?;
+    registry.set(
+        CAPABILITIES,
+        Some("ApplicationDescription"),
+        "PDF object editor and viewer",
+    )?;
+    registry.set(
+        r"Software\RegisteredApplications",
+        Some("PDFTouchPlus"),
+        CAPABILITIES,
+    )
+}
+
+/// Take the viewer entry away again.
+pub fn unregister_viewer(registry: &mut dyn Registry, exe: &str) -> Result<(), String> {
+    registry.delete_value(r"Software\RegisteredApplications", "PDFTouchPlus")?;
+    for extension in EXTENSIONS {
+        registry.delete_value(
+            &format!(r"Software\Classes\{extension}\OpenWithProgids"),
+            PROG_ID,
+        )?;
+    }
+    for key in viewer_keys(exe_name(exe)) {
+        registry.delete(&key)?;
+    }
+    Ok(())
+}
+
+/// The page of Windows' Settings where the default program of a file type is chosen.
+pub const DEFAULT_APPS_PAGE: &str = "ms-settings:defaultapps";
 
 /// The key of the verb for a file type.
 pub fn verb_key(extension: &str) -> String {
@@ -104,6 +212,17 @@ pub fn query_args(key: &str, name: Option<&str>) -> Vec<String> {
     args
 }
 
+/// The arguments `reg delete` takes to remove one value.
+pub fn delete_value_args(key: &str, name: &str) -> Vec<String> {
+    vec![
+        "delete".to_owned(),
+        format!(r"HKCU\{key}"),
+        "/v".to_owned(),
+        name.to_owned(),
+        "/f".to_owned(),
+    ]
+}
+
 /// The arguments `reg delete` takes to remove a key.
 pub fn delete_args(key: &str) -> Vec<String> {
     vec!["delete".to_owned(), format!(r"HKCU\{key}"), "/f".to_owned()]
@@ -146,6 +265,11 @@ impl Registry for RegExe {
     fn delete(&mut self, key: &str) -> Result<(), String> {
         // a key that is already gone makes `reg delete` fail, which is what we wanted
         let _ = run(&delete_args(key))?;
+        Ok(())
+    }
+
+    fn delete_value(&mut self, key: &str, name: &str) -> Result<(), String> {
+        let _ = run(&delete_value_args(key, name))?;
         Ok(())
     }
 }

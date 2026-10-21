@@ -36,6 +36,60 @@ impl Registry for Fake {
         self.keys.remove(&key.to_lowercase());
         Ok(())
     }
+
+    fn delete_value(&mut self, key: &str, name: &str) -> Result<(), String> {
+        if let Some(values) = self.keys.get_mut(&key.to_lowercase()) {
+            values.remove(name);
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn offering_the_program_as_a_viewer_lists_it_for_pdf_and_can_be_undone() {
+    use pdftouch_app::shellreg::{
+        CAPABILITIES, PROG_ID, is_viewer, register_viewer, unregister_viewer,
+    };
+    let mut registry = Fake::default();
+    assert!(!is_viewer(&mut registry, EXE));
+    register_viewer(&mut registry, EXE).expect("registered");
+    assert!(is_viewer(&mut registry, EXE));
+    assert_eq!(
+        registry
+            .get(r"Software\Classes\.pdf\OpenWithProgids", Some(PROG_ID))
+            .as_deref(),
+        Some("")
+    );
+    assert_eq!(
+        registry
+            .get(&format!(r"{CAPABILITIES}\FileAssociations"), Some(".pdf"))
+            .as_deref(),
+        Some(PROG_ID)
+    );
+    assert_eq!(
+        registry
+            .get(r"Software\RegisteredApplications", Some("PDFTouchPlus"))
+            .as_deref(),
+        Some(CAPABILITIES)
+    );
+    // the other entry (Edit with) is not touched by either call
+    register(&mut registry, EXE).expect("registered");
+    unregister_viewer(&mut registry, EXE).expect("removed");
+    assert!(!is_viewer(&mut registry, EXE));
+    assert!(is_registered(&mut registry, EXE));
+    assert_eq!(
+        registry.get(r"Software\RegisteredApplications", Some("PDFTouchPlus")),
+        None
+    );
+    assert!(
+        registry
+            .keys
+            .keys()
+            .all(|key| !key.contains("pdftouchplus.document")
+                && !key.contains(r"applications\pdftouch.exe")),
+        "{:?}",
+        registry.keys.keys().collect::<Vec<_>>()
+    );
 }
 
 #[test]
