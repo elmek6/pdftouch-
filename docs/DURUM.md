@@ -382,13 +382,7 @@ GDI sarmalayıcısı küçük, asıl yük form ve önizleme.
   dosyasındaydı). Araç çubuğu 24 px, menüler 16 px ikon çiziyor; ikonu olmayan komut
   (`Action::icon() == None`) metin kalıyor. Yeni ikon eklenirse `icons_data.rs` listesi
   yenilenir; bir test her komutun ikonunun iki boyutta da var olduğunu kontrol ediyor.
-- **Çökmeme borcu (AGENTS.md 2. öncelik):** üretim kodunda yaklaşık 20 `expect()` var
-  (`shell.rs` ×9 "a document is open", `pageview.rs`, `clipboard.rs` ×3, `editor.rs` ×2,
-  `matrix.rs`, `truetype.rs`, `pdftouch-doc/src/lib.rs`, `pdftouch-pdfium/src/lib.rs`).
-  Hepsi bir ön koşula dayanıyor ama bozuk girdide ya da yarış durumunda düşürür.
-  Hedef: `Result`/`Option` ile taşımak, sonra `clippy::unwrap_used` + `expect_used`
-  kuralını `warn` olarak çalışma alanı lint'ine eklemek (`allow-*-in-tests` ile).
-  Avare iş olarak `docs/avare.md`'de (AV-18).
+- ~~Çökmeme borcu~~ **kapandı (2026-10-21):** üretim kodunda `unwrap/expect/panic/unreachable` kalmadı; `Derle.bat` "Çökmeme denetimi" adımı (clippy, `--lib --bins`) bunu zorlar, `clippy.toml` testlere izin verir. Dizi indeksi ile girdiye bağlı erişim ayrıca denetlenmedi.
 - **Görüntü kalanı:** `imagedoc.py` (görüntü dosyasını belge gibi açmak, sürükle-bırak ve
   Explorer'da resim), BMP/GIF/TIFF/WebP/CMYK-JPEG, tek görüntü nesnesini **piksel olarak
   panoya koymak** (Python Paint uyumu için; PDFium'dan nesne bitmap'i gerekir). Python'da

@@ -174,18 +174,15 @@ impl PageView {
             (frame.facts.size.1 * zoom).ceil() as f32,
         );
         let ppp = ui.ctx().pixels_per_point();
-        let key = open_id.map(|id| {
-            (
+        let key = open_id.and_then(|id| {
+            let open = shell.current()?;
+            Some((
                 id.0,
-                shell
-                    .current()
-                    .expect("a document is open")
-                    .document
-                    .page_version(frame.facts.index),
+                open.document.page_version(frame.facts.index),
                 frame.facts.index,
                 zoom.to_bits(),
                 ppp.to_bits(),
-            )
+            ))
         });
         if let Some(key) = key
             && self.drawn.as_ref().map(|drawn| drawn.key) != Some(key)

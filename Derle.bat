@@ -45,6 +45,14 @@ if errorlevel 1 (
     goto :dur
 )
 
+echo === Cokmeme denetimi ^(uretim kodunda unwrap/expect/panic yok^) ===
+cargo clippy --workspace --lib --bins -- -D warnings -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic -D clippy::unreachable
+if errorlevel 1 (
+    echo.
+    echo Uretim kodunda unwrap/expect/panic var, derleme yapilmadi.
+    goto :dur
+)
+
 echo === Testler ===
 cargo test
 if errorlevel 1 (

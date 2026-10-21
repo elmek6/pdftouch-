@@ -526,8 +526,7 @@ impl Shell {
 
     /// Scale one object by a page-space matrix, as one undo step.
     pub fn resize_object(&mut self, index: usize, matrix: Matrix) -> Outcome {
-        let page = self.require()?;
-        let open = self.current_mut().expect("a document is open");
+        let (page, open) = self.require_mut()?;
         open.document
             .edit(page, |editor| editor.transform_object(index, matrix))
             .map_err(said)?;
@@ -539,8 +538,7 @@ impl Shell {
     where
         F: FnMut(&mut PageEditor<PageSurface>, usize) -> Result<(), EditError>,
     {
-        let page = self.require()?;
-        let open = self.current_mut().expect("a document is open");
+        let (page, open) = self.require_mut()?;
         let objects = open.selection.clone();
         if objects.is_empty() {
             return Err("Nothing is selected.".to_owned());
@@ -558,8 +556,7 @@ impl Shell {
 
     /// Put an empty page of the current page's size after the current page.
     pub fn insert_page(&mut self) -> Outcome {
-        let page = self.require()?;
-        let open = self.current_mut().expect("a document is open");
+        let (page, open) = self.require_mut()?;
         let boxes = open
             .document
             .file()
@@ -576,8 +573,7 @@ impl Shell {
 
     /// Delete the current page.
     pub fn delete_page(&mut self) -> Outcome {
-        let page = self.require()?;
-        let open = self.current_mut().expect("a document is open");
+        let (page, open) = self.require_mut()?;
         open.selection.clear();
         open.document.delete_pages(&[page]).map_err(said)?;
         let last = open.document.page_count().saturating_sub(1);
@@ -587,8 +583,7 @@ impl Shell {
 
     /// Put a copy of the current page after it.
     pub fn duplicate_page(&mut self) -> Outcome {
-        let page = self.require()?;
-        let open = self.current_mut().expect("a document is open");
+        let (page, open) = self.require_mut()?;
         open.selection.clear();
         open.document.duplicate_page(page).map_err(said)?;
         open.page = page + 1;
@@ -597,8 +592,7 @@ impl Shell {
 
     /// Turn the current page by a quarter.
     pub fn rotate_page(&mut self, delta: i64) -> Outcome {
-        let page = self.require()?;
-        let open = self.current_mut().expect("a document is open");
+        let (page, open) = self.require_mut()?;
         open.selection.clear();
         open.document.rotate_pages(&[page], delta).map_err(said)?;
         let way = if delta > 0 { "right" } else { "left" };
@@ -607,8 +601,7 @@ impl Shell {
 
     /// Take back the last change.
     pub fn undo(&mut self) -> Outcome {
-        let _ = self.require()?;
-        let open = self.current_mut().expect("a document is open");
+        let (_, open) = self.require_mut()?;
         open.selection.clear();
         match open.document.undo().map_err(said)? {
             Some(page) => {
@@ -621,8 +614,7 @@ impl Shell {
 
     /// Do the change that was taken back again.
     pub fn redo(&mut self) -> Outcome {
-        let _ = self.require()?;
-        let open = self.current_mut().expect("a document is open");
+        let (_, open) = self.require_mut()?;
         open.selection.clear();
         match open.document.redo().map_err(said)? {
             Some(page) => {
@@ -635,8 +627,7 @@ impl Shell {
 
     /// Write the document to `path`, or back to the file it came from.
     pub fn save(&mut self, path: Option<PathBuf>) -> Outcome {
-        let _ = self.require()?;
-        let open = self.current_mut().expect("a document is open");
+        let (_, open) = self.require_mut()?;
         open.document.save(path.as_deref()).map_err(said)?;
         let where_to = open
             .document
@@ -647,6 +638,14 @@ impl Shell {
             self.remember(&PathBuf::from(&where_to));
         }
         Ok(format!("Saved: {where_to}"))
+    }
+
+    /// The current page and the open document, to be changed.
+    fn require_mut(&mut self) -> Result<(usize, &mut OpenDoc), String> {
+        match self.current_mut() {
+            Some(open) => Ok((open.page, open)),
+            None => Err("No document is open.".to_owned()),
+        }
     }
 
     /// Whether anything is open, and which page is current.

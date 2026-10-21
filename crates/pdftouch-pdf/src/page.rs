@@ -373,7 +373,8 @@ impl PageModel for PageSurface {
                 Some(_) => {}
             }
         }
-        unreachable!("the loop above returns at the first free number")
+        // 4 billion names taken is not a page; the last number is reused rather than failing
+        Name::new(format!("{ALPHA_PREFIX}{}", u32::MAX))
     }
 
     fn set_page_box(&mut self, media: Option<[f64; 4]>, crop: Option<[f64; 4]>) {
