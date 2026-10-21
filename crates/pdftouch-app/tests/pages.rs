@@ -187,6 +187,28 @@ fn imported_pages_go_where_asked_and_a_bad_file_is_refused() {
 }
 
 #[test]
+fn a_page_of_the_file_to_import_can_be_previewed() {
+    let folder = scratch("preview");
+    let mut source = numbered(3);
+    let file = folder.join("source.pdf");
+    source.save(Some(file.clone())).expect("saved");
+    let shell = numbered(1);
+
+    // without pdfium.dll nothing can be drawn, which is an answer too
+    if let Some(bitmap) = shell.source_preview(&file, "", 1, 120.0) {
+        let longest = bitmap.width.max(bitmap.height);
+        assert!((119..=121).contains(&longest), "{longest}");
+    }
+    assert!(
+        shell.source_preview(&file, "", 3, 120.0).is_none(),
+        "no such page"
+    );
+    let junk = folder.join("junk.pdf");
+    std::fs::write(&junk, b"not a pdf").expect("written");
+    assert!(shell.source_preview(&junk, "", 0, 120.0).is_none());
+}
+
+#[test]
 fn the_layout_sets_size_and_turn_of_the_chosen_pages() {
     let mut shell = numbered(2);
     shell.go_page(0);

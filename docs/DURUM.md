@@ -292,7 +292,7 @@ olmadan bitmiş sayılmaz (AGENTS.md "Bir aşama ne zaman bitti sayılır").
 | # | İş | Zorluk | Ne yapılacak / dokunulacak yer |
 |---|---|---|---|
 | 1 | ~~Resim belgesi kalanları~~ | **bitti** (2026-10-21) | Print'te "As in the file (N dpi)" çözünürlük listesi (`PrintForm::{file_dpi, resolution}`), Explorer "Edit with" kaydı `.png/.jpg/.jpeg` için (BMP/GIF/TIFF/WebP açılamadığı için eklenmedi; görüntüleyici kaydı yalnızca `.pdf`). Open filtresi `app.rs`'te düz liste, ayrı test yok. |
-| 2 | Import Page(s) kaynak önizlemesi | kolay-orta | `dialogs.rs` `PageKind::Import`: kaynak dosyanın seçilen sayfasının küçük önizlemesi. Kaynak için ayrı `PdfFile` + `pdftouch-pdfium` render'ı gerekir; `SourceFile`'a parola zaten taşınıyor. Python `ui/dialogs.py` 231-364. |
+| 2 | ~~Import Page(s) kaynak önizlemesi~~ | **bitti** (2026-10-21) | `Shell::source_preview` (kaynak ayrı `Document` olarak açılıp PDFium ile çizilir), `dialogs.rs` "Preview page" kutusu + sayfa başına doku önbelleği. Pencerede gözle denenmedi. |
 | 3 | Exe ikonu | orta, **kullanıcı kararı** | `.ico` dosyasını kullanıcı koyar; gömmek için `winres`/`embed-resource` benzeri yeni crate gerekir (AGENTS.md: yeni crate kullanıcı kararı, katman tablosunu da güncelle). Sormadan ekleme. |
 | 4 | Resim biçimleri: BMP, GIF, TIFF, WebP, CMYK-JPEG, JPEG yazma | orta, **kullanıcı kararı** | Şimdiki karar (2026-10-20): `image` crate'i yok. Çözücü crate eklemek kullanıcı kararıdır; sorup öyle başla. `pdftouch-pdf/src/image.rs` `load_image` tek giriş noktası; "dar kapsam" kararı `Derle.bat` sonrası DURUM'da değişmeli. |
 | 5 | Resim nesnesini piksel olarak panoya koymak | orta | PDFium'dan nesne bitmap'i gerekir (`pdftouch-pdfium`); `sysclip.rs`'e `CF_DIB` yazma; Python `copy_picture`. Çizim/dikdörtgen için resim konmaz (kullanıcı kararı, AGENTS.md). |
@@ -442,8 +442,7 @@ GDI sarmalayıcısı küçük, asıl yük form ve önizleme.
   (`password.rs`; yanlış parola tekrar sorar). `PdfFile::open_with_password` lopdf'un sessizce
   çözülmemiş içerikle açmasını `FileError::Locked` ile yakalar — önceden şifreli PDF bozuk açılıyordu.
   Kaydedilen kopya Python (pikepdf) gibi şifresizdir. Pencere elle denenmedi (testler kabuk düzeyinde).
-- **Python'daki ama Rust'ta olmayan (bilinçli, küçük):** Import Pages penceresinde kaynak
-  dosyanın küçük önizlemesi; Add Text'te
+- **Python'daki ama Rust'ta olmayan (bilinçli, küçük):** Add Text'te
   panodan gelen metnin "görünür alanın ortasına" konması (şimdi sayfanın sol üst köşesi).
 - ~~B5 ayarların depolaması~~ bitti (aşağıda, "B5 bitti"). Eskisi:   `pdftouch-settings` yalnızca anahtar adlarını ve tiplerini tutuyor.
 - ~~B6~~ **bitti** (yukarıda "B6 bitti"). Gözle yalnızca Print penceresi denendi (Microsoft Print to PDF seçili);

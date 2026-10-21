@@ -6,10 +6,12 @@
 use std::path::Path;
 
 use pdftouch_core::pagerange::parse_page_range;
+use pdftouch_doc::Document;
 use pdftouch_pdf::pages::BlankPage;
 use pdftouch_pdf::{PdfFile, PdfWorkspace};
 
 use super::{OpenError, Outcome, Shell, normal, said};
+use crate::render::Render;
 
 /// Which pages a dialog's "Pages" box chose.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -161,6 +163,31 @@ impl Shell {
             pages: file.page_count(),
             password: password.to_owned(),
         })
+    }
+
+    /// A small picture of one page (counted from zero) of a file to import, its longest side
+    /// about `longest` pixels. `None` without pdfium.dll or when the page cannot be drawn.
+    pub fn source_preview(
+        &self,
+        path: &Path,
+        password: &str,
+        page: usize,
+        longest: f64,
+    ) -> Option<pdftouch_pdfium::Bitmap> {
+        let data = std::fs::read(path).ok()?;
+        let mut document =
+            Document::open_with(&self.workspace, &data, password, Render::of(&data)).ok()?;
+        if page >= document.page_count() {
+            return None;
+        }
+        let (viewer, file) = document.viewer_and_file();
+        let viewer = viewer.pdfium()?;
+        let (width, height) = viewer.page_size(page, file);
+        let side = width.max(height);
+        if !(side.is_finite() && side > 0.0) {
+            return None;
+        }
+        Some(viewer.render(page, longest / side, false, file))
     }
 
     /// Put pages of another file (`None`: all of them) before or after the current page.

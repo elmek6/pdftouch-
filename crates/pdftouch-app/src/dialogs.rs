@@ -4,11 +4,25 @@
 //! number, which place — and hand the answer to [`Shell`], which does the work and says what
 //! happened. A refusal is shown inside the window, which stays open.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use eframe::egui::{self, Id, Ui};
 
 use crate::shell::{BoxLayout, Position, Scope, Shell, SourceFile};
+
+/// The longest side of the import preview, in pixels.
+const PREVIEW_SIDE: f64 = 200.0;
+
+/// A page picture on the graphics card (a texture has no `Debug` of its own).
+#[derive(Clone)]
+struct Preview(egui::TextureHandle);
+
+impl std::fmt::Debug for Preview {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Preview")
+    }
+}
 
 /// What a page window is for.
 #[derive(Debug, Clone, PartialEq)]
@@ -68,6 +82,10 @@ pub struct PageDialog {
     content: BoxFields,
     rotation: i64,
     error: Option<String>,
+    /// Import: the page shown (from one) and the pictures drawn so far, by page. `None` is a
+    /// page that could not be drawn.
+    preview_page: usize,
+    previews: HashMap<usize, Option<Preview>>,
 }
 
 impl PageDialog {
@@ -93,6 +111,8 @@ impl PageDialog {
             content: BoxFields::of(layout.crop.unwrap_or(layout.media)),
             rotation: layout.rotation,
             error: None,
+            preview_page: 1,
+            previews: HashMap::new(),
         })
     }
 
@@ -137,7 +157,7 @@ impl PageDialog {
             ui.set_width(420.0);
             ui.heading(self.title());
             ui.add_space(6.0);
-            self.body(ui);
+            self.body(ui, ctx, shell);
             if let Some(error) = &self.error {
                 ui.add_space(4.0);
                 ui.colored_label(error_color, error);
@@ -163,7 +183,7 @@ impl PageDialog {
     }
 
     /// The part of the window that depends on the kind.
-    fn body(&mut self, ui: &mut Ui) {
+    fn body(&mut self, ui: &mut Ui, ctx: &egui::Context, shell: &Shell) {
         match self.kind.clone() {
             PageKind::Delete => self.scope_ui(ui, "Pages", false),
             PageKind::Export => {
@@ -222,6 +242,8 @@ impl PageDialog {
                     .unwrap_or_default();
                 ui.label(format!("{name}: {} pages", source.pages));
                 ui.add_space(6.0);
+                self.preview_ui(ui, ctx, shell, &path, &source);
+                ui.add_space(6.0);
                 ui.group(|ui| {
                     ui.label("Pages to import");
                     ui.radio_value(&mut self.choice, Choice::All, "All");
@@ -240,6 +262,46 @@ impl PageDialog {
                 });
                 ui.add_space(6.0);
                 self.position_ui(ui, "Insert at");
+            }
+        }
+    }
+
+    /// The small picture of a page of the file to import, with the number to choose it by.
+    fn preview_ui(
+        &mut self,
+        ui: &mut Ui,
+        ctx: &egui::Context,
+        shell: &Shell,
+        path: &std::path::Path,
+        source: &SourceFile,
+    ) {
+        let last = source.pages.max(1);
+        self.preview_page = self.preview_page.clamp(1, last);
+        ui.horizontal(|ui| {
+            ui.label("Preview page:");
+            ui.add(egui::DragValue::new(&mut self.preview_page).range(1..=last));
+        });
+        let page = self.preview_page;
+        let texture = self.previews.entry(page).or_insert_with(|| {
+            let bitmap = shell.source_preview(path, &source.password, page - 1, PREVIEW_SIDE)?;
+            let mut rgb = Vec::with_capacity(bitmap.width * bitmap.height * 3);
+            for line in 0..bitmap.height {
+                let start = line * bitmap.stride;
+                rgb.extend_from_slice(bitmap.data.get(start..start + bitmap.width * 3)?);
+            }
+            let image = egui::ColorImage::from_rgb([bitmap.width, bitmap.height], &rgb);
+            Some(Preview(ctx.load_texture(
+                "import-preview",
+                image,
+                egui::TextureOptions::LINEAR,
+            )))
+        });
+        match texture {
+            Some(Preview(texture)) => {
+                ui.image((texture.id(), texture.size_vec2()));
+            }
+            None => {
+                ui.weak("No preview (pdfium.dll is missing or the page cannot be drawn).");
             }
         }
     }
