@@ -293,7 +293,7 @@ olmadan bitmiş sayılmaz (AGENTS.md "Bir aşama ne zaman bitti sayılır").
 |---|---|---|---|
 | 1 | ~~Resim belgesi kalanları~~ | **bitti** (2026-10-21) | Print'te "As in the file (N dpi)" çözünürlük listesi (`PrintForm::{file_dpi, resolution}`), Explorer "Edit with" kaydı `.png/.jpg/.jpeg` için (BMP/GIF/TIFF/WebP açılamadığı için eklenmedi; görüntüleyici kaydı yalnızca `.pdf`). Open filtresi `app.rs`'te düz liste, ayrı test yok. |
 | 2 | ~~Import Page(s) kaynak önizlemesi~~ | **bitti** (2026-10-21) | `Shell::source_preview` (kaynak ayrı `Document` olarak açılıp PDFium ile çizilir), `dialogs.rs` "Preview page" kutusu + sayfa başına doku önbelleği. Pencerede gözle denenmedi. |
-| 3 | Exe ikonu | orta, **kullanıcı kararı** | `.ico` dosyasını kullanıcı koyar; gömmek için `winres`/`embed-resource` benzeri yeni crate gerekir (AGENTS.md: yeni crate kullanıcı kararı, katman tablosunu da güncelle). Sormadan ekleme. |
+| 3 | ~~Exe ikonu~~ | **bitti** (2026-10-21) | Kullanıcı internetten ikon seçmemi ve crate eklememi onayladı: FatCow `file_extension_pdf` (resmi 3.9.2 ICO arşivinden, 16+32 px) `assets/app/pdftouch.ico`; `crates/pdftouch-app/build.rs` `winresource` ile gömer (katman tablosuna eklendi). Exe'den çıkarılan ikon gözle denendi. |
 | 4 | Resim biçimleri: BMP, GIF, TIFF, WebP, CMYK-JPEG, JPEG yazma | orta, **kullanıcı kararı** | Şimdiki karar (2026-10-20): `image` crate'i yok. Çözücü crate eklemek kullanıcı kararıdır; sorup öyle başla. `pdftouch-pdf/src/image.rs` `load_image` tek giriş noktası; "dar kapsam" kararı `Derle.bat` sonrası DURUM'da değişmeli. |
 | 5 | ~~Resim nesnesini piksel olarak panoya koymak~~ | **bitti** (2026-10-21) | Tek resim nesnesi kopyalanınca ham pikselleri de `CF_DIB` olarak panoya girer (`PdfiumViewer::object_pixels`, `sysclip::dib_of_rgb`; saydamlık beyaz üzerine yayılır). Resim belgesinde seçim yokken Copy tüm resmi koyar (`Shell::copy_picture`). Gerçek Windows panosuna elle denenmedi (testler bellek içi). |
 | 6 | Sürekli kaydırma (`PageStrip`) | **zor** | AV-17 şerit aritmetiği (saf, `egui`siz) önce; sonra `pageview.rs`'te çok sayfalı çizim, doku önbelleği anahtarı `(belge, page_version, sayfa, zoom, ppp)` (4. değişmez), zoom'da imleç altı noktayı koruma, küçük resim paneliyle senkron. Onay kutusu (`Continuous` ayarı) şimdi gri. Python `ui/page_view.py`. Önce bir plan yaz, kullanıcıyla kapsamı konuş. |
@@ -448,7 +448,7 @@ GDI sarmalayıcısı küçük, asıl yük form ve önizleme.
 - ~~B6~~ **bitti** (yukarıda "B6 bitti"). Gözle yalnızca Print penceresi denendi (Microsoft Print to PDF seçili);
   Properties (sürücü penceresi), önizlemede sürükleme ve gerçek kâğıt yazıcıya basma elle denenmedi —
   testler yalnızca dosyaya basar.
-- ~~B8~~ **bitti:** dağıtım `target\dist\PDFTouch\` (taşınabilir, kurulum yok). **Kalan:** exe'ye gömülü uygulama ikonu yok (kısayol varsayılan ikonu gösterir) — `.ico` + kaynak derleyici crate'i (`winres` vb.) gerekir, yeni bağımlılık kullanıcı kararıdır.
+- ~~B8~~ **bitti (exe ikonu 2026-10-21 eklendi):** dağıtım `target\dist\PDFTouch\` (taşınabilir, kurulum yok). **Kalan:** exe'ye gömülü uygulama ikonu yok (kısayol varsayılan ikonu gösterir) — `.ico` + kaynak derleyici crate'i (`winres` vb.) gerekir, yeni bağımlılık kullanıcı kararıdır.
 
 Çekirdekte henüz karşılığı olmayan tek şey `imagedoc.py` (B0/2b). `PageModel` ve
 `Resources` trait'lerinin **her kalemi** B0/1–B0/3'te gerçek uygulamasına kavuştu.
