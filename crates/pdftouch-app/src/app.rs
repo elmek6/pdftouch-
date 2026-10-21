@@ -29,7 +29,7 @@ use crate::printjob::{PrintRequest, PrintRun, Step};
 use crate::render::library_error;
 use crate::shell::{
     FaceId, NewText, ObjectEdit, ObjectInfo, OpenError, Outcome, Pasted, Prop, Shell, TEXT_SIZES,
-    TextStyle, Tool,
+    TextStyle, Tool, is_image_file,
 };
 use crate::shellreg::{self, RegExe};
 use crate::store::{Store, WindowState};
@@ -275,17 +275,35 @@ impl PdfTouch {
         window
     }
 
+    /// Files dropped on the window: a picture goes onto the page of an open PDF that can be
+    /// edited, anything else opens as it does from the command line.
+    fn drop_files(&mut self, files: Vec<PathBuf>) {
+        let (pictures, others): (Vec<_>, Vec<_>) =
+            files.into_iter().partition(|path| is_image_file(path));
+        for path in pictures {
+            if self.shell.current().is_some() && self.shell.editable() {
+                let outcome = self.shell.add_image_file(&path);
+                self.shell.report(outcome);
+            } else {
+                self.open_one(path);
+            }
+        }
+        self.open_files(others);
+    }
+
     /// Open the files a person handed over: on the command line, or dropped on the window.
     fn open_files(&mut self, files: Vec<PathBuf>) {
         for path in files {
             let is_pdf = path
                 .extension()
                 .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"));
-            if is_pdf {
+            if is_pdf || is_image_file(&path) {
                 self.open_one(path);
             } else {
-                self.shell
-                    .say(format!("{}: only PDF files can be opened.", path.display()));
+                self.shell.say(format!(
+                    "{}: only PDF and picture files can be opened.",
+                    path.display()
+                ));
             }
         }
     }
@@ -350,6 +368,22 @@ impl PdfTouch {
             return self.shell.current().is_some() && self.shell.clipboard_has_image();
         }
         let open = self.shell.current();
+        // a picture is one canvas: it has no pages to add, take away or reshape
+        let picture = open.is_some_and(|open| open.image.is_some());
+        if picture
+            && matches!(
+                action,
+                Action::InsertPage
+                    | Action::ImportPages
+                    | Action::Layout
+                    | Action::DeletePage
+                    | Action::DeletePages
+                    | Action::DuplicatePage
+                    | Action::MovePage
+            )
+        {
+            return false;
+        }
         match action {
             Action::New | Action::Open | Action::Shortcuts | Action::About | Action::Exit => true,
             Action::Theme(_) | Action::PropertyList | Action::PageThumbnails => true,
@@ -664,6 +698,7 @@ impl PdfTouch {
         let picked = self
             .file_dialog()
             .add_filter("PDF documents", &["pdf"])
+            .add_filter("Pictures", &["png", "jpg", "jpeg"])
             .add_filter("All files", &["*"])
             .pick_files();
         for path in picked.unwrap_or_default() {
@@ -721,7 +756,24 @@ impl PdfTouch {
         let target = match (ask, &known) {
             (false, Some(_)) => None,
             _ => {
-                let mut dialog = rfd::FileDialog::new().add_filter("PDF documents", &["pdf"]);
+                let mut dialog = rfd::FileDialog::new();
+                if let Some(image) = &open.image {
+                    // a picture is saved as a picture (PNG: there is no JPEG writer) or as a PDF
+                    let stem = image
+                        .path
+                        .file_stem()
+                        .map(|stem| stem.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    dialog = dialog
+                        .add_filter("PNG picture", &["png"])
+                        .add_filter("PDF documents", &["pdf"])
+                        .set_file_name(format!("{stem}_edited.png"));
+                    if let Some(folder) = image.path.parent() {
+                        dialog = dialog.set_directory(folder);
+                    }
+                } else {
+                    dialog = dialog.add_filter("PDF documents", &["pdf"]);
+                }
                 if let Some(path) = &known {
                     if let Some(folder) = path.parent() {
                         dialog = dialog.set_directory(folder);
@@ -730,10 +782,21 @@ impl PdfTouch {
                         dialog = dialog.set_file_name(name.to_string_lossy());
                     }
                 } else {
-                    dialog = dialog.set_file_name(format!("{}.pdf", open.document.name()));
+                    if open.image.is_none() {
+                        dialog = dialog.set_file_name(format!("{}.pdf", open.name()));
+                    }
                 }
                 match dialog.save_file() {
-                    Some(path) => Some(path),
+                    Some(mut path) => {
+                        let wanted = |ext: &str| {
+                            path.extension()
+                                .is_some_and(|extension| extension.eq_ignore_ascii_case(ext))
+                        };
+                        if open.image.is_some() && !wanted("png") && !wanted("pdf") {
+                            path.set_extension("png");
+                        }
+                        Some(path)
+                    }
                     None => return Ok("Not saved.".to_owned()),
                 }
             }
@@ -1390,7 +1453,7 @@ impl PdfTouch {
                         .shell
                         .docs()
                         .get(index)
-                        .map(|open| vec![open.document.name()])
+                        .map(|open| vec![open.name()])
                         .unwrap_or_default(),
                     CloseTarget::All | CloseTarget::Quit => self.shell.unsaved(),
                 };
@@ -1859,7 +1922,7 @@ impl PdfTouch {
                 .collect()
         });
         if !files.is_empty() {
-            self.open_files(files);
+            self.drop_files(files);
         }
     }
 

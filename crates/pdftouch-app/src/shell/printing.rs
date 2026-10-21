@@ -20,7 +20,7 @@ impl Shell {
     pub fn print_source(&mut self) -> Option<PrintSource> {
         let open = self.current_mut()?;
         let current = open.page;
-        let name = open.document.name();
+        let name = open.name();
         let count = open.document.page_count();
         let (viewer, file) = open.document.viewer_and_file();
         let sizes = (0..count)

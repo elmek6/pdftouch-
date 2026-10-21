@@ -314,13 +314,37 @@ impl Shell {
         let selection = self.selection().to_vec();
         match selection[..] {
             [] => {
-                let mut groups = self.document_group();
+                let mut groups = if self.current().is_some_and(|open| open.image.is_some()) {
+                    Vec::new()
+                } else {
+                    self.document_group()
+                };
                 groups.push(self.page_group(page));
+                groups.extend(self.image_file_group());
                 groups
             }
             [index] => self.object_groups(page, index),
             _ => self.selection_groups(&selection),
         }
+    }
+
+    /// What the picture file a document was made from says; `None` for a PDF.
+    fn image_file_group(&self) -> Option<Group> {
+        let image = self.current()?.image.as_ref()?;
+        let rows = vec![
+            Row::info("Format", image.format.label()),
+            Row::info("Pixel size", format!("{} × {}", image.width, image.height)),
+            Row::info(
+                "Resolution (dpi)",
+                format_number((image.dpi.0 * 10.0).round() / 10.0),
+            )
+            .tip("As stored in the file"),
+            Row::info("File", image.name()).tip(image.path.display().to_string()),
+        ];
+        Some(Group {
+            title: "Image file",
+            rows,
+        })
     }
 
     /// The document's name, place and information fields.
@@ -383,6 +407,7 @@ impl Shell {
     /// The current page's size, boxes and rotation.
     fn page_group(&mut self, page: usize) -> Group {
         let facts = self.facts();
+        let picture = self.current().is_some_and(|open| open.image.is_some());
         let mut rows = vec![Row::info(
             "Page",
             format!("{} / {}", page + 1, self.page_count()),
@@ -400,8 +425,16 @@ impl Shell {
                 )
                 .tip(format!("{points:.2} pt"))
             };
-            rows.push(size(Prop::PageWidth, "Width (mm)", width));
-            rows.push(size(Prop::PageHeight, "Height (mm)", height));
+            if picture {
+                // a picture keeps its size
+                for (label, points) in [("Width (mm)", width), ("Height (mm)", height)] {
+                    let mm = (points * MM * 10.0).round() / 10.0;
+                    rows.push(Row::info(label, format_number(mm)).tip(format!("{points:.2} pt")));
+                }
+            } else {
+                rows.push(size(Prop::PageWidth, "Width (mm)", width));
+                rows.push(size(Prop::PageHeight, "Height (mm)", height));
+            }
         }
         if let Some(open) = self.current()
             && let Ok(boxes) = open.document.file().page_boxes_effective(page)

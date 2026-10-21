@@ -161,6 +161,13 @@ impl<V: Viewer> Document<V> {
         Ok(Self::of(file, workspace.clone(), Some(path), viewer))
     }
 
+    /// A document of one empty page of this box. It has no path and counts as saved: it is
+    /// the start of something built from a file, which is not "unsaved work".
+    pub fn blank_with(workspace: &PdfWorkspace, page: BlankPage, viewer: V) -> Result<Self> {
+        let file = PdfFile::of(workspace, empty_file(page));
+        Ok(Self::of(file, workspace.clone(), None, viewer))
+    }
+
     /// A new document of one empty page. It has no path and counts as unsaved.
     pub fn new_with(workspace: &PdfWorkspace, size: PageSize, viewer: V) -> Result<Self> {
         let (width, height) = size.size();
@@ -636,6 +643,11 @@ impl<V: Viewer> Document<V> {
         self.path = Some(target);
         self.dirty = false;
         Ok(())
+    }
+
+    /// Count the document as saved: its picture was written somewhere other than the file.
+    pub fn mark_saved(&mut self) {
+        self.dirty = false;
     }
 
     // ------------------------------------------------------------------ bookkeeping

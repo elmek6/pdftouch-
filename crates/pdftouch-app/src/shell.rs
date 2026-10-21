@@ -24,6 +24,7 @@ use crate::thumbs;
 use crate::view;
 
 mod clip;
+mod imagedoc;
 mod images;
 mod objects;
 mod pages;
@@ -34,6 +35,7 @@ mod tools;
 
 use clip::Held;
 pub use clip::Pasted;
+pub use imagedoc::{ImageFormat, ImageSource, is_image_file};
 pub use objects::{ObjectEdit, ObjectInfo};
 pub use pages::{BoxLayout, Position, Scope, SourceFile};
 pub use prefs::MAX_RECENT;
@@ -90,6 +92,8 @@ pub struct OpenDoc {
     pub zoom: f64,
     /// The selected objects of the current page, ascending.
     selection: Vec<usize>,
+    /// The picture file this document was made from, when it is one.
+    pub image: Option<ImageSource>,
 }
 
 impl OpenDoc {
@@ -100,13 +104,22 @@ impl OpenDoc {
             page: 0,
             zoom: 1.0,
             selection: Vec::new(),
+            image: None,
+        }
+    }
+
+    /// The file's name, or the picture's when the document is one.
+    pub fn name(&self) -> String {
+        match (&self.image, self.document.path()) {
+            (Some(image), None) => image.name(),
+            _ => self.document.name(),
         }
     }
 
     /// The name shown in the title bar and the Window menu, with `*` while unsaved.
     pub fn label(&self) -> String {
         let star = if self.document.dirty() { " *" } else { "" };
-        format!("{}{}", self.document.name(), star)
+        format!("{}{}", self.name(), star)
     }
 }
 
@@ -217,7 +230,7 @@ impl Shell {
         self.docs
             .iter()
             .filter(|open| open.document.dirty())
-            .map(|open| open.document.name())
+            .map(OpenDoc::name)
             .collect()
     }
 
@@ -271,10 +284,10 @@ impl Shell {
         if let Some(index) = self.index_of(path) {
             self.switch_to(index);
             self.remember(path);
-            return Ok(format!(
-                "{} is already open.",
-                self.docs[index].document.name()
-            ));
+            return Ok(format!("{} is already open.", self.docs[index].name()));
+        }
+        if imagedoc::is_image_file(path) {
+            return self.open_image(path).map_err(OpenError::Failed);
         }
         let data = std::fs::read(path)
             .map_err(|error| OpenError::Failed(format!("{}: {error}", path.display())))?;
@@ -290,9 +303,13 @@ impl Shell {
     /// Which open document was read from this path, if any.
     fn index_of(&self, path: &Path) -> Option<usize> {
         let wanted = normal(path);
-        self.docs
-            .iter()
-            .position(|open| open.document.path().map(normal) == Some(wanted.clone()))
+        self.docs.iter().position(|open| {
+            let file = match &open.image {
+                Some(image) => Some(image.path.as_path()),
+                None => open.document.path(),
+            };
+            file.map(normal) == Some(wanted.clone())
+        })
     }
 
     /// Put a document at the end of the list and show it.
@@ -662,6 +679,11 @@ impl Shell {
 
     /// Write the document to `path`, or back to the file it came from.
     pub fn save(&mut self, path: Option<PathBuf>) -> Outcome {
+        if let Some(target) = path.as_deref()
+            && imagedoc::is_png_name(target)
+        {
+            return self.export_png(target);
+        }
         let (_, open) = self.require_mut()?;
         open.document.save(path.as_deref()).map_err(said)?;
         let where_to = open

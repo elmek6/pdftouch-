@@ -80,6 +80,7 @@ dosyası, aşağıda).
 | B3 paneller (küçük resimler F3, özellik ağacı F4) | **bitti** | `eaab398` | 21 panel testi (aritmetik, satırlar, satır düzenleme, çizim); pencere gözle denendi (3 sayfalık örnek) |
 | B5 ayarlar (depolama, `QSettings` devralma, Recent Files, Settings penceresi) | **bitti** | `ccfb1c9` | 10 ayar testi; gerçek kayıt defterinden devralma denendi (anahtar adları basıldı, değerler değil) |
 | B6 yazdırma (`winprint`, `printjob`, `printdialog`) | **bitti** | `ba853a6` | 20 yazdırma testi; Microsoft Print to PDF'e dosya olarak gerçek iş basıldı; pencere gözle denendi |
+| Resim belgesi (PNG/JPEG açma, PNG kaydetme, özellikler) | **bitti (kalan: Devir planı)** | (bu commit) | 8 resim belgesi testi; pencerede gözle denendi |
 | B8 paketleme | **bitti** | (bu commit) | `Derle.bat` `target\dist\PDFTouch\` üretir (exe + `pdfium.dll` + `LICENSES\`, 19 dosya, 15,9 MB); oradan açılıp denendi |
 | Avare AV-1…AV-7 | **bitti** | `ff3fcea`, `95faa1a` | `pdftouch-print`, `pdftouch-settings`, `pagerange`, ikon iskeleti |
 
@@ -282,6 +283,24 @@ elle okunur. EXIF yönü piksel çevrilerek değil **yerleştirme matrisiyle** g
 (`imagefile::oriented`; Python pikseli çevirir, sonuç görüntüde aynı). BMP/GIF/TIFF/WebP,
 CMYK ve 8 bit dışı JPEG, 24/32 bit dışı pano bitmap'i reddedilir; mesaj nedenini söyler.
 
+## Devir planı (yeni agent için; 2026-10-21'de yazıldı, 9 kalemin 4'ü bitmişti)
+
+Kolaydan zora. Biten: çökmeme borcu, Document grubunda PDF version/Encrypted, şifreli PDF (parola
+penceresi), resim belgesinin açılması/kaydı/özellikleri. Her kalem ayrı commit; `Derle.bat` temiz
+olmadan bitmiş sayılmaz (AGENTS.md "Bir aşama ne zaman bitti sayılır").
+
+| # | İş | Zorluk | Ne yapılacak / dokunulacak yer |
+|---|---|---|---|
+| 1 | Resim belgesi kalanları | kolay | (a) Print penceresinde resim belgesi için "As in the file (N dpi)" çözünürlük seçeneği (`printdialog.rs`, `printjob.rs`; Python `print_dialog.py` 304-310, 469-470); (b) Explorer "Edit with" kaydına resim uzantıları (`shellreg.rs`; Python `shell_integration.py` EXTENSIONS); (c) Open penceresi filtresi "Pictures" var, test ekle. Python karşılığı: `ui/main_window.py` 822-860. |
+| 2 | Import Page(s) kaynak önizlemesi | kolay-orta | `dialogs.rs` `PageKind::Import`: kaynak dosyanın seçilen sayfasının küçük önizlemesi. Kaynak için ayrı `PdfFile` + `pdftouch-pdfium` render'ı gerekir; `SourceFile`'a parola zaten taşınıyor. Python `ui/dialogs.py` 231-364. |
+| 3 | Exe ikonu | orta, **kullanıcı kararı** | `.ico` dosyasını kullanıcı koyar; gömmek için `winres`/`embed-resource` benzeri yeni crate gerekir (AGENTS.md: yeni crate kullanıcı kararı, katman tablosunu da güncelle). Sormadan ekleme. |
+| 4 | Resim biçimleri: BMP, GIF, TIFF, WebP, CMYK-JPEG, JPEG yazma | orta, **kullanıcı kararı** | Şimdiki karar (2026-10-20): `image` crate'i yok. Çözücü crate eklemek kullanıcı kararıdır; sorup öyle başla. `pdftouch-pdf/src/image.rs` `load_image` tek giriş noktası; "dar kapsam" kararı `Derle.bat` sonrası DURUM'da değişmeli. |
+| 5 | Resim nesnesini piksel olarak panoya koymak | orta | PDFium'dan nesne bitmap'i gerekir (`pdftouch-pdfium`); `sysclip.rs`'e `CF_DIB` yazma; Python `copy_picture`. Çizim/dikdörtgen için resim konmaz (kullanıcı kararı, AGENTS.md). |
+| 6 | Sürekli kaydırma (`PageStrip`) | **zor** | AV-17 şerit aritmetiği (saf, `egui`siz) önce; sonra `pageview.rs`'te çok sayfalı çizim, doku önbelleği anahtarı `(belge, page_version, sayfa, zoom, ppp)` (4. değişmez), zoom'da imleç altı noktayı koruma, küçük resim paneliyle senkron. Onay kutusu (`Continuous` ayarı) şimdi gri. Python `ui/page_view.py`. Önce bir plan yaz, kullanıcıyla kapsamı konuş. |
+
+Ek: dizi indeksi ile girdiye bağlı erişim denetlenmedi (çökmeme kuralı); `Derle.bat`'taki "Çökmeme denetimi" yalnızca
+`unwrap/expect/panic/unreachable` yakalar. Pencereyle elle denenmeyenler yukarıdaki "gözle denenmedi" kalemlerinde.
+
 ## Dosya düzeni
 
 ```
@@ -382,10 +401,13 @@ GDI sarmalayıcısı küçük, asıl yük form ve önizleme.
   (`Action::icon() == None`) metin kalıyor. Yeni ikon eklenirse `icons_data.rs` listesi
   yenilenir; bir test her komutun ikonunun iki boyutta da var olduğunu kontrol ediyor.
 - ~~Çökmeme borcu~~ **kapandı (2026-10-21):** üretim kodunda `unwrap/expect/panic/unreachable` kalmadı; `Derle.bat` "Çökmeme denetimi" adımı (clippy, `--lib --bins`) bunu zorlar. Dizi indeksi ile girdiye bağlı erişim ayrıca denetlenmedi.
-- **Görüntü kalanı:** `imagedoc.py` (görüntü dosyasını belge gibi açmak, sürükle-bırak ve
-  Explorer'da resim), BMP/GIF/TIFF/WebP/CMYK-JPEG, tek görüntü nesnesini **piksel olarak
-  panoya koymak** (Python Paint uyumu için; PDFium'dan nesne bitmap'i gerekir). Python'da
-  var, Rust'ta bilinçli olarak yok.
+- **Resim belgesi (2026-10-21, büyük kısmı bitti):** PNG/JPEG dosyası Open/sürükle-bırak/komut satırıyla tek
+  sayfalık belge olarak açılır (`shell/imagedoc.rs`; sayfa = piksel × 72 / dpi, belge temiz), özellikler
+  panelinde "Image file" grubu, sayfa ekle/sil/taşı/yerleşim komutları kapalı, Save As PNG (sayfa görüntüsü
+  resim dpi'ında) ya da PDF. Açık düzenlenebilir PDF'e bırakılan resim sayfaya eklenir. **Kalan:** bkz.
+  "Devir planı" (Print'te "As in the file dpi" seçeneği, JPEG yazma, Explorer'a resim uzantıları, çok
+  kareli resim, BMP/GIF/TIFF/WebP/CMYK-JPEG, resim nesnesini piksel olarak panoya koymak).
+
 - **B7 kalanı:** `shellreg.rs` (Explorer "Edit with PDF Touch+", HKCU, `reg.exe` ile) hazır ve
   sahte kayıtla testli ama **menüde yok** — Python'da Settings penceresindeki onay kutusu;
   B5 ile gelir. Ctrl+V `egui-winit`'in tuşu hiç bildirmemesi yüzünden `keys.rs`'te Windows'tan
