@@ -382,7 +382,7 @@ GDI sarmalayıcısı küçük, asıl yük form ve önizleme.
   dosyasındaydı). Araç çubuğu 24 px, menüler 16 px ikon çiziyor; ikonu olmayan komut
   (`Action::icon() == None`) metin kalıyor. Yeni ikon eklenirse `icons_data.rs` listesi
   yenilenir; bir test her komutun ikonunun iki boyutta da var olduğunu kontrol ediyor.
-- ~~Çökmeme borcu~~ **kapandı (2026-10-21):** üretim kodunda `unwrap/expect/panic/unreachable` kalmadı; `Derle.bat` "Çökmeme denetimi" adımı (clippy, `--lib --bins`) bunu zorlar, `clippy.toml` testlere izin verir. Dizi indeksi ile girdiye bağlı erişim ayrıca denetlenmedi.
+- ~~Çökmeme borcu~~ **kapandı (2026-10-21):** üretim kodunda `unwrap/expect/panic/unreachable` kalmadı; `Derle.bat` "Çökmeme denetimi" adımı (clippy, `--lib --bins`) bunu zorlar. Dizi indeksi ile girdiye bağlı erişim ayrıca denetlenmedi.
 - **Görüntü kalanı:** `imagedoc.py` (görüntü dosyasını belge gibi açmak, sürükle-bırak ve
   Explorer'da resim), BMP/GIF/TIFF/WebP/CMYK-JPEG, tek görüntü nesnesini **piksel olarak
   panoya koymak** (Python Paint uyumu için; PDFium'dan nesne bitmap'i gerekir). Python'da
