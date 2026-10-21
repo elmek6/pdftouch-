@@ -310,7 +310,7 @@ açılır listesi kalktı (yerini sekmeler aldı). Test: `tests/tabs.rs` (5) + `
 **Kalan (sıradaki agent):** (1) pencerede gözle dene: sekme şeridi çok sayıda belgeyle (yatay kaydırma, dikey liste, orta tık/×
 kapatma, kirli belge noktası), Settings radyo düğmeleri, View/Edit geçişi, arama vurgusu; (2) `PDF Touch+` başlık çubuğu görünümü
 referans görüntüdeki gibi (sekmeler menü satırıyla aynı yükseklikte) cila; (3) Python'da arama yok → karşılaştırma betiği yok;
-(4) arama büyük/küçük harf ve "tam sözcük" seçenekleri yok (`PdfSearchOptions` hazır); (5) araç çubuğunda "Page: [ ] / n" kutusu
+(4) arama: **Regex** onay kutusu var (2026-10-21, `regex` crate'i yalnızca `pdftouch-pdfium`'da; `PdfiumViewer::find_regex` sayfa metnini karakter karakter okuyup eşler, harf büyüklüğü yok sayılır); büyük/küçük harf ve "tam sözcük" seçenekleri yok (`PdfSearchOptions` hazır); (5) araç çubuğunda "Page: [ ] / n" kutusu
 yalnızca durum çubuğunda; (6) Find/Edit ikonu yok (`text_edit` yeniden kullanıldı), kullanıcı ikon koyarsa `Action::icon`.
 
 **PDF görüntüleyici olarak kayıt (2026-10-21):** Settings > "PDF viewer": `shellreg::register_viewer` (HKCU: ProgID, Applications, Capabilities,

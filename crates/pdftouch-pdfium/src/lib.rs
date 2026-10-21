@@ -21,6 +21,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 pub use pdfium_render::prelude::Pdfium;
+pub use regex::Regex;
 
 use pdfium_render::prelude::{
     PdfBitmapFormat, PdfDocument, PdfPageObjectCommon, PdfPageObjectType, PdfPageObjectsCommon,
@@ -273,6 +274,69 @@ impl<'a> PdfiumViewer<'a> {
                     .collect()
             })
             .collect()
+    }
+
+    /// Search one page for a regular expression, with the same hit shape as [`Self::find`].
+    ///
+    /// The page text is read character by character and the pattern is matched against it,
+    /// so a match may run over a line end. Empty matches are skipped; at most [`MAX_HITS`]
+    /// are returned.
+    pub fn find_regex(&self, page: usize, pattern: &Regex) -> Vec<Vec<[f64; 4]>> {
+        let Some(loaded) = self.pdfium_page(page) else {
+            return Vec::new();
+        };
+        let Ok(text) = loaded.text() else {
+            return Vec::new();
+        };
+        // the page text as one string, and for every char of it the box PDFium gives it
+        let mut flat = String::new();
+        let mut starts = Vec::new(); // byte offset in `flat` of each char
+        let mut boxes: Vec<Option<[f64; 4]>> = Vec::new();
+        for char in text.chars().iter() {
+            let c = char.unicode_char().unwrap_or(' ');
+            starts.push(flat.len());
+            flat.push(c);
+            boxes.push(if c.is_whitespace() {
+                None
+            } else {
+                char.tight_bounds().ok().map(|b| {
+                    [
+                        f64::from(b.left().value),
+                        f64::from(b.bottom().value),
+                        f64::from(b.right().value),
+                        f64::from(b.top().value),
+                    ]
+                })
+            });
+        }
+        let mut hits = Vec::new();
+        for found in pattern.find_iter(&flat) {
+            if hits.len() >= MAX_HITS {
+                break;
+            }
+            if found.is_empty() {
+                continue;
+            }
+            let first = starts.partition_point(|&at| at < found.start());
+            let last = starts.partition_point(|&at| at < found.end());
+            let mut segments: Vec<[f64; 4]> = Vec::new();
+            for rect in boxes.get(first..last).unwrap_or_default().iter().flatten() {
+                match segments.last_mut() {
+                    // the same line: the boxes overlap vertically
+                    Some(open) if rect[1] < open[3] && rect[3] > open[1] => {
+                        open[0] = open[0].min(rect[0]);
+                        open[1] = open[1].min(rect[1]);
+                        open[2] = open[2].max(rect[2]);
+                        open[3] = open[3].max(rect[3]);
+                    }
+                    _ => segments.push(*rect),
+                }
+            }
+            if !segments.is_empty() {
+                hits.push(segments);
+            }
+        }
+        hits
     }
 
     /// The pixels of an image object as they are stored (no transform, mask or filter), or

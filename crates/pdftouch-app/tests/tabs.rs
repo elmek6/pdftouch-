@@ -39,7 +39,7 @@ fn a_bare_shell_edits_and_view_mode_blocks_selection() {
     shell.set_mode(Mode::View);
     assert_eq!(shell.mode(), Mode::View);
     // nothing open: nothing to find, and asking is harmless
-    shell.find("anything");
+    shell.find("anything", false);
     assert_eq!(shell.find_progress(), None);
     shell.find_step(1);
     shell.set_mode(Mode::Edit);
@@ -76,7 +76,7 @@ fn view_mode_selects_nothing_and_a_search_without_text_finds_nothing() {
         "nothing is selectable while reading"
     );
 
-    shell.find("hello");
+    shell.find("hello", false);
     assert_eq!(shell.find_progress(), Some((0, 0)));
     shell.find_step(1);
     assert_eq!(shell.find_progress(), Some((0, 0)));
@@ -84,4 +84,14 @@ fn view_mode_selects_nothing_and_a_search_without_text_finds_nothing() {
     assert_eq!(shell.find_progress(), None, "editing drops the search");
     shell.select(&[0]);
     assert_eq!(shell.selection(), [0]);
+}
+
+#[test]
+fn a_bad_regular_expression_is_said_and_finds_nothing() {
+    let mut shell = Shell::new();
+    shell.find("(unclosed", true);
+    assert_eq!(shell.find_progress(), None);
+    assert!(shell.status().contains("not a valid regular expression"));
+    shell.find("h.llo", true);
+    assert_eq!(shell.find_progress(), None, "no document, no search");
 }

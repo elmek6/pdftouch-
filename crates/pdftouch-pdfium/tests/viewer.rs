@@ -403,3 +403,25 @@ fn a_search_finds_the_text_of_every_page_ignoring_letter_case() {
         "a page that is not there has no hits"
     );
 }
+
+#[test]
+fn a_regular_expression_finds_the_same_place_as_the_plain_search() {
+    use pdftouch_pdfium::Regex;
+    let pdfium = pdfium!();
+    let data = file_of(1);
+    let viewer = PdfiumViewer::open(pdfium, &data, "");
+    let plain = viewer.find(0, "hello");
+    let pattern = Regex::new("(?i)h.l+o").unwrap();
+    let hits = viewer.find_regex(0, &pattern);
+    assert_eq!(hits.len(), 1);
+    let (a, b) = (plain[0][0], hits[0][0]);
+    for at in 0..4 {
+        assert!((a[at] - b[at]).abs() < 2.0, "{a:?} {b:?}");
+    }
+    let none = Regex::new("^$").unwrap();
+    assert!(
+        viewer.find_regex(0, &none).is_empty(),
+        "empty matches are no hits"
+    );
+    assert!(viewer.find_regex(9, &pattern).is_empty());
+}

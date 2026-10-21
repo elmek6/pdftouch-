@@ -11,6 +11,7 @@ publish.workspace = true
 pdftouch-core = { path = "../pdftouch-core" }
 pdftouch-pdf = { path = "../pdftouch-pdf" }
 pdftouch-doc = { path = "../pdftouch-doc" }
+regex = "1"
 pdfium-render = { version = "0.9.4", default-features = false, features = ["pdfium_7881", "thread_safe"] }
 
 [dev-dependencies]

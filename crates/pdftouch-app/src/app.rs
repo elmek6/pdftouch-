@@ -298,6 +298,8 @@ pub struct PdfTouch {
     tabs_layout: TabsLayout,
     /// What is typed in the search box of the toolbar.
     find_text: String,
+    /// Whether the search box holds a regular expression.
+    find_regex: bool,
     /// Whether the search box is to take the keyboard next frame (Ctrl+F).
     focus_find: bool,
     /// The document whose tab was current in the last frame, so a tab that is switched to
@@ -344,6 +346,7 @@ impl PdfTouch {
             printing: None,
             tabs_layout,
             find_text: String::new(),
+            find_regex: false,
             focus_find: false,
             last_tab: None,
         };
@@ -1288,15 +1291,21 @@ impl PdfTouch {
         if field.lost_focus() && ui.input(|input| input.key_pressed(GuiKey::Enter)) {
             let backwards = ui.input(|input| input.modifiers.shift);
             let same = self.find_text.trim() == self.shell.find_query()
+                && self.find_regex == self.shell.find_is_regex()
                 && self.shell.find_progress().is_some();
             if same {
                 self.shell.find_step(if backwards { -1 } else { 1 });
             } else {
                 let text = self.find_text.clone();
-                self.shell.find(&text);
+                self.shell.find(&text, self.find_regex);
             }
             field.request_focus();
         }
+        ui.add_enabled(
+            has_document,
+            egui::Checkbox::new(&mut self.find_regex, "Regex"),
+        )
+        .on_hover_text("Treat the text as a regular expression (letter case is ignored)");
         for (action, glyph) in [(Action::FindPrevious, "<"), (Action::FindNext, ">")] {
             if ui
                 .add_enabled(self.enabled(action), egui::Button::new(glyph))
