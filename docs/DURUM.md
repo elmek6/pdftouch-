@@ -336,7 +336,7 @@ Python tarafında program kodu ~8.075 satır (çekirdek 2.121 + arayüz 5.944 + 
 | Ayarlar (`ui/settings.py`, 88 satır) | **bitti** — adlar `pdftouch-settings`, depolama `store.rs` |
 | Arayüz kabuğu (`main_window.py`'nin menü/eylem/çoklu belge yarısı) | **bitti** — B1 (`pdftouch-app`) |
 | Sayfa görünümü (`ui/page_view.py`, 741 satır) | **bitti** — B2 (sürekli kaydırma hariç) |
-| Arayüzün geri kalanı (`ui/`, ~4.200 satır) | düzenleme akışı, diyaloglar, pano **bitti** (B4, B7); paneller **bitti** (B3); yazdırma **bitti** (B6); paketleme **%0** — B8 |
+| Arayüzün geri kalanı (`ui/`, ~4.200 satır) | düzenleme akışı, diyaloglar, pano **bitti** (B4, B7); paneller **bitti** (B3); yazdırma **bitti** (B6); paketleme **bitti** (B8) |
 | **Toplam** | kabaca **%70** (tahmin) |
 
 Satır sayısı yanıltıcı olabilir: çekirdek işin **zor** kısmıydı (içerik akışı cerrahisi,
