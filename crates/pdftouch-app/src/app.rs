@@ -198,6 +198,42 @@ enum AddTextAnswer {
     FontFile,
 }
 
+/// What one tab is drawn from.
+struct TabCell<'a> {
+    /// The document's place in the list.
+    index: usize,
+    /// How wide the tab is.
+    width: f32,
+    /// Whether it is the document being shown.
+    current: bool,
+    /// The document's name.
+    name: &'a str,
+    /// Whether it has unsaved changes.
+    dirty: bool,
+    /// The small icon before the name.
+    icon: Option<&'a egui::TextureHandle>,
+    /// Whether the tab is to be scrolled into view.
+    scroll_to: bool,
+}
+
+/// One of the buttons of the title bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Control {
+    /// Shrink the window to the task bar.
+    Minimize,
+    /// Fill the screen, or give the old size back.
+    Maximize,
+    /// Close the window.
+    Close,
+}
+
+/// The height of the title bar, which the tabs sit in when they are on top.
+const TITLE_HEIGHT: f32 = 30.0;
+/// The width of each of the title bar's buttons.
+const CONTROL_WIDTH: f32 = 46.0;
+/// The least room the row of tabs is given, however narrow the window.
+const TAB_ROOM_LEAST: f32 = 96.0;
+
 /// What a click on a tab asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TabAct {
@@ -1262,29 +1298,46 @@ impl PdfTouch {
 
     /// The strip of open documents: a row of tabs or a list, as Settings says.
     fn tab_strip(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
         let current = self.shell.current_index();
         let scroll_to = current != self.last_tab;
         self.last_tab = current;
-        let tabs: Vec<(String, bool)> = self
+        // a PDF and a picture each have their own small icon in front of the name
+        let pdf_icon = self.icon(&ctx, Action::ImportPages, IconSize::Menu);
+        let picture_icon = self.icon(&ctx, Action::AddImageFile, IconSize::Menu);
+        let tabs: Vec<(String, bool, Option<egui::TextureHandle>)> = self
             .shell
             .docs()
             .iter()
-            .map(|open| (open.name(), open.document.dirty()))
+            .map(|open| {
+                let icon = if open.image.is_some() {
+                    picture_icon.clone()
+                } else {
+                    pdf_icon.clone()
+                };
+                (open.name(), open.document.dirty(), icon)
+            })
             .collect();
         let mut act = None;
         match self.tabs_layout {
             TabsLayout::Horizontal => {
                 let width = tabs::tab_width(ui.available_width(), tabs.len());
                 egui::ScrollArea::horizontal()
-                    .auto_shrink([false, true])
+                    .auto_shrink([true, true])
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 1.0;
-                            for (index, (name, dirty)) in tabs.iter().enumerate() {
-                                let here = current == Some(index);
-                                let tab =
-                                    self.tab_cell(ui, index, width, here, name, *dirty, scroll_to);
-                                act = tab.or(act);
+                            for (index, (name, dirty, icon)) in tabs.iter().enumerate() {
+                                let cell = TabCell {
+                                    index,
+                                    width,
+                                    current: current == Some(index),
+                                    name,
+                                    dirty: *dirty,
+                                    icon: icon.as_ref(),
+                                    scroll_to,
+                                };
+                                act = self.tab_cell(ui, &cell).or(act);
                             }
                         });
                     });
@@ -1293,13 +1346,19 @@ impl PdfTouch {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 1.0;
+                        ui.spacing_mut().item_spacing.y = 2.0;
                         let width = ui.available_width();
-                        for (index, (name, dirty)) in tabs.iter().enumerate() {
-                            let here = current == Some(index);
-                            let tab =
-                                self.tab_cell(ui, index, width, here, name, *dirty, scroll_to);
-                            act = tab.or(act);
+                        for (index, (name, dirty, icon)) in tabs.iter().enumerate() {
+                            let cell = TabCell {
+                                index,
+                                width,
+                                current: current == Some(index),
+                                name,
+                                dirty: *dirty,
+                                icon: icon.as_ref(),
+                                scroll_to,
+                            };
+                            act = self.tab_cell(ui, &cell).or(act);
                         }
                     });
             }
@@ -1311,82 +1370,222 @@ impl PdfTouch {
         }
     }
 
-    /// One tab: the document's name, a dot while it is unsaved, and a close button. A click
-    /// switches to it, the close button or a middle click closes it.
-    #[allow(clippy::too_many_arguments)]
-    fn tab_cell(
-        &self,
-        ui: &mut egui::Ui,
-        index: usize,
-        width: f32,
-        current: bool,
-        name: &str,
-        dirty: bool,
-        scroll_to: bool,
-    ) -> Option<TabAct> {
+    /// One tab: an icon, the document's name (a dot in front while it is unsaved) and a
+    /// close button. A click switches to it, the close button or a middle click closes it.
+    /// In the list the rows are taller and the close button shows only where the mouse is.
+    fn tab_cell(&self, ui: &mut egui::Ui, cell: &TabCell<'_>) -> Option<TabAct> {
         let colors = self.theme.colors;
         let metrics = self.theme.metrics;
-        let (rect, response) = ui.allocate_exact_size(vec2(width, 24.0), Sense::click());
+        let vertical = self.tabs_layout == TabsLayout::Vertical;
+        let height = if vertical { 34.0 } else { TITLE_HEIGHT - 2.0 };
+        let (rect, response) = ui.allocate_exact_size(vec2(cell.width, height), Sense::click());
         let close_rect = egui::Rect::from_center_size(
             egui::pos2(rect.right() - 12.0, rect.center().y),
             vec2(16.0, 16.0),
         );
-        let close = ui.interact(close_rect, Id::new(("tab-close", index)), Sense::click());
-        if current && scroll_to {
+        let close = ui.interact(
+            close_rect,
+            Id::new(("tab-close", cell.index)),
+            Sense::click(),
+        );
+        if cell.current && cell.scroll_to {
             response.scroll_to_me(None);
         }
         if ui.is_rect_visible(rect) {
-            let fill = if current {
-                colors.input
-            } else if response.hovered() {
-                colors.hover
-            } else {
-                colors.button
-            };
             let painter = ui.painter();
-            painter.rect(
-                rect,
-                egui::CornerRadius::same(metrics.corner),
-                theme::paint(fill),
-                Stroke::new(1.0_f32, theme::paint(colors.button_edge)),
-                StrokeKind::Inside,
-            );
-            if current {
-                let bar = egui::Rect::from_min_size(rect.left_top(), vec2(rect.width(), 2.0));
-                painter.rect_filled(bar, egui::CornerRadius::ZERO, theme::paint(colors.accent));
+            let round = egui::CornerRadius::same(metrics.corner);
+            if cell.current {
+                let fill = if vertical {
+                    colors.selected
+                } else {
+                    colors.input
+                };
+                painter.rect_filled(rect, round, theme::paint(fill));
+                let accent = if vertical {
+                    egui::Rect::from_min_size(rect.left_top(), vec2(3.0, rect.height()))
+                } else {
+                    egui::Rect::from_min_size(rect.left_top(), vec2(rect.width(), 2.0))
+                };
+                painter.rect_filled(
+                    accent,
+                    egui::CornerRadius::ZERO,
+                    theme::paint(colors.accent),
+                );
+            } else if response.hovered() {
+                painter.rect_filled(rect, round, theme::paint(colors.hover));
             }
-            let text = tabs::shortened(name, ((width - 34.0) / 7.0).max(4.0) as usize);
-            let text = if dirty { format!("● {text}") } else { text };
+            let mut left = rect.left() + if vertical { 12.0 } else { 8.0 };
+            if let Some(icon) = cell.icon {
+                let side = size_of(IconSize::Menu);
+                let at = egui::Rect::from_min_size(
+                    egui::pos2(left, rect.center().y - side.y / 2.0),
+                    side,
+                );
+                painter.image(
+                    icon.id(),
+                    at,
+                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                    Color32::WHITE,
+                );
+                left += side.x + 8.0;
+            }
+            let room = (cell.width - (left - rect.left()) - 24.0).max(28.0);
+            let text = tabs::shortened(cell.name, (room / 7.0) as usize);
+            let text = if cell.dirty {
+                format!("● {text}")
+            } else {
+                text
+            };
             painter.text(
-                egui::pos2(rect.left() + 8.0, rect.center().y),
+                egui::pos2(left, rect.center().y),
                 egui::Align2::LEFT_CENTER,
                 text,
                 egui::FontId::proportional(metrics.body),
                 theme::paint(colors.text),
             );
-            if close.hovered() {
-                painter.rect_filled(
-                    close_rect,
-                    egui::CornerRadius::same(metrics.corner),
-                    theme::paint(colors.pressed),
+            if !vertical || response.hovered() || cell.current {
+                if close.hovered() {
+                    painter.rect_filled(
+                        close_rect,
+                        egui::CornerRadius::same(metrics.corner),
+                        theme::paint(colors.pressed),
+                    );
+                }
+                painter.text(
+                    close_rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    "×",
+                    egui::FontId::proportional(metrics.body + 2.0),
+                    theme::paint(colors.text),
                 );
             }
-            painter.text(
-                close_rect.center(),
-                egui::Align2::CENTER_CENTER,
-                "×",
-                egui::FontId::proportional(metrics.body + 2.0),
-                theme::paint(colors.text),
-            );
         }
-        let response = response.on_hover_text(name);
+        let response = response.on_hover_text(cell.name);
         if close.clicked() || response.clicked_by(egui::PointerButton::Middle) {
-            Some(TabAct::Close(index))
+            Some(TabAct::Close(cell.index))
         } else if response.clicked() {
-            Some(TabAct::Switch(index))
+            Some(TabAct::Switch(cell.index))
         } else {
             None
         }
+    }
+
+    /// The title bar the window draws itself (the system's is switched off): the program's
+    /// name, the tabs when they sit on top, room to drag the window by, and the buttons.
+    fn title_bar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let colors = self.theme.colors;
+        let maximized = ctx.input(|input| input.viewport().maximized.unwrap_or(false));
+        let controls = 3.0 * CONTROL_WIDTH;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            ui.add_space(8.0);
+            ui.add_sized(
+                vec2(84.0, TITLE_HEIGHT),
+                egui::Label::new(
+                    RichText::new(WINDOW_TITLE)
+                        .size(self.theme.metrics.body)
+                        .color(theme::paint(colors.text)),
+                )
+                .selectable(false),
+            );
+            if !self.shell.docs().is_empty() && self.tabs_layout == TabsLayout::Horizontal {
+                let room = (ui.available_width() - controls - 24.0).max(TAB_ROOM_LEAST);
+                ui.allocate_ui(vec2(room, TITLE_HEIGHT), |ui| self.tab_strip(ui));
+            }
+            let free = (ui.available_width() - controls).max(0.0);
+            let (rect, grip) =
+                ui.allocate_exact_size(vec2(free, TITLE_HEIGHT), Sense::click_and_drag());
+            let _ = rect;
+            if grip.drag_started_by(egui::PointerButton::Primary) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+            }
+            if grip.double_clicked() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+            }
+            for control in [Control::Minimize, Control::Maximize, Control::Close] {
+                if self.control_button(ui, control, maximized).clicked() {
+                    match control {
+                        Control::Minimize => {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                        }
+                        Control::Maximize => {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+                        }
+                        Control::Close => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                    }
+                }
+            }
+        });
+    }
+
+    /// One of the three buttons at the right end of the title bar, drawn with lines so no
+    /// font has to carry the symbols.
+    fn control_button(
+        &self,
+        ui: &mut egui::Ui,
+        control: Control,
+        maximized: bool,
+    ) -> egui::Response {
+        let colors = self.theme.colors;
+        let (rect, response) =
+            ui.allocate_exact_size(vec2(CONTROL_WIDTH, TITLE_HEIGHT), Sense::click());
+        let closing = control == Control::Close;
+        if response.hovered() {
+            let fill = if closing {
+                Color32::from_rgb(232, 17, 35)
+            } else {
+                theme::paint(colors.hover)
+            };
+            ui.painter()
+                .rect_filled(rect, egui::CornerRadius::ZERO, fill);
+        }
+        let ink = if closing && response.hovered() {
+            Color32::WHITE
+        } else {
+            theme::paint(colors.text)
+        };
+        let stroke = Stroke::new(1.0_f32, ink);
+        let center = rect.center().round();
+        let painter = ui.painter();
+        match control {
+            Control::Minimize => {
+                painter.hline(center.x - 5.0..=center.x + 5.0, center.y + 0.5, stroke);
+            }
+            Control::Maximize if maximized => {
+                let back = egui::Rect::from_min_size(
+                    egui::pos2(center.x - 3.0, center.y - 5.5),
+                    vec2(8.0, 8.0),
+                );
+                let front = egui::Rect::from_min_size(
+                    egui::pos2(center.x - 5.5, center.y - 3.0),
+                    vec2(8.0, 8.0),
+                );
+                painter.rect_stroke(back, egui::CornerRadius::ZERO, stroke, StrokeKind::Middle);
+                painter.rect_filled(front, egui::CornerRadius::ZERO, theme::paint(colors.window));
+                painter.rect_stroke(front, egui::CornerRadius::ZERO, stroke, StrokeKind::Middle);
+            }
+            Control::Maximize => {
+                let square = egui::Rect::from_center_size(center, vec2(10.0, 10.0));
+                painter.rect_stroke(square, egui::CornerRadius::ZERO, stroke, StrokeKind::Middle);
+            }
+            Control::Close => {
+                painter.line_segment(
+                    [
+                        egui::pos2(center.x - 5.0, center.y - 5.0),
+                        egui::pos2(center.x + 5.0, center.y + 5.0),
+                    ],
+                    stroke,
+                );
+                painter.line_segment(
+                    [
+                        egui::pos2(center.x + 5.0, center.y - 5.0),
+                        egui::pos2(center.x - 5.0, center.y + 5.0),
+                    ],
+                    stroke,
+                );
+            }
+        }
+        response
     }
 
     /// Close one document from its tab, asking first when it has unsaved changes.
@@ -1628,7 +1827,8 @@ impl PdfTouch {
         }
     }
 
-    /// The thumbnails and the property list, left of the page while a document is open.
+    /// The property list left of the page and the thumbnails right of it, while a document
+    /// is open.
     fn side_panels(&mut self, ctx: &egui::Context) {
         if self.shell.current().is_none() {
             return;
@@ -1639,7 +1839,7 @@ impl PdfTouch {
             .inner_margin(Margin::same(2));
         if self.show_thumbs {
             let width = thumbs::SIZE as f32 + 2.0 * thumbs::CELL_PAD + 12.0;
-            egui::SidePanel::left("thumbnails")
+            egui::SidePanel::right("thumbnails")
                 .frame(frame)
                 .resizable(true)
                 .default_width(width)
@@ -2329,17 +2529,15 @@ impl eframe::App for PdfTouch {
         };
         let line = Stroke::new(1.0_f32, theme::paint(colors.bar_line));
         let lines = ctx.layer_painter(egui::LayerId::background());
+        egui::TopBottomPanel::top("titlebar")
+            .frame(bar(Margin::ZERO))
+            .show_separator_line(false)
+            .show(ctx, |ui| self.title_bar(ui, ctx));
         egui::TopBottomPanel::top("menu")
             .frame(bar(Margin::symmetric(2, 1)))
             .show_separator_line(false)
             .show(ctx, |ui| self.menu_bar(ui, ctx));
         let has_tabs = !self.shell.docs().is_empty();
-        if has_tabs && self.tabs_layout == TabsLayout::Horizontal {
-            egui::TopBottomPanel::top("tabs")
-                .frame(bar(Margin::symmetric(2, 2)))
-                .show_separator_line(false)
-                .show(ctx, |ui| self.tab_strip(ui));
-        }
         let toolbars = egui::TopBottomPanel::top("toolbars")
             .frame(bar(Margin::symmetric(3, 2)))
             .show_separator_line(false)
@@ -2362,8 +2560,8 @@ impl eframe::App for PdfTouch {
             egui::SidePanel::left("tabs-list")
                 .frame(bar(Margin::same(2)))
                 .resizable(true)
-                .default_width(170.0)
-                .width_range(110.0..=360.0)
+                .default_width(225.0)
+                .width_range(140.0..=420.0)
                 .show(ctx, |ui| self.tab_strip(ui));
         }
         self.side_panels(ctx);

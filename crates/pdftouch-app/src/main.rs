@@ -11,6 +11,8 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title(WINDOW_TITLE)
+            // the window draws its own title bar, where the tabs sit
+            .with_decorations(false)
             .with_inner_size([width, height])
             .with_maximized(window.is_some_and(|window| window.maximized))
             .with_min_inner_size([640.0, 420.0]),
