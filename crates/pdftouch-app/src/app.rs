@@ -426,7 +426,8 @@ impl PdfTouch {
         }
         match action {
             Action::New | Action::Open | Action::Shortcuts | Action::About | Action::Exit => true,
-            Action::Theme(_) | Action::PropertyList | Action::PageThumbnails => true,
+            Action::PropertyList => self.shell.mode() == Mode::Edit,
+            Action::Theme(_) | Action::PageThumbnails => true,
             Action::EditMode => true,
             Action::FindNext | Action::FindPrevious => {
                 open.is_some()
@@ -1447,9 +1448,28 @@ impl PdfTouch {
             let active = (self.shell.tool() != Tool::Select
                 && self.shell.tool().action() == action)
                 || (action == Action::PropertyList && self.show_props)
-                || (action == Action::PageThumbnails && self.show_thumbs)
-                || (action == Action::EditMode && self.shell.mode() == Mode::Edit);
-            if enabled && (response.hovered() || down || active) {
+                || (action == Action::PageThumbnails && self.show_thumbs);
+            if action == Action::EditMode {
+                // the mode button wears the mode's colour: green for reading, amber for editing
+                let base = match self.shell.mode() {
+                    Mode::View => Color32::from_rgb(76, 175, 80),
+                    Mode::Edit => Color32::from_rgb(255, 179, 0),
+                };
+                let fill = if down {
+                    base.gamma_multiply(0.75)
+                } else if response.hovered() {
+                    base.gamma_multiply(0.9)
+                } else {
+                    base
+                };
+                ui.painter().rect(
+                    rect,
+                    egui::CornerRadius::same(metrics.corner),
+                    fill,
+                    Stroke::new(1.0_f32, base.gamma_multiply(0.6)),
+                    StrokeKind::Inside,
+                );
+            } else if enabled && (response.hovered() || down || active) {
                 let fill = if down || active {
                     colors.pressed
                 } else {
@@ -1626,7 +1646,7 @@ impl PdfTouch {
                 .width_range(width..=width * 2.5)
                 .show(ctx, |ui| self.thumbs.show(ui, &mut self.shell, &colors));
         }
-        if self.show_props {
+        if self.show_props && self.shell.mode() == Mode::Edit {
             let asked = egui::SidePanel::left("properties")
                 .frame(frame)
                 .resizable(true)
