@@ -39,6 +39,9 @@ use crate::thumbs;
 use crate::view;
 use pdftouch_settings::Setting;
 
+/// The picture file types the Open windows list.
+const PICTURES: [&str; 8] = ["png", "jpg", "jpeg", "bmp", "gif", "tif", "tiff", "webp"];
+
 /// The program's name, in the title bar and the About window.
 pub const WINDOW_TITLE: &str = "PDF Touch+";
 
@@ -598,7 +601,7 @@ impl PdfTouch {
             Action::AddImageFile => {
                 let picked = self
                     .file_dialog()
-                    .add_filter("Pictures", &["png", "jpg", "jpeg"])
+                    .add_filter("Pictures", &PICTURES)
                     .add_filter("All files", &["*"])
                     .pick_file();
                 if let Some(path) = picked {
@@ -800,7 +803,7 @@ impl PdfTouch {
         let picked = self
             .file_dialog()
             .add_filter("PDF documents", &["pdf"])
-            .add_filter("Pictures", &["png", "jpg", "jpeg"])
+            .add_filter("Pictures", &PICTURES)
             .add_filter("All files", &["*"])
             .pick_files();
         for path in picked.unwrap_or_default() {
@@ -860,7 +863,7 @@ impl PdfTouch {
             _ => {
                 let mut dialog = rfd::FileDialog::new();
                 if let Some(image) = &open.image {
-                    // a picture is saved as a picture (PNG: there is no JPEG writer) or as a PDF
+                    // a picture is saved as a picture (PNG or JPEG) or as a PDF
                     let stem = image
                         .path
                         .file_stem()
@@ -868,6 +871,7 @@ impl PdfTouch {
                         .unwrap_or_default();
                     dialog = dialog
                         .add_filter("PNG picture", &["png"])
+                        .add_filter("JPEG picture", &["jpg", "jpeg"])
                         .add_filter("PDF documents", &["pdf"])
                         .set_file_name(format!("{stem}_edited.png"));
                     if let Some(folder) = image.path.parent() {
@@ -894,7 +898,12 @@ impl PdfTouch {
                             path.extension()
                                 .is_some_and(|extension| extension.eq_ignore_ascii_case(ext))
                         };
-                        if open.image.is_some() && !wanted("png") && !wanted("pdf") {
+                        if open.image.is_some()
+                            && !wanted("png")
+                            && !wanted("jpg")
+                            && !wanted("jpeg")
+                            && !wanted("pdf")
+                        {
                             path.set_extension("png");
                         }
                         Some(path)

@@ -11,6 +11,10 @@ publish.workspace = true
 pdftouch-core = { path = "../pdftouch-core" }
 lopdf = { version = "0.45", default-features = false }
 png = { version = "0.18", default-features = false }
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "tiff", "webp", "jpeg"] }
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "tiff", "webp", "jpeg"] }
 
 [lints]
 workspace = true

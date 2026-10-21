@@ -689,9 +689,9 @@ impl Shell {
     /// Write the document to `path`, or back to the file it came from.
     pub fn save(&mut self, path: Option<PathBuf>) -> Outcome {
         if let Some(target) = path.as_deref()
-            && imagedoc::is_png_name(target)
+            && imagedoc::is_picture_name(target)
         {
-            return self.export_png(target);
+            return self.export_picture(target);
         }
         let (_, open) = self.require_mut()?;
         open.document.save(path.as_deref()).map_err(said)?;

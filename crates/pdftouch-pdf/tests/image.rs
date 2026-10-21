@@ -251,7 +251,7 @@ fn a_picture_too_large_is_refused_before_anything_is_allocated() {
 
 #[test]
 fn other_kinds_of_file_say_what_they_are_not() {
-    for junk in [&b""[..], b"GIF89a", b"BM", b"hello world", b"%PDF-1.7"] {
+    for junk in [&b""[..], b"hello world", b"%PDF-1.7"] {
         assert!(
             matches!(load_image(junk), Err(ImageError::Unsupported(_))),
             "{junk:?}"
@@ -292,10 +292,8 @@ fn a_jpeg_is_kept_exactly_as_it_is() {
         load_image(&jpeg(8, 8, 1)).expect("a JPEG").data,
         ImageData::Jpeg { gray: true, .. }
     ));
-    assert!(matches!(
-        load_image(&jpeg(8, 8, 4)),
-        Err(ImageError::Unsupported(_))
-    ));
+    // CMYK goes to the general decoder, and this one has no picture data
+    assert!(load_image(&jpeg(8, 8, 4)).is_err());
 }
 
 // ------------------------------------------------------------------- clipboard bitmaps
@@ -560,4 +558,79 @@ fn a_placed_picture_is_an_image_object_on_the_page_and_survives_a_save() {
     let editor = again.editor(0).expect("an editor");
     assert_eq!(editor.objects().len(), 1);
     assert_eq!(editor.objects()[0].kind(), Kind::Image);
+}
+
+// --------------------------------------------------------------------------- other formats
+
+/// A 3 by 2 picture, left half red, right part blue, written as `format`.
+fn picture_as(format: image::ImageFormat) -> Vec<u8> {
+    let mut picture = image::RgbImage::new(3, 2);
+    for (x, _, pixel) in picture.enumerate_pixels_mut() {
+        *pixel = if x == 0 {
+            image::Rgb([255, 0, 0])
+        } else {
+            image::Rgb([0, 0, 255])
+        };
+    }
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(picture)
+        .write_to(&mut out, format)
+        .expect("the picture is written");
+    out.into_inner()
+}
+
+#[test]
+fn bmp_gif_tiff_and_webp_pictures_are_decoded_to_pixels() {
+    for format in [
+        image::ImageFormat::Bmp,
+        image::ImageFormat::Gif,
+        image::ImageFormat::Tiff,
+        image::ImageFormat::WebP,
+    ] {
+        let loaded = load_image(&picture_as(format)).unwrap_or_else(|e| panic!("{format:?}: {e}"));
+        assert_eq!((loaded.width, loaded.height), (3, 2), "{format:?}");
+        let ImageData::Raw {
+            gray,
+            pixels,
+            alpha,
+        } = loaded.data
+        else {
+            panic!("{format:?}: decoded pixels are expected");
+        };
+        assert!(!gray && alpha.is_none(), "{format:?}");
+        assert_eq!(pixels.len(), 3 * 2 * 3, "{format:?}");
+        // the first pixel is red, the last blue (GIF may shift colours a little: it has a palette)
+        assert!(
+            pixels[0] > 200 && pixels[2] < 60,
+            "{format:?}: {:?}",
+            &pixels[..3]
+        );
+        assert!(
+            pixels[15] < 60 && pixels[17] > 200,
+            "{format:?}: {:?}",
+            &pixels[15..]
+        );
+    }
+}
+
+#[test]
+fn a_picture_that_is_cut_short_or_not_a_picture_is_an_error() {
+    let bmp = picture_as(image::ImageFormat::Bmp);
+    assert!(load_image(&bmp[..bmp.len() / 2]).is_err());
+    assert!(load_image(b"GIF89a").is_err());
+    let error = load_image(b"words, not pixels").expect_err("not a picture");
+    assert!(error.to_string().contains("BMP"), "{error}");
+}
+
+#[test]
+fn a_jpeg_written_here_reads_back_with_its_size_and_resolution() {
+    let rgb: Vec<u8> = (0..16 * 8).flat_map(|_| [200u8, 40, 40]).collect();
+    let bytes = pdftouch_pdf::encode_jpeg(16, 8, &rgb, 144.0, 95).expect("encoded");
+    assert!(bytes.starts_with(&[0xFF, 0xD8]));
+    let loaded = load_image(&bytes).expect("a JPEG");
+    assert_eq!((loaded.width, loaded.height), (16, 8));
+    let (dpi_x, dpi_y) = loaded.dpi.expect("the resolution is written");
+    assert!((dpi_x - 144.0).abs() < 0.5 && (dpi_y - 144.0).abs() < 0.5);
+    assert!(pdftouch_pdf::encode_jpeg(16, 8, &rgb[..10], 96.0, 95).is_none());
+    assert!(pdftouch_pdf::encode_jpeg(0, 8, &[], 96.0, 95).is_none());
 }

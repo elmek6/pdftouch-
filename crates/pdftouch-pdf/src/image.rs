@@ -66,7 +66,28 @@ fn bounded(width: u32, height: u32) -> std::result::Result<(), ImageError> {
     Ok(())
 }
 
-/// Read an image file: a JPEG or a PNG, told apart by their first bytes.
+/// Write red-green-blue pixels (`width * height * 3` bytes) as a JPEG that says its
+/// resolution. `quality` is 1 to 100. `None` when the sizes do not fit the data.
+pub fn encode_jpeg(width: u32, height: u32, rgb: &[u8], dpi: f64, quality: u8) -> Option<Vec<u8>> {
+    let expected = u64::from(width)
+        .checked_mul(u64::from(height))?
+        .checked_mul(3)?;
+    if width == 0 || height == 0 || u64::try_from(rgb.len()).ok()? != expected {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut encoder =
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality.clamp(1, 100));
+    if dpi.is_finite() && (1.0..=65_535.0).contains(&dpi) {
+        encoder.set_pixel_density(image::codecs::jpeg::PixelDensity::dpi(dpi.round() as u16));
+    }
+    encoder
+        .encode(rgb, width, height, image::ExtendedColorType::Rgb8)
+        .ok()?;
+    Some(out)
+}
+
+/// Read an image file: told apart by its first bytes (JPEG, PNG, or one the `image` crate reads).
 pub fn load_image(bytes: &[u8]) -> std::result::Result<LoadedImage, ImageError> {
     if bytes.starts_with(&[0xFF, 0xD8]) {
         return load_jpeg(bytes);
@@ -74,9 +95,88 @@ pub fn load_image(bytes: &[u8]) -> std::result::Result<LoadedImage, ImageError> 
     if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
         return load_png(bytes);
     }
-    Err(ImageError::Unsupported(
-        "only PNG and JPEG pictures can be added",
-    ))
+    load_other(bytes)
+}
+
+/// BMP, GIF (first frame), TIFF (first page) and WebP, which the `image` crate decodes.
+fn load_other(bytes: &[u8]) -> std::result::Result<LoadedImage, ImageError> {
+    let guess = image::ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|_| ImageError::Damaged("the picture cannot be read"))?;
+    match guess.format() {
+        Some(
+            image::ImageFormat::Bmp
+            | image::ImageFormat::Gif
+            | image::ImageFormat::Tiff
+            | image::ImageFormat::WebP,
+        ) => {}
+        _ => {
+            return Err(ImageError::Unsupported(
+                "only PNG, JPEG, BMP, GIF, TIFF and WebP pictures can be added",
+            ));
+        }
+    }
+    let (width, height) = guess
+        .into_dimensions()
+        .map_err(|_| ImageError::Damaged("the picture header cannot be read"))?;
+    bounded(width, height)?;
+    let decoded = decode_with_image(bytes)?;
+    Ok(from_decoded(&decoded, None, Orientation::Normal))
+}
+
+/// Decode with the `image` crate, within the same size bounds as everything else.
+fn decode_with_image(bytes: &[u8]) -> std::result::Result<image::DynamicImage, ImageError> {
+    let mut reader = image::ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|_| ImageError::Damaged("the picture cannot be read"))?;
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(MAX_PIXELS.saturating_mul(8));
+    reader.limits(limits);
+    reader
+        .decode()
+        .map_err(|_| ImageError::Damaged("the picture pixels cannot be read"))
+}
+
+/// A decoded picture as 8-bit grey or red-green-blue samples with an optional mask.
+fn from_decoded(
+    decoded: &image::DynamicImage,
+    dpi: Option<(f64, f64)>,
+    orientation: Orientation,
+) -> LoadedImage {
+    let (width, height) = (decoded.width(), decoded.height());
+    let color = decoded.color();
+    let (gray, pixels, alpha) = if !color.has_color() {
+        let luma = decoded.to_luma_alpha8();
+        let mut grey = Vec::with_capacity(luma.as_raw().len() / 2);
+        let mut mask = Vec::with_capacity(luma.as_raw().len() / 2);
+        for pixel in luma.as_raw().as_chunks::<2>().0 {
+            grey.push(pixel[0]);
+            mask.push(pixel[1]);
+        }
+        (true, grey, mask)
+    } else {
+        let rgba = decoded.to_rgba8();
+        let mut colour = Vec::with_capacity(rgba.as_raw().len() / 4 * 3);
+        let mut mask = Vec::with_capacity(rgba.as_raw().len() / 4);
+        for pixel in rgba.as_raw().as_chunks::<4>().0 {
+            colour.extend_from_slice(&pixel[..3]);
+            mask.push(pixel[3]);
+        }
+        (false, colour, mask)
+    };
+    // a picture that is opaque everywhere needs no mask
+    let alpha = alpha.iter().any(|value| *value != 255).then_some(alpha);
+    LoadedImage {
+        width,
+        height,
+        dpi,
+        orientation,
+        data: ImageData::Raw {
+            gray,
+            pixels,
+            alpha,
+        },
+    }
 }
 
 fn load_jpeg(bytes: &[u8]) -> std::result::Result<LoadedImage, ImageError> {
@@ -88,7 +188,16 @@ fn load_jpeg(bytes: &[u8]) -> std::result::Result<LoadedImage, ImageError> {
     let gray = match info.components {
         1 => true,
         3 => false,
-        _ => return Err(ImageError::Unsupported("a JPEG in CMYK colours")),
+        // CMYK (Adobe's inverted kind too) is decoded and kept as red-green-blue pixels
+        4 => {
+            let decoded = decode_with_image(bytes)?;
+            return Ok(from_decoded(&decoded, info.dpi, info.orientation));
+        }
+        _ => {
+            return Err(ImageError::Unsupported(
+                "a JPEG with an unusual colour layout",
+            ));
+        }
     };
     Ok(LoadedImage {
         width: info.width,

@@ -37,7 +37,7 @@ pub mod workspace;
 pub use clip::{clip_from_bytes, clip_to_bytes};
 pub use embed::{embed, find_embedded};
 pub use file::{FileError, PdfFile, Result};
-pub use image::{ImageData, LoadedImage, load_dib, load_image};
+pub use image::{ImageData, LoadedImage, encode_jpeg, load_dib, load_image};
 pub use page::PageSurface;
 pub use pages::{BlankPage, PageSetup};
 pub use workspace::{PdfWorkspace, ResourceHandle};

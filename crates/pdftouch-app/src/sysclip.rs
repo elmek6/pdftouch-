@@ -32,7 +32,7 @@ const DIB: u32 = 8;
 /// The list of files copied in Explorer (`CF_HDROP`).
 const FILE_LIST: u32 = 15;
 /// The picture files the clipboard may point at.
-const IMAGE_EXTENSIONS: [&str; 3] = ["png", "jpg", "jpeg"];
+const IMAGE_EXTENSIONS: [&str; 8] = ["png", "jpg", "jpeg", "bmp", "gif", "tif", "tiff", "webp"];
 
 /// Pixels laid over white: red, green and blue of every pixel, `width * height * 3` bytes.
 /// A packed bitmap on the clipboard has no transparency programs agree on.

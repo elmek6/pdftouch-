@@ -57,6 +57,7 @@ const CONFINED: &[(&str, u8)] = &[
     ("glow", 4),
     ("pdfium-render", 3),
     ("winresource", 4),
+    ("image", 1),
 ];
 
 /// The folder that holds the workspace `Cargo.toml`.

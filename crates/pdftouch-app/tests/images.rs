@@ -200,7 +200,7 @@ fn files_that_are_not_usable_pictures_are_refused_and_leave_the_page_alone() {
     let text = folder.join("notes.png");
     std::fs::write(&text, b"just some words").expect("written");
     let error = shell.add_image_file(&text).expect_err("not a picture");
-    assert!(error.contains("PNG and JPEG"), "{error}");
+    assert!(error.contains("PNG, JPEG"), "{error}");
 
     let missing = folder.join("missing.png");
     assert!(shell.add_image_file(&missing).is_err());
@@ -212,8 +212,10 @@ fn files_that_are_not_usable_pictures_are_refused_and_leave_the_page_alone() {
 
     let cmyk = folder.join("cmyk.jpg");
     std::fs::write(&cmyk, jpeg_file(8, 8, None, 4)).expect("written");
-    let error = shell.add_image_file(&cmyk).expect_err("CMYK");
-    assert!(error.contains("CMYK"), "{error}");
+    assert!(
+        shell.add_image_file(&cmyk).is_err(),
+        "a CMYK header with no data"
+    );
 
     assert_eq!(objects(&mut shell), 0);
     assert!(!shell.current().expect("open").document.can_undo());

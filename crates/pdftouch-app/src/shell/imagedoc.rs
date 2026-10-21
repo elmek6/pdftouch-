@@ -2,8 +2,8 @@
 //! resolution, with the picture on it, so that viewing, zooming, thumbnails, printing and
 //! adding to it work as they do for a PDF.
 //!
-//! Only PNG and JPEG are understood (see `docs/DURUM.md`); the other picture extensions are
-//! recognised so that opening one says what is missing rather than failing in a PDF parser.
+//! PNG, JPEG (CMYK too), BMP, GIF, TIFF and WebP are understood; GIF and TIFF give their first
+//! frame. A picture is written out as PNG or JPEG.
 //! A picture has one frame here, and its document is clean when it opens: looking at a
 //! picture is not unsaved work.
 
@@ -111,11 +111,29 @@ fn png_of(bitmap: &pdftouch_pdfium::Bitmap, dpi: f64) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Whether the name asks for a PNG.
-pub fn is_png_name(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
+/// What a picture is written out as, by the name asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Written {
+    Png,
+    Jpeg,
 }
+
+/// Whether the name asks for a picture this program writes (PNG or JPEG).
+pub fn is_picture_name(path: &Path) -> bool {
+    written_as(path).is_some()
+}
+
+fn written_as(path: &Path) -> Option<Written> {
+    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+    match extension.as_str() {
+        "png" => Some(Written::Png),
+        "jpg" | "jpeg" => Some(Written::Jpeg),
+        _ => None,
+    }
+}
+
+/// The JPEG quality a picture is written with, as the Python version does.
+const JPEG_QUALITY: u8 = 95;
 
 /// Whether the extension is one of a picture's.
 pub fn is_image_file(path: &Path) -> bool {
@@ -127,9 +145,10 @@ pub fn is_image_file(path: &Path) -> bool {
 }
 
 impl Shell {
-    /// Write the page on screen as a PNG at the resolution of the picture the document was
-    /// made from (96 dpi for a document that was not), with what was added to it.
-    pub fn export_png(&mut self, path: &Path) -> Outcome {
+    /// Write the page on screen as a PNG or JPEG (by the name) at the resolution of the
+    /// picture the document was made from (96 dpi for a document that was not), with what was
+    /// added to it.
+    pub fn export_picture(&mut self, path: &Path) -> Outcome {
         let page = self.require()?;
         let dpi = self
             .current()
@@ -138,7 +157,17 @@ impl Shell {
         let bitmap = self
             .render_page(page, dpi / POINTS, true)
             .ok_or("The page cannot be drawn without pdfium.dll.")?;
-        let bytes = png_of(&bitmap, dpi).ok_or("The picture could not be encoded.")?;
+        let bytes = match written_as(path) {
+            Some(Written::Jpeg) => tight_rgb(&bitmap).and_then(|rgb| {
+                let (width, height) = (
+                    u32::try_from(bitmap.width).ok()?,
+                    u32::try_from(bitmap.height).ok()?,
+                );
+                pdftouch_pdf::encode_jpeg(width, height, &rgb, dpi, JPEG_QUALITY)
+            }),
+            _ => png_of(&bitmap, dpi),
+        }
+        .ok_or("The picture could not be encoded.")?;
         std::fs::write(path, bytes).map_err(|error| format!("{}: {error}", path.display()))?;
         if let Some(open) = self.current_mut() {
             open.document.mark_saved();
