@@ -92,7 +92,7 @@ fn every_toolbar_button_is_in_a_menu_as_well() {
 
 #[test]
 fn what_this_stage_carries_out_is_what_it_says_it_does() {
-    // The commands B1 to B4, B7 and B3 bring. Anything else has to name the stage it comes with, so a
+    // The commands B1 to B7 bring. Anything else has to name the stage it comes with, so a
     // greyed entry can always say when it will work.
     let ready: Vec<Action> = Action::all()
         .into_iter()
@@ -108,6 +108,8 @@ fn what_this_stage_carries_out_is_what_it_says_it_does() {
             Action::CloseAll,
             Action::Save,
             Action::SaveAs,
+            Action::PrintSetup,
+            Action::Print,
             Action::Settings,
             Action::Exit,
             Action::Undo,

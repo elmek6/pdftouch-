@@ -1,4 +1,4 @@
-# DURUM — nerede kaldık (2026-10-20, B5 ayarlar bitti; sırada B6 yazdırma)
+# DURUM — nerede kaldık (2026-10-21, B6 yazdırma bitti; sırada B8 paketleme)
 
 **Yeni oturuma yazılacak tek cümle:** «`docs/DURUM.md`'yi oku ve "Sıradaki adımlar"daki ilk
 bitmemiş işten devam et.» (`.claude/CLAUDE.md` `AGENTS.md`'yi kendiliğinden yükler; kök dizinde
@@ -28,8 +28,9 @@ görüntü çözme B4/4'te, kullanıcının seçtiği dar kapsamla — yalnızca
 ve gerçekten çalışan dosya/sayfa komutları. **B2** ile sayfanın kendisi geldi: PDFium
 bitmap'i, zoom, seçim, taşıma ve tutamaçla boyutlandırma. **B4** düzenlemeyi getirdi (ekleme
 araçları, nesne düzenleme, sayfa diyalogları), **B7** panoyu (nesne kopyala/kes/yapıştır, düz
-metin, Python ile aynı pano biçimi), **B3** soldaki iki paneli (küçük resimler, özellik ağacı).
-**559 test** geçiyor (2026-10-20) ve
+metin, Python ile aynı pano biçimi), **B3** soldaki iki paneli (küçük resimler, özellik ağacı),
+**B5** ayarları, **B6** yazdırmayı (GDI/winspool, Print ve Print Setup penceresi).
+**579 test** geçiyor (2026-10-21) ve
 **çalıştırılabilir bir program var** (`target/release/pdftouch.exe`). Python sürümü
 çalışan yedek olarak duruyor ve **değiştirilmiyor** (tek istisna: istenerek eklenen rapor
 dosyası, aşağıda).
@@ -78,7 +79,8 @@ dosyası, aşağıda).
 | B7 pano ve kabuk (kopyala/kes/yapıştır, düz metin, "ile aç") | **bitti** | `72181bd` | `clip.rs` küçük-PDF turu (kesik girdiyle), 6 pano testi, gerçek Windows panosu turu elle (`--ignored`) |
 | B3 paneller (küçük resimler F3, özellik ağacı F4) | **bitti** | `eaab398` | 21 panel testi (aritmetik, satırlar, satır düzenleme, çizim); pencere gözle denendi (3 sayfalık örnek) |
 | B5 ayarlar (depolama, `QSettings` devralma, Recent Files, Settings penceresi) | **bitti** | `ccfb1c9` | 10 ayar testi; gerçek kayıt defterinden devralma denendi (anahtar adları basıldı, değerler değil) |
-| **B6, B8 arayüz** | **B6 sırada** | — | yazdırma, paketleme |
+| B6 yazdırma (`winprint`, `printjob`, `printdialog`) | **bitti** | _commit sonrası_ | 20 yazdırma testi; Microsoft Print to PDF'e dosya olarak gerçek iş basıldı; pencere gözle denendi |
+| **B8 paketleme** | **sırada** | — | release, `pdfium.dll` dağıtımı, kısayol, boyut raporu |
 | Avare AV-1…AV-7 | **bitti** | `ff3fcea`, `95faa1a` | `pdftouch-print`, `pdftouch-settings`, `pagerange`, ikon iskeleti |
 
 Ön koşul olarak sırası dışında taşınanlar: `matrix`, `kinds` (yorumlayıcı bunlara
@@ -230,6 +232,26 @@ panel görünürlüğünün kalıcılığı (yalnızca küçük resim paneli kal
   açıldı. Settings penceresine ve Recent alt menüsüne pencerede elle tıklanmadı (yalnızca
   davranış testleri).
 
+## B6 bitti — yazdırma
+
+- **`winprint.rs`** (tek `unsafe` yeri; windows-sys 0.61, yeni crate yok) — `printers()`, `default_printer()`,
+  `caps()` (kağıt, basılabilir alan, dpi — pt, kağıdın sol üstünden), `driver_dialog()` (sürücünün kendi
+  penceresi: `DocumentPropertiesW`), `Job` (`StartDocW`/`StretchDIBits`/`EndDoc`; düşerse `AbortDoc`).
+  Python Qt'nin `QPrinter`'ını `DEVMODE`'u Qt'ye çevirerek kullanıyordu; Rust **DEVMODE'u olduğu gibi
+  `CreateDCW`'ye verir**, yani sürücünün her ayarı (çift taraflı, tepsi, kalite…) geçerli kalır.
+- **`printjob.rs`** (egui ve pencere yok) — `DevMode` (ham baytlar, yalnızca ortak alanlar okunur),
+  `Raster` (sayfa pikselleri, 90° döndürme, GDI için BGR + 4 bayta doldurulmuş satır), `Scaling`,
+  `PrintForm` (formun tipli hali; ayar anahtarları Python'la aynı yazımla `FIT/NONE/SHRINK/yüzde`),
+  `PrintRun` (iş **kare başına bir sayfa** basılır; ilerleme penceresi ve İptal çalışır).
+- **`printdialog.rs`** — Print ve Print Setup & Preview: yazıcı + Properties, aralık, alt küme, kopya/harmanlama,
+  ölçek (liste + yazılan yüzde), sayfa/yaprak, döndürme, otomatik döndür/ortala, konum (önizlemede sürüklenir),
+  Print What; milimetre ölçülü önizleme (gerçek PDFium görüntüsüyle, `(belge, page_version)` anahtarlı).
+  Yaprak aritmetiği `pdftouch-print`'in.
+- **Sınırlar:** bir sayfa en çok 64 milyon piksel (`MAX_PIXELS`, daha büyükse çözünürlük düşer);
+  PDFium yoksa Print "pdfium.dll yok" der. Kopyaları sürücüye bırakmaz, program kendisi dizer (`DEVMODE` kopya = 1).
+- **Python'dan sapmalar (küçük):** Status/Type satırları yok; "Image" (görüntü dosyası dpi) grubu yok
+  (`imagedoc.py` yok); `PrintOptions::dpi` formda sunulmuyor (otomatik: aygıt dpi'ı, en çok 300).
+
 ## Sıradaki adımlar
 
 B0 kapandığı için sıra Yol B'nin arayüz yarısına geçti. Aşağıdaki sıra **ana oturumun**
@@ -241,7 +263,7 @@ tarifleri duruyor (bir iş alınırken o dosyadaki satır `alındı` yapılıp c
 | 1 | ~~B3 — paneller~~ | **bitti** | küçük resimler + özellik ağacı; sürekli kaydırma yapılmadı (aşağıda). |
 | 2 | ~~B4~~ | **bitti** | B4/1–4. |
 | 3 | ~~B5 — ayarlar~~ | **bitti** | `store.rs`, `shell/prefs.rs`, Settings penceresi (aşağıda). |
-| 4 | B6 — yazdırma | ana oturum (betiği avare: AV-9) | yerleşim aritmetiği `pdftouch-print`'te hazır; GDI/winspool ve Print Setup penceresi. |
+| 4 | ~~B6 — yazdırma~~ | **bitti** | GDI/winspool + Print/Print Setup penceresi (aşağıda). AV-9 (karşılaştırma betiği) hâlâ avare. |
 | 5 | ~~B7~~ | **bitti** (görüntü nesnesini panoya piksel koymak hariç) | Explorer menüsü onay kutusu Settings'te. |
 | 6 | B8 — paketleme | ana oturum | release, `pdfium.dll` dağıtımı, kısayol, boyut raporu. |
 | — | Doğrulama betikleri: AV-8 (sayfa aralığı), AV-9 (yazdırma), AV-10 (ayarlar), AV-14 (tek sayfalık PDF), AV-15 (bitmap) | **avare** | hepsi bağımsız; güvenlik ağını kalınlaştırır. |
@@ -296,8 +318,9 @@ crates/pdftouch-doc/            belge katmanı: geri alma, sayfa işlemleri, sü
 crates/pdftouch-pdfium/         render: PDFium, Viewer trait'inin arkası (B0/4)
 crates/pdftouch-print/          Qt'siz yazdırma yerleşimi — B6'nın yarısı
 crates/pdftouch-settings/       tipli ayar anahtarları, Python'daki saklanan adlar
-crates/pdftouch-app/            arayüz (B1–B7): action, menu, shell (+tools, objects, pages, clip, props), render, view, theme,
-                                pageview, panels, thumbs, store, dialogs, colour, sysclip, keys, shellreg, app; ikili: pdftouch
+crates/pdftouch-app/            arayüz (B1–B7): action, menu, shell (+tools, objects, pages, clip, props, printing), render, view, theme,
+                                pageview, panels, thumbs, store, dialogs, colour, sysclip, keys, shellreg, winprint, printjob,
+                                printdialog, app; ikili: pdftouch
 assets/icons/                   FatCow atıf metni; ikon dosyaları kullanıcı onayıyla gelir
 ```
 
@@ -309,11 +332,11 @@ Python tarafında program kodu ~8.075 satır (çekirdek 2.121 + arayüz 5.944 + 
 |---|---|
 | Çekirdek (`core/`, 2.121 satır) | **%96 bitti** — yalnızca `imagedoc.py` (92 satır: görüntü dosyasını belge gibi açmak) yok |
 | Belge katmanı (`ui/document.py`) | **bitti** — Qt'siz yarısı `pdftouch-doc`, PDFium yarısı `pdftouch-pdfium` |
-| Yazdırma (`ui/printing.py`, 198 satır) | yerleşim aritmetiği **bitti**; Qt/yazıcı yarısı B6 |
+| Yazdırma (`ui/printing.py`, `winprint.py`, `print_dialog.py`, ~980 satır) | **bitti** — B6 |
 | Ayarlar (`ui/settings.py`, 88 satır) | **bitti** — adlar `pdftouch-settings`, depolama `store.rs` |
 | Arayüz kabuğu (`main_window.py`'nin menü/eylem/çoklu belge yarısı) | **bitti** — B1 (`pdftouch-app`) |
 | Sayfa görünümü (`ui/page_view.py`, 741 satır) | **bitti** — B2 (sürekli kaydırma hariç) |
-| Arayüzün geri kalanı (`ui/`, ~4.200 satır) | düzenleme akışı, diyaloglar, pano **bitti** (B4, B7); paneller **bitti** (B3); yazdırma, paketleme **%0** — B6, B8 |
+| Arayüzün geri kalanı (`ui/`, ~4.200 satır) | düzenleme akışı, diyaloglar, pano **bitti** (B4, B7); paneller **bitti** (B3); yazdırma **bitti** (B6); paketleme **%0** — B8 |
 | **Toplam** | kabaca **%70** (tahmin) |
 
 Satır sayısı yanıltıcı olabilir: çekirdek işin **zor** kısmıydı (içerik akışı cerrahisi,
@@ -324,24 +347,25 @@ font gömme, 7 değişmez), arayüz hacimli ama daha düz bir iş.
 Projenin amacı bir de Python → Rust maliyetini görmek. Rust satırları **boş satır ve
 belge yorumu dahil**, `src/` içindeki `#[cfg(test)]` blokları dahil (`missing_docs`
 uyarısı yorumu çoğaltır); bu yüzden Python ile satır satıra karşılaştırma kaba bir
-göstergedir. Ölçüm 2026-10-20, B5 sonrası (hepsi yeniden sayıldı).
+göstergedir. Ölçüm 2026-10-21, B6 sonrası (hepsi yeniden sayıldı).
 
 | Crate (katman) | `src/` | `tests/` | Python karşılığı |
 |---|---:|---:|---|
 | `pdftouch-core` (L0) | 7.239 | 4.495 | çekirdek ~2.121 |
-| `pdftouch-print`, `-settings` (L0) | 549 | 370 | `printing.py` + `settings.py` ~286 |
+| `pdftouch-print`, `-settings` (L0) | 560 | 370 | `printing.py` + `settings.py` ~286 |
 | `pdftouch-pdf` (L1) | 2.831 | 1.971 | pikepdf'in yaptığı işin yerini alan nesne modeli (Python'da yok) |
 | `pdftouch-doc` (L2) | 710 | 825 | `document.py` |
 | `pdftouch-pdfium` (L3) | 455 | 378 | `document.py`'nin PDFium yarısı |
-| `pdftouch-app` (L4) | 10.087 | 3.597 | `main_window.py` + `page_view.py` (+ ~4.200 satır arayüz henüz yok) |
-| **Toplam** | **21.882** | **11.636** | Python ~8.075 satır program |
+| `pdftouch-app` (L4) | 11.893 | 4.059 | `main_window.py` + `page_view.py` (+ ~4.200 satır arayüz henüz yok) |
+| **Toplam** | **23.688** | **12.098** | Python ~8.075 satır program |
 
 Dağıtım boyutu: Rust `pdftouch.exe` ~9,2 MB + `pdfium.dll` ~7,3 MB (≈15 MB);
 Python `dist/PDFTouch` ~152 MB (PyInstaller, Qt dahil). Çözümleme 3,2×, düzenleme 9,1×
 hızlı (A5). **Gözlem:** Rust'ta çekirdek ucuz ve doğrulanabilir çıktı, pahalı kalem
 arayüz (egui'de her şey elle kurulur: ikon, tema, tuval, diyalog). B4+B7 (üç ekleme aracı,
 nesne düzenleme, yedi sayfa penceresi, pano) app'e ~2.700 satır, 1.200 test satırı ekledi;
-B3 (iki panel) ~1.050 satır `src/` + ~420 satır test.
+B3 (iki panel) ~1.050 satır `src/` + ~420 satır test; B6 (yazdırma) ~1.500 satır `src/` + ~460 satır test —
+GDI sarmalayıcısı küçük, asıl yük form ve önizleme.
 
 ## Açık kalemler
 
@@ -384,8 +408,9 @@ B3 (iki panel) ~1.050 satır `src/` + ~420 satır test.
   dosyanın küçük önizlemesi ve şifreli dosya sorusu (şifreli dosya reddediliyor); Add Text'te
   panodan gelen metnin "görünür alanın ortasına" konması (şimdi sayfanın sol üst köşesi).
 - ~~B5 ayarların depolaması~~ bitti (aşağıda, "B5 bitti"). Eskisi:   `pdftouch-settings` yalnızca anahtar adlarını ve tiplerini tutuyor.
-- **B6:** `print_document()`'ın Qt/Windows yarısı — `pdftouch-print` yalnızca yerleşim
-  aritmetiğini tutuyor, çizim ve yazıcı sürücüsü `windows` crate'i ile gelir.
+- ~~B6~~ **bitti** (yukarıda "B6 bitti"). Gözle yalnızca Print penceresi denendi (Microsoft Print to PDF seçili);
+  Properties (sürücü penceresi), önizlemede sürükleme ve gerçek kâğıt yazıcıya basma elle denenmedi —
+  testler yalnızca dosyaya basar.
 - **B8:** paketleme, `pdfium.dll` dağıtımı, kabuk entegrasyonu.
 
 Çekirdekte henüz karşılığı olmayan tek şey `imagedoc.py` (B0/2b). `PageModel` ve
@@ -403,7 +428,7 @@ Python testlerinin gerçek konumu `src/tests/`. Satır sayıları Python dosyala
 | `test_lexer.py` | 51 | `pdftouch-core/tests/lexer.rs`, `tests/interpreter.rs` |
 | `test_overlay.py` | 115 | `pdftouch-pdfium/tests/viewer.rs` |
 | `test_pages.py` | 192 | `pdftouch-doc/tests/document.rs` + `tests/pagerange.rs` |
-| `test_printing.py` | 253 | kısmi — `pdftouch-print/tests/printing.rs`; yazıcı B6 |
+| `test_printing.py` | 253 | `pdftouch-print/tests/printing.rs` + `pdftouch-app/tests/printing.rs` (yazıcı dosyaya basılır) |
 | `test_shell_integration.py` | 117 | yok — B8 (Windows kabuk/kayıt defteri) |
 | `test_surgical.py` | 239 | `tests/editor.rs`, `tests/interpreter.rs` + `pdftouch-pdfium/tests/viewer.rs` (PDFium sırası) |
 | `test_text_edit.py` | 104 | `pdftouch-core/tests/editor.rs` |

@@ -184,8 +184,6 @@ pub enum Stage {
     Editing,
     /// B5 — the settings.
     Settings,
-    /// B6 — printing.
-    Printing,
 }
 
 impl Stage {
@@ -196,7 +194,6 @@ impl Stage {
             Self::Panels => "B3",
             Self::Editing => "B4",
             Self::Settings => "B5",
-            Self::Printing => "B6",
         }
     }
 
@@ -207,7 +204,6 @@ impl Stage {
             Self::Panels => "the panels",
             Self::Editing => "editing",
             Self::Settings => "the settings",
-            Self::Printing => "printing",
         }
     }
 }
@@ -623,7 +619,7 @@ impl Action {
     /// Which stage brings the command, or that it is here.
     pub fn availability(self) -> Availability {
         use Availability::{Ready, Stage as Later};
-        use Stage::{PageView, Printing};
+        use Stage::PageView;
         match self {
             Self::New
             | Self::Open
@@ -684,8 +680,9 @@ impl Action {
             | Self::SetToForeground
             | Self::PropertyList
             | Self::PageThumbnails
+            | Self::PrintSetup
+            | Self::Print
             | Self::MakeAllSelectable => Ready,
-            Self::PrintSetup | Self::Print => Later(Printing),
             Self::ContinuousScrolling => Later(PageView),
         }
     }

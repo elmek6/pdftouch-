@@ -23,6 +23,8 @@ use crate::icons::{self, IconSize};
 use crate::menu::{CONTEXT_MENU, EDIT_BAR, Entry, Menu, STANDARD_BAR, Submenu};
 use crate::pageview::{Fit, PageView};
 use crate::panels::{Properties, Thumbnails};
+use crate::printdialog::{Ended, PrintDialog};
+use crate::printjob::{PrintRequest, PrintRun, Step};
 use crate::render::library_error;
 use crate::shell::{
     FaceId, NewText, ObjectEdit, ObjectInfo, Outcome, Pasted, Prop, Shell, TEXT_SIZES, TextStyle,
@@ -99,6 +101,8 @@ enum Dialog {
     Page(Box<PageDialog>),
     /// File > Settings.
     Settings(SettingsState),
+    /// File > Print and Print Setup & Preview.
+    Print(Box<PrintDialog>),
 }
 
 /// What the Settings window is showing.
@@ -223,6 +227,8 @@ pub struct PdfTouch {
     show_thumbs: bool,
     /// Whether the property list shows (View > Property List).
     show_props: bool,
+    /// The print job under way and how many sheets of how many are done.
+    printing: Option<(PrintRun, usize, usize)>,
 }
 
 impl PdfTouch {
@@ -257,6 +263,7 @@ impl PdfTouch {
             props: Properties::new(),
             show_thumbs,
             show_props: true,
+            printing: None,
         };
         window.open_files(files);
         window
@@ -532,6 +539,8 @@ impl PdfTouch {
                     self.shell.report(outcome);
                 }
             }
+            Action::PrintSetup => self.open_print(true),
+            Action::Print => self.open_print(false),
             Action::Shortcuts => self.dialog = Some(Dialog::Shortcuts),
             Action::About => self.dialog = Some(Dialog::About),
             other => {
@@ -794,6 +803,69 @@ impl PdfTouch {
             }
         }
         ui.separator();
+    }
+
+    /// File > Print / Print Setup & Preview.
+    fn open_print(&mut self, setup: bool) {
+        if let Some(dialog) = PrintDialog::new(&mut self.shell, setup) {
+            self.dialog = Some(Dialog::Print(Box::new(dialog)));
+        }
+    }
+
+    /// The Print window; its answer starts the job or closes it.
+    fn print_dialog(&mut self, ctx: &egui::Context) {
+        let Some(Dialog::Print(mut dialog)) = self.dialog.take() else {
+            return;
+        };
+        let error = theme::paint(self.theme.colors.error);
+        match dialog.show(ctx, &mut self.shell, error) {
+            Ended::Open => self.dialog = Some(Dialog::Print(dialog)),
+            Ended::Cancelled => {}
+            Ended::Saved => self.shell.say("The print settings were saved."),
+            Ended::Print(request) => self.start_print(*request),
+        }
+    }
+
+    /// Begin a job; a printer that refuses it is told in the status bar.
+    fn start_print(&mut self, request: PrintRequest) {
+        let total = request.sheets.len();
+        match PrintRun::start(request, None) {
+            Ok(run) => self.printing = Some((run, 0, total)),
+            Err(error) => self.shell.say(error),
+        }
+    }
+
+    /// A job under way: one sheet each frame, with a window that can stop it.
+    fn print_progress(&mut self, ctx: &egui::Context) {
+        let Some((run, done, total)) = self.printing.take() else {
+            return;
+        };
+        let mut cancel = false;
+        egui::Modal::new(Id::new("printing")).show(ctx, |ui| {
+            ui.set_width(300.0);
+            ui.heading("Printing");
+            ui.add_space(6.0);
+            ui.add(
+                egui::ProgressBar::new(done as f32 / total.max(1) as f32)
+                    .text(format!("Sheet {} of {total}", (done + 1).min(total))),
+            );
+            ui.add_space(6.0);
+            cancel = ui.button("Cancel").clicked();
+        });
+        if cancel {
+            run.cancel();
+            self.shell.say("Printing was cancelled.");
+            return;
+        }
+        match run.step(&mut self.shell) {
+            (Step::More(done, total), Some(run)) => {
+                self.printing = Some((run, done, total));
+                ctx.request_repaint();
+            }
+            (Step::Failed(error), _) => self.shell.say(error),
+            (Step::Done(total), _) => self.shell.say(format!("Printed {total} sheets.")),
+            (Step::More(..), None) => {}
+        }
     }
 
     /// File > Settings: ask the registry whether the Explorer entry is there.
@@ -1190,7 +1262,11 @@ impl PdfTouch {
                 None => self.shell.end_object_edit(),
             }
         }
+        if self.printing.is_some() {
+            return self.print_progress(ctx);
+        }
         match self.dialog {
+            Some(Dialog::Print(_)) => return self.print_dialog(ctx),
             Some(Dialog::AddText(_)) => return self.add_text_dialog(ctx),
             Some(Dialog::EditObject(_)) => return self.edit_object_dialog(ctx),
             Some(Dialog::Color(_)) => return self.color_dialog(ctx),
@@ -1206,6 +1282,7 @@ impl PdfTouch {
             | Dialog::EditObject(_)
             | Dialog::Color(_)
             | Dialog::Page(_)
+            | Dialog::Print(_)
             | Dialog::Settings(_) => {}
             Dialog::Shortcuts => {
                 let mut close = false;

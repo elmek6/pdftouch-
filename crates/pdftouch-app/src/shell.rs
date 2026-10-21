@@ -28,6 +28,7 @@ mod images;
 mod objects;
 mod pages;
 mod prefs;
+mod printing;
 mod props;
 mod tools;
 
@@ -36,6 +37,7 @@ pub use clip::Pasted;
 pub use objects::{ObjectEdit, ObjectInfo};
 pub use pages::{BoxLayout, Position, Scope, SourceFile};
 pub use prefs::MAX_RECENT;
+pub use printing::PrintSource;
 pub use props::{
     Edit, Group, Prop, Row, TEXT_MODES, Value, color_text, format_number, geometry_change,
     group_origin,
