@@ -29,8 +29,14 @@ impl SystemClipboard for Shared {
         objects: &[u8],
         token: &str,
         text: Option<&str>,
+        picture: Option<&[u8]>,
     ) -> Result<(), String> {
-        self.0.borrow_mut().put_objects(objects, token, text)
+        self.0
+            .borrow_mut()
+            .put_objects(objects, token, text, picture)
+    }
+    fn put_picture(&mut self, dib: &[u8]) -> Result<(), String> {
+        self.0.borrow_mut().put_picture(dib)
     }
     fn objects(&mut self) -> Option<(Vec<u8>, String)> {
         self.0.borrow_mut().objects()
@@ -251,7 +257,7 @@ fn the_windows_clipboard_carries_objects_a_token_and_text() {
     let mut real = WindowsClipboard::new();
     let before = real.text();
 
-    real.put_objects(b"%PDF-1.7 objects", "42-1", Some("two\nlines"))
+    real.put_objects(b"%PDF-1.7 objects", "42-1", Some("two\nlines"), None)
         .expect("the clipboard is free");
     assert!(real.can_paste());
     assert_eq!(
@@ -260,7 +266,7 @@ fn the_windows_clipboard_carries_objects_a_token_and_text() {
     );
     assert_eq!(real.text().as_deref(), Some("two\nlines"));
 
-    real.put_objects(b"only objects", "42-2", None)
+    real.put_objects(b"only objects", "42-2", None, None)
         .expect("the clipboard is free");
     assert_eq!(real.text(), None, "a new copy replaces the old text");
     assert_eq!(
@@ -270,4 +276,96 @@ fn the_windows_clipboard_carries_objects_a_token_and_text() {
 
     // put back what was there (text only; anything else cannot be restored)
     let _ = clipboard_win::set_clipboard_string(before.as_deref().unwrap_or(""));
+}
+
+/// A PNG of `width` by `height` pixels, all one colour (red).
+fn red_png(width: u32, height: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut out, width, height);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().expect("the header");
+        let pixels: Vec<u8> = (0..width * height).flat_map(|_| [255u8, 0, 0]).collect();
+        writer.write_image_data(&pixels).expect("the pixels");
+    }
+    out
+}
+
+#[test]
+fn a_packed_bitmap_has_a_header_bottom_up_rows_padded_to_four_bytes_and_bgr_pixels() {
+    use pdftouch_app::sysclip::{dib_of_rgb, flatten_over_white};
+
+    // 1 wide, 2 high: top row red, bottom row green
+    let dib = dib_of_rgb(1, 2, &[255, 0, 0, 0, 255, 0]).expect("a bitmap");
+    assert_eq!(&dib[0..4], &40u32.to_le_bytes());
+    assert_eq!(&dib[4..8], &1i32.to_le_bytes());
+    assert_eq!(&dib[8..12], &2i32.to_le_bytes());
+    assert_eq!(&dib[14..16], &24u16.to_le_bytes());
+    assert_eq!(&dib[20..24], &8u32.to_le_bytes(), "two rows of 4 bytes");
+    assert_eq!(
+        &dib[40..44],
+        &[0, 255, 0, 0],
+        "the bottom row first, B G R and a pad"
+    );
+    assert_eq!(&dib[44..48], &[0, 0, 255, 0]);
+    assert_eq!(dib.len(), 48);
+
+    assert!(
+        dib_of_rgb(2, 2, &[0; 11]).is_none(),
+        "the data is too short"
+    );
+    assert!(dib_of_rgb(0, 2, &[]).is_none());
+
+    // transparency is laid over white
+    assert_eq!(
+        flatten_over_white(&[10, 20, 30, 255, 0, 0, 0, 0]),
+        [10, 20, 30, 255, 255, 255]
+    );
+}
+
+#[test]
+fn a_copied_image_object_also_goes_to_the_clipboard_as_its_own_pixels() {
+    let clipboard = Shared::default();
+    let Some(mut shell) = staged("pixels", &clipboard) else {
+        return;
+    };
+    let file = std::env::temp_dir()
+        .join("pdftouch-b7-pixels")
+        .join("red.png");
+    std::fs::write(&file, red_png(3, 2)).expect("the picture");
+    shell.add_image_file(&file).expect("added and selected");
+    shell.copy().expect("copied");
+    let Some(ClipImage::Dib(dib)) = clipboard.0.borrow().image.clone() else {
+        panic!("the pixels are on the clipboard");
+    };
+    assert_eq!(&dib[4..8], &3i32.to_le_bytes());
+    assert_eq!(&dib[8..12], &2i32.to_le_bytes());
+    assert_eq!(&dib[40..43], &[0, 0, 255], "red, as B G R");
+
+    // a rectangle has no pixels worth sending
+    shell.select(&[0]);
+    shell.copy().expect("copied");
+    assert!(clipboard.0.borrow().image.is_none());
+}
+
+#[test]
+fn a_picture_document_without_a_selection_copies_the_whole_picture() {
+    let clipboard = Shared::default();
+    let Some(mut shell) = staged("whole", &clipboard) else {
+        return;
+    };
+    let file = std::env::temp_dir()
+        .join("pdftouch-b7-whole")
+        .join("red.png");
+    std::fs::write(&file, red_png(40, 20)).expect("the picture");
+    shell.open_image(&file).expect("opened");
+    shell.deselect();
+    let said = shell.copy().expect("the whole picture");
+    assert!(said.contains("40 × 20"), "{said}");
+    let Some(ClipImage::Dib(dib)) = clipboard.0.borrow().image.clone() else {
+        panic!("the picture is on the clipboard");
+    };
+    assert_eq!(&dib[4..8], &40i32.to_le_bytes());
+    assert_eq!(&dib[8..12], &20i32.to_le_bytes());
 }

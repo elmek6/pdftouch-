@@ -73,18 +73,24 @@ impl ImageSource {
     }
 }
 
-/// The pixels of a page drawn by PDFium as a PNG file that says its resolution.
-fn png_of(bitmap: &pdftouch_pdfium::Bitmap, dpi: f64) -> Option<Vec<u8>> {
-    let (width, height) = (
-        u32::try_from(bitmap.width).ok()?,
-        u32::try_from(bitmap.height).ok()?,
-    );
+/// The rows of a bitmap without the padding at their ends.
+fn tight_rgb(bitmap: &pdftouch_pdfium::Bitmap) -> Option<Vec<u8>> {
     let row = bitmap.width.checked_mul(3)?;
     let mut pixels = Vec::with_capacity(row.checked_mul(bitmap.height)?);
     for line in 0..bitmap.height {
         let start = line.checked_mul(bitmap.stride)?;
         pixels.extend_from_slice(bitmap.data.get(start..start.checked_add(row)?)?);
     }
+    Some(pixels)
+}
+
+/// The pixels of a page drawn by PDFium as a PNG file that says its resolution.
+fn png_of(bitmap: &pdftouch_pdfium::Bitmap, dpi: f64) -> Option<Vec<u8>> {
+    let (width, height) = (
+        u32::try_from(bitmap.width).ok()?,
+        u32::try_from(bitmap.height).ok()?,
+    );
+    let pixels = tight_rgb(bitmap)?;
     let mut out = Vec::new();
     {
         let mut encoder = png::Encoder::new(&mut out, width, height);
@@ -139,6 +145,27 @@ impl Shell {
         }
         self.remember(path);
         Ok(format!("Saved: {}", path.display()))
+    }
+
+    /// Put the whole page on the clipboard as a picture, at the resolution of the picture
+    /// file the document was made from (96 dpi for a document that was not).
+    pub fn copy_picture(&mut self) -> Outcome {
+        let page = self.require()?;
+        let dpi = self
+            .current()
+            .and_then(|open| open.image.as_ref())
+            .map_or(insert::SCREEN_DPI, |image| image.dpi.0);
+        let bitmap = self
+            .render_page(page, dpi / POINTS, true)
+            .ok_or("The page cannot be drawn without pdfium.dll.")?;
+        let dib = tight_rgb(&bitmap)
+            .and_then(|rgb| crate::sysclip::dib_of_rgb(bitmap.width, bitmap.height, &rgb))
+            .ok_or("The picture could not be prepared.")?;
+        self.clipboard.put_picture(&dib)?;
+        Ok(format!(
+            "Image copied ({} × {} pixels).",
+            bitmap.width, bitmap.height
+        ))
     }
 
     /// Open a picture file as a document, or show it when it is open already.

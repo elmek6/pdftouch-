@@ -47,6 +47,10 @@ impl Shell {
         let page = self.require()?;
         let selection = self.selection().to_vec();
         if selection.is_empty() {
+            // a picture document with nothing selected: the whole picture
+            if self.current().is_some_and(|open| open.image.is_some()) {
+                return self.copy_picture();
+            }
             return Err("Nothing is selected.".to_owned());
         }
         let layout = self.layout().ok_or("No document is open.")?;
@@ -67,6 +71,20 @@ impl Shell {
             .ok_or("The selected objects are not on the page.")?;
 
         let open = self.current_mut().ok_or("No document is open.")?;
+        // one image object also goes as its bare pixels, for Paint and the like
+        let picture = match selection.as_slice() {
+            [index] if layout.kinds.get(*index) == Some(&Kind::Image) => {
+                let (viewer, _) = open.document.viewer_and_file();
+                viewer
+                    .pdfium()
+                    .and_then(|viewer| viewer.object_pixels(page, *index))
+                    .and_then(|pixels| {
+                        let rgb = crate::sysclip::flatten_over_white(&pixels.rgba);
+                        crate::sysclip::dib_of_rgb(pixels.width, pixels.height, &rgb)
+                    })
+            }
+            _ => None,
+        };
         let text = {
             let editor = open.document.editor(page).map_err(said)?;
             let lines: Vec<String> = selection
@@ -89,7 +107,7 @@ impl Shell {
         self.serial += 1;
         let token = format!("{}-{}", std::process::id(), self.serial);
         self.clipboard
-            .put_objects(&bytes, &token, text.as_deref())?;
+            .put_objects(&bytes, &token, text.as_deref(), picture.as_deref())?;
         let said = if clip.count > 1 {
             format!("{} copied.", noun(clip.count))
         } else {

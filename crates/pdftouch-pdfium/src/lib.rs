@@ -78,6 +78,17 @@ pub struct Bitmap {
     pub stride: usize,
 }
 
+/// Pixels with transparency, `width * height * 4` bytes, red first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pixels {
+    /// Width in pixels.
+    pub width: usize,
+    /// Height in pixels.
+    pub height: usize,
+    /// Red, green, blue and alpha of every pixel, rows top to bottom.
+    pub rgba: Vec<u8>,
+}
+
 /// What can go wrong on the way to a renderer.
 #[derive(Debug)]
 pub enum RenderError {
@@ -262,6 +273,24 @@ impl<'a> PdfiumViewer<'a> {
                     .collect()
             })
             .collect()
+    }
+
+    /// The pixels of an image object as they are stored (no transform, mask or filter), or
+    /// `None` when the object is not an image or PDFium cannot decode it.
+    pub fn object_pixels(&self, page: usize, index: usize) -> Option<Pixels> {
+        let loaded = self.pdfium_page(page)?;
+        let objects = loaded.objects();
+        let object = objects.iter().nth(index)?;
+        let bitmap = object.as_image_object()?.get_raw_bitmap().ok()?;
+        let width = usize::try_from(bitmap.width()).ok()?;
+        let height = usize::try_from(bitmap.height()).ok()?;
+        let rgba = bitmap.as_rgba_bytes();
+        (width > 0 && height > 0 && rgba.len() == width.checked_mul(height)?.checked_mul(4)?)
+            .then_some(Pixels {
+                width,
+                height,
+                rgba,
+            })
     }
 
     /// Load bytes as a document, or `None` when PDFium refuses them.

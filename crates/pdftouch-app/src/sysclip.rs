@@ -34,6 +34,47 @@ const FILE_LIST: u32 = 15;
 /// The picture files the clipboard may point at.
 const IMAGE_EXTENSIONS: [&str; 3] = ["png", "jpg", "jpeg"];
 
+/// Pixels laid over white: red, green and blue of every pixel, `width * height * 3` bytes.
+/// A packed bitmap on the clipboard has no transparency programs agree on.
+pub fn flatten_over_white(rgba: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(rgba.len() / 4 * 3);
+    for pixel in rgba.as_chunks::<4>().0.iter() {
+        let alpha = u32::from(pixel[3]);
+        for &channel in &pixel[..3] {
+            let mixed = (u32::from(channel) * alpha + 255 * (255 - alpha) + 127) / 255;
+            out.push(u8::try_from(mixed).unwrap_or(255));
+        }
+    }
+    out
+}
+
+/// A packed bitmap (`CF_DIB`: header and 24-bit pixels, bottom row first, rows padded to four
+/// bytes) from tightly packed red-green-blue rows. `None` when the sizes do not fit the data.
+pub fn dib_of_rgb(width: usize, height: usize, rgb: &[u8]) -> Option<Vec<u8>> {
+    let row = width.checked_mul(3)?;
+    if width == 0 || height == 0 || rgb.len() != row.checked_mul(height)? {
+        return None;
+    }
+    let padded = row.checked_add(3)? / 4 * 4;
+    let size = padded.checked_mul(height)?;
+    let mut out = Vec::with_capacity(size.checked_add(40)?);
+    out.extend_from_slice(&40u32.to_le_bytes());
+    out.extend_from_slice(&i32::try_from(width).ok()?.to_le_bytes());
+    out.extend_from_slice(&i32::try_from(height).ok()?.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&24u16.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes()); // BI_RGB
+    out.extend_from_slice(&u32::try_from(size).ok()?.to_le_bytes());
+    out.extend_from_slice(&[0; 16]); // resolution and palette: none
+    for line in rgb.chunks_exact(row).rev() {
+        for pixel in line.as_chunks::<3>().0.iter() {
+            out.extend(pixel.iter().rev());
+        }
+        out.resize(out.len() + (padded - row), 0);
+    }
+    Some(out)
+}
+
 /// A picture on the clipboard, in whichever form it was put there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClipImage {
@@ -47,13 +88,18 @@ pub enum ClipImage {
 
 /// What the program does with the system clipboard.
 pub trait SystemClipboard {
-    /// Replace the clipboard with copied objects (and the text they hold, if any).
+    /// Replace the clipboard with copied objects (and the text they hold and the picture of a
+    /// single image object as a packed bitmap, if any).
     fn put_objects(
         &mut self,
         objects: &[u8],
         token: &str,
         text: Option<&str>,
+        picture: Option<&[u8]>,
     ) -> Result<(), String>;
+
+    /// Replace the clipboard with a picture alone, a packed bitmap (see [`dib_of_rgb`]).
+    fn put_picture(&mut self, dib: &[u8]) -> Result<(), String>;
 
     /// The copied objects on the clipboard and the token of the copy, if there are any.
     fn objects(&mut self) -> Option<(Vec<u8>, String)>;
@@ -112,6 +158,7 @@ impl SystemClipboard for WindowsClipboard {
         objects: &[u8],
         token: &str,
         text: Option<&str>,
+        picture: Option<&[u8]>,
     ) -> Result<(), String> {
         let (Some(objects_format), Some(token_format)) = (self.objects, self.token) else {
             return Err("Windows would not register the clipboard format.".to_owned());
@@ -125,7 +172,18 @@ impl SystemClipboard for WindowsClipboard {
         if let Some(text) = text {
             raw::set_string_with(text, NoClear).map_err(failed)?;
         }
+        if let Some(dib) = picture {
+            raw::set_without_clear(DIB, dib).map_err(failed)?;
+        }
         Ok(())
+    }
+
+    fn put_picture(&mut self, dib: &[u8]) -> Result<(), String> {
+        let _open = Clipboard::new_attempts(ATTEMPTS)
+            .map_err(|_| "The clipboard is in use by another program.".to_owned())?;
+        let failed = |error: clipboard_win::ErrorCode| format!("The clipboard refused it: {error}");
+        raw::empty().map_err(failed)?;
+        raw::set_without_clear(DIB, dib).map_err(failed)
     }
 
     fn objects(&mut self) -> Option<(Vec<u8>, String)> {
@@ -218,9 +276,19 @@ impl SystemClipboard for MemoryClipboard {
         objects: &[u8],
         token: &str,
         text: Option<&str>,
+        picture: Option<&[u8]>,
     ) -> Result<(), String> {
         self.objects = Some((objects.to_vec(), token.to_owned()));
         self.text = text.map(str::to_owned);
+        self.image = picture.map(|dib| ClipImage::Dib(dib.to_vec()));
+        Ok(())
+    }
+
+    fn put_picture(&mut self, dib: &[u8]) -> Result<(), String> {
+        *self = Self {
+            image: Some(ClipImage::Dib(dib.to_vec())),
+            ..Self::default()
+        };
         Ok(())
     }
 

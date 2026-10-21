@@ -477,11 +477,17 @@ impl PdfTouch {
             Action::OpenRecent(slot) => slot < self.shell.recent().len(),
             Action::FullScreen => true,
             Action::CloseAll => !self.shell.docs().is_empty(),
-            Action::DeleteObject
-            | Action::FillColor
-            | Action::StrokeColor
-            | Action::Cut
-            | Action::Copy => !self.shell.selection().is_empty(),
+            Action::DeleteObject | Action::FillColor | Action::StrokeColor | Action::Cut => {
+                !self.shell.selection().is_empty()
+            }
+            // a picture document copies its whole picture when nothing is selected
+            Action::Copy => {
+                !self.shell.selection().is_empty()
+                    || self
+                        .shell
+                        .current()
+                        .is_some_and(|open| open.image.is_some())
+            }
             Action::EditObject | Action::SetToBackground | Action::SetToForeground => {
                 self.shell.selection().len() == 1
             }
