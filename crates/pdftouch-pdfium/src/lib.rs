@@ -24,7 +24,7 @@ pub use pdfium_render::prelude::Pdfium;
 
 use pdfium_render::prelude::{
     PdfBitmapFormat, PdfDocument, PdfPageObjectCommon, PdfPageObjectType, PdfPageObjectsCommon,
-    PdfPoints, PdfRenderConfig, PdfiumError,
+    PdfPoints, PdfRenderConfig, PdfSearchDirection, PdfSearchOptions, PdfiumError,
 };
 
 use pdftouch_core::kinds::Kind;
@@ -36,6 +36,9 @@ use pdftouch_pdf::{FileError, PdfFile};
 ///
 /// The Python original's `MAX_OVERLAYS`.
 pub const MAX_OVERLAYS: usize = 40;
+
+/// A text search gives at most this many hits on one page.
+pub const MAX_HITS: usize = 500;
 
 /// The device the page geometry is sampled on, in multiples of the page size.
 ///
@@ -223,6 +226,42 @@ impl<'a> PdfiumViewer<'a> {
                 height: target_height,
                 stride: target_width * 3,
             })
+    }
+
+    /// Search one page for `query`, ignoring letter case.
+    ///
+    /// Each hit is the boxes of the line pieces it covers, `[left, bottom, right, top]` in
+    /// page points, so a hit that wraps onto a second line stays two thin boxes. A page
+    /// PDFium cannot read, an empty query and a page without text give no hits; at most
+    /// [`MAX_HITS`] are returned.
+    pub fn find(&self, page: usize, query: &str) -> Vec<Vec<[f64; 4]>> {
+        let Some(loaded) = self.pdfium_page(page) else {
+            return Vec::new();
+        };
+        let Ok(text) = loaded.text() else {
+            return Vec::new();
+        };
+        let Ok(search) = text.search(query, &PdfSearchOptions::new()) else {
+            return Vec::new();
+        };
+        search
+            .iter(PdfSearchDirection::SearchForward)
+            .take(MAX_HITS)
+            .map(|segments| {
+                segments
+                    .iter()
+                    .map(|segment| {
+                        let bounds = segment.bounds();
+                        [
+                            f64::from(bounds.left().value),
+                            f64::from(bounds.bottom().value),
+                            f64::from(bounds.right().value),
+                            f64::from(bounds.top().value),
+                        ]
+                    })
+                    .collect()
+            })
+            .collect()
     }
 
     /// Load bytes as a document, or `None` when PDFium refuses them.

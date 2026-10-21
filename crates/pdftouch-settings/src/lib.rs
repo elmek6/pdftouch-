@@ -36,6 +36,9 @@ pub enum Setting {
     /// The window's size and whether it was maximized (PDF Touch+ only: Python keeps Qt's
     /// own binary `geometry`, which cannot be read here).
     Window,
+    /// Where the strip of open documents sits: along the top or down the left side
+    /// (PDF Touch+ only).
+    Tabs,
 }
 
 impl SettingKey for Setting {
@@ -51,6 +54,7 @@ impl SettingKey for Setting {
             Self::AddText => "addText",
             Self::Theme => "theme",
             Self::Window => "window",
+            Self::Tabs => "tabs",
         }
     }
 
@@ -66,6 +70,7 @@ impl SettingKey for Setting {
             Self::AddText,
             Self::Theme,
             Self::Window,
+            Self::Tabs,
         ]
         .into_iter()
         .find(|key| key.stored_name().eq_ignore_ascii_case(name))
@@ -156,6 +161,7 @@ mod tests {
             (Setting::AddText, "addText"),
             (Setting::Theme, "theme"),
             (Setting::Window, "window"),
+            (Setting::Tabs, "tabs"),
         ];
         for (key, name) in expected {
             assert_eq!(key.stored_name(), name);

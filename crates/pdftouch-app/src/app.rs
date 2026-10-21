@@ -20,7 +20,7 @@ use crate::action::{Action, Availability, Chord, Key};
 use crate::colour;
 use crate::dialogs::{PageDialog, PageKind};
 use crate::icons::{self, IconSize};
-use crate::menu::{CONTEXT_MENU, EDIT_BAR, Entry, Menu, STANDARD_BAR, Submenu};
+use crate::menu::{CONTEXT_MENU, EDIT_BAR, Entry, Menu, STANDARD_BAR, Submenu, VIEW_BAR};
 use crate::pageview::{Fit, PageView};
 use crate::panels::{Properties, Thumbnails};
 use crate::password::{PasswordDialog, Purpose, Step as PasswordStep};
@@ -28,11 +28,12 @@ use crate::printdialog::{Ended, PrintDialog};
 use crate::printjob::{PrintRequest, PrintRun, Step};
 use crate::render::library_error;
 use crate::shell::{
-    FaceId, NewText, ObjectEdit, ObjectInfo, OpenError, Outcome, Pasted, Prop, Shell, TEXT_SIZES,
-    TextStyle, Tool, is_image_file,
+    FaceId, Mode, NewText, ObjectEdit, ObjectInfo, OpenError, Outcome, Pasted, Prop, Shell,
+    TEXT_SIZES, TextStyle, Tool, is_image_file,
 };
 use crate::shellreg::{self, RegExe};
 use crate::store::{Store, WindowState};
+use crate::tabs::{self, TabsLayout};
 use crate::theme::{self, Theme, ThemeKind};
 use crate::thumbs;
 use crate::view;
@@ -55,6 +56,11 @@ const SHORTCUT_NOTES: &[(&str, &str)] = &[
         "First / previous / next / last page (also Ctrl+Home, PgUp, PgDn, End)",
     ),
     ("Ctrl+G", "Go to page: the box in the status bar"),
+    ("F2", "Switch between View mode (reading) and Edit mode"),
+    (
+        "Ctrl+F / Ctrl+K / Ctrl+Shift+K",
+        "Search box / next hit / previous hit",
+    ),
     ("Ctrl+Shift+N / Alt+Del", "Insert a page / delete this page"),
     ("Ctrl+R / Ctrl+Shift+R", "Rotate the page right / left"),
     ("Ctrl+plus / Ctrl+minus / Ctrl+wheel", "Zoom in / out"),
@@ -114,6 +120,8 @@ struct SettingsState {
     explorer: bool,
     /// Whether it was there when the window opened.
     was: bool,
+    /// Where the strip of open documents is to sit.
+    tabs: TabsLayout,
     /// What went wrong the last time OK was pressed.
     error: Option<String>,
 }
@@ -186,6 +194,15 @@ enum AddTextAnswer {
     FontFile,
 }
 
+/// What a click on a tab asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TabAct {
+    /// Show this document.
+    Switch(usize),
+    /// Close this document.
+    Close(usize),
+}
+
 /// What the unsaved-changes question is being asked about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CloseTarget {
@@ -234,6 +251,15 @@ pub struct PdfTouch {
     show_props: bool,
     /// The print job under way and how many sheets of how many are done.
     printing: Option<(PrintRun, usize, usize)>,
+    /// Where the strip of open documents sits (Settings).
+    tabs_layout: TabsLayout,
+    /// What is typed in the search box of the toolbar.
+    find_text: String,
+    /// Whether the search box is to take the keyboard next frame (Ctrl+F).
+    focus_find: bool,
+    /// The document whose tab was current in the last frame, so a tab that is switched to
+    /// from elsewhere is scrolled into view.
+    last_tab: Option<usize>,
 }
 
 impl PdfTouch {
@@ -245,9 +271,12 @@ impl PdfTouch {
             .find(|kind| Some(kind.label()) == store.text(Setting::Theme).as_deref())
             .unwrap_or(ThemeKind::Light);
         let show_thumbs = store.flag(Setting::Thumbnails, true);
+        let tabs_layout = TabsLayout::from_label(store.text(Setting::Tabs).as_deref());
         let theme = kind.theme();
         theme.apply(&cc.egui_ctx);
         let mut shell = Shell::with_store(store);
+        // the window always opens for reading; the Edit button switches
+        shell.set_mode(Mode::View);
         match library_error() {
             Some(trouble) => shell.say(trouble),
             None => shell.say("Open a PDF with Ctrl+O, or start a new one with Ctrl+N."),
@@ -270,6 +299,10 @@ impl PdfTouch {
             show_thumbs,
             show_props: true,
             printing: None,
+            tabs_layout,
+            find_text: String::new(),
+            focus_find: false,
+            last_tab: None,
         };
         window.open_files(files);
         window
@@ -367,6 +400,9 @@ impl PdfTouch {
         if action == Action::AddImageClipboard {
             return self.shell.current().is_some() && self.shell.clipboard_has_image();
         }
+        if action.edits() && self.shell.mode() == Mode::View {
+            return false;
+        }
         let open = self.shell.current();
         // a picture is one canvas: it has no pages to add, take away or reshape
         let picture = open.is_some_and(|open| open.image.is_some());
@@ -387,6 +423,14 @@ impl PdfTouch {
         match action {
             Action::New | Action::Open | Action::Shortcuts | Action::About | Action::Exit => true,
             Action::Theme(_) | Action::PropertyList | Action::PageThumbnails => true,
+            Action::EditMode => true,
+            Action::FindNext | Action::FindPrevious => {
+                open.is_some()
+                    && self
+                        .shell
+                        .find_progress()
+                        .is_some_and(|(_, total)| total > 0)
+            }
             Action::Settings => true,
             Action::ClearRecent => !self.shell.recent().is_empty(),
             Action::OpenRecent(slot) => slot < self.shell.recent().len(),
@@ -565,6 +609,17 @@ impl PdfTouch {
             }
             Action::Theme(kind) => self.set_theme(kind, ctx),
             Action::PropertyList => self.show_props = !self.show_props,
+            Action::EditMode => {
+                let next = match self.shell.mode() {
+                    Mode::View => Mode::Edit,
+                    Mode::Edit => Mode::View,
+                };
+                self.shell.set_mode(next);
+                self.view.cancel();
+            }
+            Action::Find => self.focus_find = true,
+            Action::FindNext => self.shell.find_step(1),
+            Action::FindPrevious => self.shell.find_step(-1),
             Action::PageThumbnails => {
                 self.show_thumbs = !self.show_thumbs;
                 let on = self.show_thumbs;
@@ -842,21 +897,6 @@ impl PdfTouch {
                     title.response.contains_pointer(),
                 ));
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if self.shell.docs().len() > 1 {
-                    let names = self.shell.labels();
-                    let current = self.shell.current_index().unwrap_or(0);
-                    egui::ComboBox::from_id_salt("documents")
-                        .selected_text(names.get(current).cloned().unwrap_or_default())
-                        .show_ui(ui, |ui| {
-                            for (index, name) in names.iter().enumerate() {
-                                if ui.selectable_label(index == current, name).clicked() {
-                                    self.shell.switch_to(index);
-                                }
-                            }
-                        });
-                }
-            });
         });
         let one_is_open = titles
             .iter()
@@ -984,6 +1024,7 @@ impl PdfTouch {
         self.dialog = Some(Dialog::Settings(SettingsState {
             explorer: was,
             was,
+            tabs: self.tabs_layout,
             error: None,
         }));
     }
@@ -1008,6 +1049,16 @@ impl PdfTouch {
                     ),
                 );
             });
+            ui.add_space(4.0);
+            ui.group(|ui| {
+                ui.label(RichText::new("Open documents").strong());
+                ui.label("Where the tabs of the open documents sit:");
+                ui.horizontal(|ui| {
+                    for layout in TabsLayout::ALL {
+                        ui.radio_value(&mut state.tabs, layout, layout.label());
+                    }
+                });
+            });
             if let Some(error) = &state.error {
                 ui.colored_label(theme::paint(self.theme.colors.error), error);
             }
@@ -1031,6 +1082,12 @@ impl PdfTouch {
 
     /// Put the Explorer entry where the box says.
     fn apply_settings(&mut self, state: &SettingsState) -> Result<(), String> {
+        if state.tabs != self.tabs_layout {
+            self.tabs_layout = state.tabs;
+            self.shell
+                .store_mut()
+                .put_text(Setting::Tabs, state.tabs.label());
+        }
         if state.explorer == state.was {
             return Ok(());
         }
@@ -1053,6 +1110,7 @@ impl PdfTouch {
             Action::Theme(kind) => Some(self.theme.kind == kind),
             Action::PropertyList => Some(self.show_props),
             Action::PageThumbnails => Some(self.show_thumbs),
+            Action::EditMode => Some(self.shell.mode() == Mode::Edit),
             _ => None,
         };
         let label = match on {
@@ -1097,7 +1155,8 @@ impl PdfTouch {
     }
 
     /// One toolbar row: flat icons that light up under the mouse, as in the Python version.
-    fn tool_row(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, row: &[Entry]) {
+    /// `with_find` ends the row with the search box.
+    fn tool_row(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, row: &[Entry], with_find: bool) {
         let metrics = self.theme.metrics;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(metrics.tool_gap, metrics.tool_gap);
@@ -1112,7 +1171,193 @@ impl PdfTouch {
                     }
                 }
             }
+            if with_find {
+                self.tool_separator(ui);
+                self.find_box(ui, ctx);
+            }
         });
+    }
+
+    /// The search box of the toolbar: Enter searches, then steps to the next hit
+    /// (Shift+Enter: the previous one).
+    fn find_box(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let has_document = self.shell.current().is_some();
+        ui.label("Find:");
+        let field = ui.add_enabled(
+            has_document,
+            egui::TextEdit::singleline(&mut self.find_text)
+                .id(Id::new("find-box"))
+                .hint_text("Search text")
+                .desired_width(170.0),
+        );
+        if self.focus_find {
+            field.request_focus();
+            self.focus_find = false;
+        }
+        if field.lost_focus() && ui.input(|input| input.key_pressed(GuiKey::Enter)) {
+            let backwards = ui.input(|input| input.modifiers.shift);
+            let same = self.find_text.trim() == self.shell.find_query()
+                && self.shell.find_progress().is_some();
+            if same {
+                self.shell.find_step(if backwards { -1 } else { 1 });
+            } else {
+                let text = self.find_text.clone();
+                self.shell.find(&text);
+            }
+            field.request_focus();
+        }
+        for (action, glyph) in [(Action::FindPrevious, "<"), (Action::FindNext, ">")] {
+            if ui
+                .add_enabled(self.enabled(action), egui::Button::new(glyph))
+                .on_hover_text(tip(action))
+                .clicked()
+            {
+                self.perform(action, ctx);
+            }
+        }
+        if let Some((at, total)) = self.shell.find_progress() {
+            ui.label(format!("{at} / {total}"));
+        }
+    }
+
+    /// The strip of open documents: a row of tabs or a list, as Settings says.
+    fn tab_strip(&mut self, ui: &mut egui::Ui) {
+        let current = self.shell.current_index();
+        let scroll_to = current != self.last_tab;
+        self.last_tab = current;
+        let tabs: Vec<(String, bool)> = self
+            .shell
+            .docs()
+            .iter()
+            .map(|open| (open.name(), open.document.dirty()))
+            .collect();
+        let mut act = None;
+        match self.tabs_layout {
+            TabsLayout::Horizontal => {
+                let width = tabs::tab_width(ui.available_width(), tabs.len());
+                egui::ScrollArea::horizontal()
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 1.0;
+                            for (index, (name, dirty)) in tabs.iter().enumerate() {
+                                let here = current == Some(index);
+                                let tab =
+                                    self.tab_cell(ui, index, width, here, name, *dirty, scroll_to);
+                                act = tab.or(act);
+                            }
+                        });
+                    });
+            }
+            TabsLayout::Vertical => {
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        let width = ui.available_width();
+                        for (index, (name, dirty)) in tabs.iter().enumerate() {
+                            let here = current == Some(index);
+                            let tab =
+                                self.tab_cell(ui, index, width, here, name, *dirty, scroll_to);
+                            act = tab.or(act);
+                        }
+                    });
+            }
+        }
+        match act {
+            Some(TabAct::Switch(index)) => self.shell.switch_to(index),
+            Some(TabAct::Close(index)) => self.close_tab(index),
+            None => {}
+        }
+    }
+
+    /// One tab: the document's name, a dot while it is unsaved, and a close button. A click
+    /// switches to it, the close button or a middle click closes it.
+    #[allow(clippy::too_many_arguments)]
+    fn tab_cell(
+        &self,
+        ui: &mut egui::Ui,
+        index: usize,
+        width: f32,
+        current: bool,
+        name: &str,
+        dirty: bool,
+        scroll_to: bool,
+    ) -> Option<TabAct> {
+        let colors = self.theme.colors;
+        let metrics = self.theme.metrics;
+        let (rect, response) = ui.allocate_exact_size(vec2(width, 24.0), Sense::click());
+        let close_rect = egui::Rect::from_center_size(
+            egui::pos2(rect.right() - 12.0, rect.center().y),
+            vec2(16.0, 16.0),
+        );
+        let close = ui.interact(close_rect, Id::new(("tab-close", index)), Sense::click());
+        if current && scroll_to {
+            response.scroll_to_me(None);
+        }
+        if ui.is_rect_visible(rect) {
+            let fill = if current {
+                colors.input
+            } else if response.hovered() {
+                colors.hover
+            } else {
+                colors.button
+            };
+            let painter = ui.painter();
+            painter.rect(
+                rect,
+                egui::CornerRadius::same(metrics.corner),
+                theme::paint(fill),
+                Stroke::new(1.0_f32, theme::paint(colors.button_edge)),
+                StrokeKind::Inside,
+            );
+            if current {
+                let bar = egui::Rect::from_min_size(rect.left_top(), vec2(rect.width(), 2.0));
+                painter.rect_filled(bar, egui::CornerRadius::ZERO, theme::paint(colors.accent));
+            }
+            let text = tabs::shortened(name, ((width - 34.0) / 7.0).max(4.0) as usize);
+            let text = if dirty { format!("● {text}") } else { text };
+            painter.text(
+                egui::pos2(rect.left() + 8.0, rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                text,
+                egui::FontId::proportional(metrics.body),
+                theme::paint(colors.text),
+            );
+            if close.hovered() {
+                painter.rect_filled(
+                    close_rect,
+                    egui::CornerRadius::same(metrics.corner),
+                    theme::paint(colors.pressed),
+                );
+            }
+            painter.text(
+                close_rect.center(),
+                egui::Align2::CENTER_CENTER,
+                "×",
+                egui::FontId::proportional(metrics.body + 2.0),
+                theme::paint(colors.text),
+            );
+        }
+        let response = response.on_hover_text(name);
+        if close.clicked() || response.clicked_by(egui::PointerButton::Middle) {
+            Some(TabAct::Close(index))
+        } else if response.clicked() {
+            Some(TabAct::Switch(index))
+        } else {
+            None
+        }
+    }
+
+    /// Close one document from its tab, asking first when it has unsaved changes.
+    fn close_tab(&mut self, index: usize) {
+        match self.shell.docs().get(index) {
+            Some(open) if open.document.dirty() => {
+                self.dialog = Some(Dialog::Unsaved(CloseTarget::Document(index)));
+            }
+            Some(_) => self.shell.close(index),
+            None => {}
+        }
     }
 
     /// The thin line between two groups of toolbar buttons.
@@ -1163,7 +1408,8 @@ impl PdfTouch {
             let active = (self.shell.tool() != Tool::Select
                 && self.shell.tool().action() == action)
                 || (action == Action::PropertyList && self.show_props)
-                || (action == Action::PageThumbnails && self.show_thumbs);
+                || (action == Action::PageThumbnails && self.show_thumbs)
+                || (action == Action::EditMode && self.shell.mode() == Mode::Edit);
             if enabled && (response.hovered() || down || active) {
                 let fill = if down || active {
                     colors.pressed
@@ -2028,12 +2274,22 @@ impl eframe::App for PdfTouch {
             .frame(bar(Margin::symmetric(2, 1)))
             .show_separator_line(false)
             .show(ctx, |ui| self.menu_bar(ui, ctx));
+        let has_tabs = !self.shell.docs().is_empty();
+        if has_tabs && self.tabs_layout == TabsLayout::Horizontal {
+            egui::TopBottomPanel::top("tabs")
+                .frame(bar(Margin::symmetric(2, 2)))
+                .show_separator_line(false)
+                .show(ctx, |ui| self.tab_strip(ui));
+        }
         let toolbars = egui::TopBottomPanel::top("toolbars")
             .frame(bar(Margin::symmetric(3, 2)))
             .show_separator_line(false)
-            .show(ctx, |ui| {
-                self.tool_row(ui, ctx, STANDARD_BAR);
-                self.tool_row(ui, ctx, EDIT_BAR);
+            .show(ctx, |ui| match self.shell.mode() {
+                Mode::View => self.tool_row(ui, ctx, VIEW_BAR, true),
+                Mode::Edit => {
+                    self.tool_row(ui, ctx, STANDARD_BAR, true);
+                    self.tool_row(ui, ctx, EDIT_BAR, false);
+                }
             });
         let rect = toolbars.response.rect;
         lines.hline(rect.x_range(), rect.bottom() - 0.5, line);
@@ -2043,6 +2299,14 @@ impl eframe::App for PdfTouch {
             .show(ctx, |ui| self.status_bar(ui, ctx));
         let rect = status.response.rect;
         lines.hline(rect.x_range(), rect.top() + 0.5, line);
+        if has_tabs && self.tabs_layout == TabsLayout::Vertical {
+            egui::SidePanel::left("tabs-list")
+                .frame(bar(Margin::same(2)))
+                .resizable(true)
+                .default_width(170.0)
+                .width_range(110.0..=360.0)
+                .show(ctx, |ui| self.tab_strip(ui));
+        }
         self.side_panels(ctx);
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(theme::paint(colors.page_area)))
@@ -2107,8 +2371,10 @@ fn gui_key(key: Key) -> GuiKey {
         Key::C => GuiKey::C,
         Key::D => GuiKey::D,
         Key::E => GuiKey::E,
+        Key::F => GuiKey::F,
         Key::G => GuiKey::G,
         Key::I => GuiKey::I,
+        Key::K => GuiKey::K,
         Key::L => GuiKey::L,
         Key::M => GuiKey::M,
         Key::N => GuiKey::N,
@@ -2136,6 +2402,7 @@ fn gui_key(key: Key) -> GuiKey {
         Key::Tab => GuiKey::Tab,
         Key::Escape => GuiKey::Escape,
         Key::F1 => GuiKey::F1,
+        Key::F2 => GuiKey::F2,
         Key::F3 => GuiKey::F3,
         Key::F4 => GuiKey::F4,
         Key::F11 => GuiKey::F11,

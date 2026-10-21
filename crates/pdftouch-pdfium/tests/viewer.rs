@@ -376,3 +376,30 @@ fn the_pixels_come_as_red_green_blue_in_that_order() {
     let at = bitmap.stride * (bitmap.height / 2) + 3 * (bitmap.width / 2);
     assert_eq!(&bitmap.data[at..at + 3], &[0, 0, 255], "red, green, blue");
 }
+
+#[test]
+fn a_search_finds_the_text_of_every_page_ignoring_letter_case() {
+    let pdfium = pdfium!();
+    let data = file_of(2);
+    let viewer = PdfiumViewer::open(pdfium, &data, "");
+    for page in 0..2 {
+        let hits = viewer.find(page, "HELLO");
+        assert_eq!(hits.len(), 1, "page {page}");
+        let [left, bottom, right, top] = hits[0][0];
+        // the text sits at (20, 70) on a 200 x 100 page
+        assert!(
+            left >= 19.0 && right > left && right < 80.0,
+            "{left} {right}"
+        );
+        assert!(
+            bottom >= 60.0 && top > bottom && top <= 100.0,
+            "{bottom} {top}"
+        );
+    }
+    assert!(viewer.find(0, "absent").is_empty());
+    assert!(viewer.find(0, "").is_empty());
+    assert!(
+        viewer.find(9, "hello").is_empty(),
+        "a page that is not there has no hits"
+    );
+}

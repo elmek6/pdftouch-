@@ -146,6 +146,10 @@ impl Menu {
                 C(A::NextObject),
                 C(A::PreviousObject),
                 C(A::Deselect),
+                S,
+                C(A::Find),
+                C(A::FindNext),
+                C(A::FindPrevious),
             ],
             Self::Object => &[
                 C(A::SelectTool),
@@ -189,6 +193,8 @@ impl Menu {
                 C(A::RotatePages),
             ],
             Self::View => &[
+                C(A::EditMode),
+                S,
                 C(A::ZoomOut),
                 C(A::ZoomIn),
                 C(A::ActualSize),
@@ -258,8 +264,30 @@ pub const CONTEXT_MENU: &[Entry] = &[
     Entry::Command(Action::GoToPage),
 ];
 
-/// The first toolbar row, as the Python original has it.
+/// The toolbar of View mode: reading, moving through the pages, zoom. The page box and the
+/// search box are drawn after it by the window.
+pub const VIEW_BAR: &[Entry] = &[
+    Entry::Command(Action::EditMode),
+    Entry::Separator,
+    Entry::Command(Action::Open),
+    Entry::Command(Action::Print),
+    Entry::Separator,
+    Entry::Command(Action::PreviousPage),
+    Entry::Command(Action::NextPage),
+    Entry::Separator,
+    Entry::Command(Action::FitWidth),
+    Entry::Command(Action::FitPage),
+    Entry::Command(Action::ActualSize),
+    Entry::Command(Action::ZoomOut),
+    Entry::Command(Action::ZoomIn),
+    Entry::Separator,
+    Entry::Command(Action::PageThumbnails),
+];
+
+/// The first toolbar row of Edit mode, as the Python original has it.
 pub const STANDARD_BAR: &[Entry] = &[
+    Entry::Command(Action::EditMode),
+    Entry::Separator,
     Entry::Command(Action::New),
     Entry::Command(Action::Open),
     Entry::Command(Action::Save),

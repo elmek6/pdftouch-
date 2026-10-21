@@ -38,6 +38,7 @@ pub mod shell;
 pub mod shellreg;
 pub mod store;
 pub mod sysclip;
+pub mod tabs;
 pub mod theme;
 pub mod thumbs;
 pub mod view;

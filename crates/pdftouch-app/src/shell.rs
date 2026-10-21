@@ -24,6 +24,7 @@ use crate::thumbs;
 use crate::view;
 
 mod clip;
+mod find;
 mod imagedoc;
 mod images;
 mod objects;
@@ -35,6 +36,7 @@ mod tools;
 
 use clip::Held;
 pub use clip::Pasted;
+pub use find::{Find, Hit, MAX_TOTAL_HITS, Mode};
 pub use imagedoc::{ImageFormat, ImageSource, is_image_file};
 pub use objects::{ObjectEdit, ObjectInfo};
 pub use pages::{BoxLayout, Position, Scope, SourceFile};
@@ -169,6 +171,11 @@ pub struct Shell {
     serial: u64,
     /// The settings kept between runs.
     store: Store,
+    /// Whether the pages may be changed. A bare shell (headless, tests) edits; the window
+    /// puts it in View mode when it opens.
+    mode: Mode,
+    /// The text search of the current document.
+    find: Find,
 }
 
 impl Default for Shell {
@@ -192,6 +199,8 @@ impl Shell {
             held: None,
             serial: 0,
             store: Store::in_memory(),
+            mode: Mode::Edit,
+            find: Find::default(),
         }
     }
 
@@ -412,7 +421,7 @@ impl Shell {
             rotation,
             objects: objects.len(),
             drawn: layout.kinds.len(),
-            editable: layout.error.is_none() && layout.kinds == objects,
+            editable: self.mode == Mode::Edit && layout.error.is_none() && layout.kinds == objects,
             error: layout.error,
             overlaid,
         })

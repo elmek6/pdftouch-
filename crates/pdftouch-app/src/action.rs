@@ -136,6 +136,14 @@ pub enum Action {
     PropertyList,
     /// Show or hide the page thumbnails.
     PageThumbnails,
+    /// Switch between reading (View mode) and editing (Edit mode).
+    EditMode,
+    /// Go to the search box.
+    Find,
+    /// Show the next place the searched text is.
+    FindNext,
+    /// Show the previous place the searched text is.
+    FindPrevious,
     /// Give the window this look.
     Theme(ThemeKind),
 
@@ -219,10 +227,14 @@ pub enum Key {
     D,
     /// The letter E.
     E,
+    /// The letter F.
+    F,
     /// The letter G.
     G,
     /// The letter I.
     I,
+    /// The letter K.
+    K,
     /// The letter L.
     L,
     /// The letter M.
@@ -277,6 +289,8 @@ pub enum Key {
     Escape,
     /// F1.
     F1,
+    /// F2.
+    F2,
     /// F3.
     F3,
     /// F4.
@@ -293,8 +307,10 @@ impl Key {
             Self::C => "C",
             Self::D => "D",
             Self::E => "E",
+            Self::F => "F",
             Self::G => "G",
             Self::I => "I",
+            Self::K => "K",
             Self::L => "L",
             Self::M => "M",
             Self::N => "N",
@@ -322,6 +338,7 @@ impl Key {
             Self::Tab => "Tab",
             Self::Escape => "Esc",
             Self::F1 => "F1",
+            Self::F2 => "F2",
             Self::F3 => "F3",
             Self::F4 => "F4",
             Self::F11 => "F11",
@@ -492,6 +509,10 @@ impl Action {
             Self::ContinuousScrolling => "Continuous Scrolling",
             Self::PropertyList => "Property List",
             Self::PageThumbnails => "Page Thumbnails",
+            Self::EditMode => "Edit Mode",
+            Self::Find => "Find",
+            Self::FindNext => "Find Next",
+            Self::FindPrevious => "Find Previous",
             Self::Filter(_) => "Filter",
             Self::OpenRecent(_) => "Recent file",
             Self::Theme(_) => "Theme",
@@ -560,6 +581,12 @@ impl Action {
             Self::OpenRecent(_) => "Open this file again".to_owned(),
             Self::ClearRecent => "Forget the recent files".to_owned(),
             Self::Theme(kind) => format!("Use the {} theme", kind.label().to_lowercase()),
+            Self::EditMode => {
+                "Switch between reading (View mode) and editing (Edit mode)".to_owned()
+            }
+            Self::Find => "Search the document's text".to_owned(),
+            Self::FindNext => "Show the next place the text is".to_owned(),
+            Self::FindPrevious => "Show the previous place the text is".to_owned(),
             Self::PrintSetup => {
                 "Choose the print settings and see how the pages fall on the paper".to_owned()
             }
@@ -610,6 +637,10 @@ impl Action {
             Self::FitWidth => const { &[Chord::ctrl(Key::Num2)] },
             Self::PropertyList => const { &[Chord::plain(Key::F4)] },
             Self::PageThumbnails => const { &[Chord::plain(Key::F3)] },
+            Self::EditMode => const { &[Chord::plain(Key::F2)] },
+            Self::Find => const { &[Chord::ctrl(Key::F)] },
+            Self::FindNext => const { &[Chord::ctrl(Key::K)] },
+            Self::FindPrevious => const { &[Chord::ctrl_shift(Key::K)] },
             Self::FullScreen => const { &[Chord::plain(Key::F11)] },
             Self::Shortcuts => const { &[Chord::plain(Key::F1)] },
             _ => &[],
@@ -680,11 +711,49 @@ impl Action {
             | Self::SetToForeground
             | Self::PropertyList
             | Self::PageThumbnails
+            | Self::EditMode
+            | Self::Find
+            | Self::FindNext
+            | Self::FindPrevious
             | Self::PrintSetup
             | Self::Print
             | Self::MakeAllSelectable => Ready,
             Self::ContinuousScrolling => Later(PageView),
         }
+    }
+
+    /// Whether the command changes the document or its objects. View mode switches these
+    /// off; reading, searching, moving through the pages and printing stay.
+    pub fn edits(self) -> bool {
+        matches!(
+            self,
+            Self::Undo
+                | Self::Redo
+                | Self::Cut
+                | Self::Paste
+                | Self::DeleteObject
+                | Self::SelectTool
+                | Self::AddText
+                | Self::AddLine
+                | Self::AddRectangle
+                | Self::AddImageFile
+                | Self::AddImageClipboard
+                | Self::EditObject
+                | Self::FillColor
+                | Self::StrokeColor
+                | Self::SetToBackground
+                | Self::SetToForeground
+                | Self::InsertPage
+                | Self::DeletePage
+                | Self::ImportPages
+                | Self::Layout
+                | Self::DeletePages
+                | Self::DuplicatePage
+                | Self::MovePage
+                | Self::RotateRight
+                | Self::RotateLeft
+                | Self::RotatePages
+        )
     }
 
     /// Whether the command's code is here.
@@ -739,6 +808,7 @@ impl Action {
             Self::LastPage => "resultset_last",
             Self::PropertyList => "application_side_tree",
             Self::PageThumbnails => "application_view_tile",
+            Self::EditMode => "text_edit",
             Self::MakeAllSelectable => "filter",
             Self::Shortcuts => "keyboard",
             _ => return None,

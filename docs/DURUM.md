@@ -298,6 +298,20 @@ olmadan bitmiş sayılmaz (AGENTS.md "Bir aşama ne zaman bitti sayılır").
 | 5 | Resim nesnesini piksel olarak panoya koymak | orta | PDFium'dan nesne bitmap'i gerekir (`pdftouch-pdfium`); `sysclip.rs`'e `CF_DIB` yazma; Python `copy_picture`. Çizim/dikdörtgen için resim konmaz (kullanıcı kararı, AGENTS.md). |
 | 6 | Sürekli kaydırma (`PageStrip`) | **zor** | AV-17 şerit aritmetiği (saf, `egui`siz) önce; sonra `pageview.rs`'te çok sayfalı çizim, doku önbelleği anahtarı `(belge, page_version, sayfa, zoom, ppp)` (4. değişmez), zoom'da imleç altı noktayı koruma, küçük resim paneliyle senkron. Onay kutusu (`Continuous` ayarı) şimdi gri. Python `ui/page_view.py`. Önce bir plan yaz, kullanıcıyla kapsamı konuş. |
 
+**Sekme şeridi + View/Edit kipi + arama (2026-10-21, kullanıcı isteği; kod bitti, gözle denenmedi):**
+`tabs.rs` (`TabsLayout` Horizontal/Vertical, `tab_width`, `shortened`), Settings > "Open documents" (ayar `tabs`),
+`shell/find.rs` (`Mode`, `Find`, `Hit`), `PdfiumViewer::find` (PDFium metin araması, sayfa başına en çok 500, belge başına 5000),
+`Action::{EditMode (F2), Find (Ctrl+F), FindNext (Ctrl+K), FindPrevious (Ctrl+Shift+K)}`, `Action::edits()`, `VIEW_BAR`.
+Pencere **View kipinde açılır** (çıplak `Shell::new()` Edit'tedir: testler); View'da `facts().editable` yanlış → seçim/araç yok,
+`Action::edits()` olan komutlar gri, araç çubuğu `VIEW_BAR`; Edit düğmesi (ilk düğme) Edit kipine geçirir. Arama kutusu iki kipte de
+araç çubuğunda (Enter ara/sonraki, Shift+Enter önceki, `<` `>`), bulunanlar sayfada sarı, geçerli olan turuncu. Menü çubuğundaki belge
+açılır listesi kalktı (yerini sekmeler aldı). Test: `tests/tabs.rs` (5) + `viewer.rs` arama testi.
+**Kalan (sıradaki agent):** (1) pencerede gözle dene: sekme şeridi çok sayıda belgeyle (yatay kaydırma, dikey liste, orta tık/×
+kapatma, kirli belge noktası), Settings radyo düğmeleri, View/Edit geçişi, arama vurgusu; (2) `PDF Touch+` başlık çubuğu görünümü
+referans görüntüdeki gibi (sekmeler menü satırıyla aynı yükseklikte) cila; (3) Python'da arama yok → karşılaştırma betiği yok;
+(4) arama büyük/küçük harf ve "tam sözcük" seçenekleri yok (`PdfSearchOptions` hazır); (5) araç çubuğunda "Page: [ ] / n" kutusu
+yalnızca durum çubuğunda; (6) Find/Edit ikonu yok (`text_edit` yeniden kullanıldı), kullanıcı ikon koyarsa `Action::icon`.
+
 Ek: dizi indeksi ile girdiye bağlı erişim denetlenmedi (çökmeme kuralı); `Derle.bat`'taki "Çökmeme denetimi" yalnızca
 `unwrap/expect/panic/unreachable` yakalar. Pencereyle elle denenmeyenler yukarıdaki "gözle denenmedi" kalemlerinde.
 

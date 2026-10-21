@@ -96,6 +96,8 @@ struct Frame {
     zoom: f64,
     selection: Vec<usize>,
     tool: Tool,
+    /// The search hits on this page: whether it is the current one, and its boxes.
+    finds: Vec<(bool, Vec<[f64; 4]>)>,
 }
 
 impl Frame {
@@ -166,6 +168,7 @@ impl PageView {
             selection: shell.selection().to_vec(),
             zoom,
             tool: shell.tool(),
+            finds: shell.find_marks(),
             facts,
         };
 
@@ -623,6 +626,24 @@ impl PageView {
                 egui::FontId::proportional(14.0),
                 Color32::from_rgb(160, 40, 40),
             );
+        }
+        for (current, rects) in &frame.finds {
+            let fill = if *current {
+                Color32::from_rgba_unmultiplied(255, 150, 0, 120)
+            } else {
+                Color32::from_rgba_unmultiplied(255, 230, 0, 90)
+            };
+            for bounds in rects {
+                let rect = view::object_rect(frame.view, *bounds);
+                painter.rect_filled(
+                    ScreenRect::from_min_max(
+                        pos2(rect.left as f32 + origin.x, rect.top as f32 + origin.y),
+                        pos2(rect.right as f32 + origin.x, rect.bottom as f32 + origin.y),
+                    ),
+                    CornerRadius::ZERO,
+                    fill,
+                );
+            }
         }
         if !frame.facts.editable {
             return;
