@@ -73,6 +73,18 @@ rem pdfium.dll exe'nin yaninda olmali (pdfium-render dinamik baglanir).
 if exist "%~dp0vendor\pdfium.dll" copy /Y "%~dp0vendor\pdfium.dll" "%~dp0target\release\pdfium.dll" >nul
 if not exist "%~dp0target\release\pdfium.dll" echo UYARI: pdfium.dll yok, program PDF acamaz.
 
+rem Dagitim klasoru: target\dist\PDFTouch = exe + pdfium.dll + ucuncu taraf lisanslari (tasinabilir, kurulum yok).
+set "DIST=%~dp0target\dist\PDFTouch"
+if exist "%DIST%" rmdir /S /Q "%DIST%"
+mkdir "%DIST%" >nul 2>&1
+copy /Y "%EXE%" "%DIST%\pdftouch.exe" >nul
+if exist "%~dp0target\release\pdfium.dll" copy /Y "%~dp0target\release\pdfium.dll" "%DIST%\pdfium.dll" >nul
+if exist "%~dp0vendor\BUILD_LICENSES" xcopy /E /I /Q /Y "%~dp0vendor\BUILD_LICENSES" "%DIST%\LICENSES" >nul
+if exist "%~dp0assets\icons\LICENSE.txt" copy /Y "%~dp0assets\icons\LICENSE.txt" "%DIST%\LICENSES\icons-LICENSE.txt" >nul
+powershell -NoProfile -Command "$m = Get-ChildItem '%DIST%' -Recurse -File | Measure-Object Length -Sum; '{0} dosya, {1:N1} MB' -f $m.Count, ($m.Sum / 1MB)" > "%DIST%\..\boyut.txt"
+set /p BOYUT=<"%DIST%\..\boyut.txt"
+echo Dagitim klasoru: %DIST% ^(%BOYUT%^)
+
 rem Masaustu ve kokteki PDFTouch kisayolu yeni exe'yi acsin, kokte Derle kisayolu olsun.
 powershell -NoProfile -Command "$s = New-Object -ComObject WScript.Shell; $exe = '%EXE%'; $desk = [Environment]::GetFolderPath('Desktop'); foreach ($p in @((Join-Path $desk 'PDF Touch+.lnk'), '%~dp0PDF Touch+.lnk')) { $l = $s.CreateShortcut($p); $l.TargetPath = $exe; $l.WorkingDirectory = Split-Path $exe; $l.IconLocation = $exe + ',0'; $l.Save() }; $l = $s.CreateShortcut('%~dp0Derle.lnk'); $l.TargetPath = '%~dp0Derle.bat'; $l.WorkingDirectory = '%~dp0'; $l.Save()"
 

@@ -1,4 +1,4 @@
-# DURUM — nerede kaldık (2026-10-21, B6 yazdırma bitti; sırada B8 paketleme)
+# DURUM — nerede kaldık (2026-10-21, B8 paketleme bitti; tüm aşamalar kapandı)
 
 **Yeni oturuma yazılacak tek cümle:** «`docs/DURUM.md`'yi oku ve "Sıradaki adımlar"daki ilk
 bitmemiş işten devam et.» (`.claude/CLAUDE.md` `AGENTS.md`'yi kendiliğinden yükler; kök dizinde
@@ -80,7 +80,7 @@ dosyası, aşağıda).
 | B3 paneller (küçük resimler F3, özellik ağacı F4) | **bitti** | `eaab398` | 21 panel testi (aritmetik, satırlar, satır düzenleme, çizim); pencere gözle denendi (3 sayfalık örnek) |
 | B5 ayarlar (depolama, `QSettings` devralma, Recent Files, Settings penceresi) | **bitti** | `ccfb1c9` | 10 ayar testi; gerçek kayıt defterinden devralma denendi (anahtar adları basıldı, değerler değil) |
 | B6 yazdırma (`winprint`, `printjob`, `printdialog`) | **bitti** | `ba853a6` | 20 yazdırma testi; Microsoft Print to PDF'e dosya olarak gerçek iş basıldı; pencere gözle denendi |
-| **B8 paketleme** | **sırada** | — | release, `pdfium.dll` dağıtımı, kısayol, boyut raporu |
+| B8 paketleme | **bitti** | (bu commit) | `Derle.bat` `target\dist\PDFTouch\` üretir (exe + `pdfium.dll` + `LICENSES\`, 19 dosya, 15,9 MB); oradan açılıp denendi |
 | Avare AV-1…AV-7 | **bitti** | `ff3fcea`, `95faa1a` | `pdftouch-print`, `pdftouch-settings`, `pagerange`, ikon iskeleti |
 
 Ön koşul olarak sırası dışında taşınanlar: `matrix`, `kinds` (yorumlayıcı bunlara
@@ -265,7 +265,7 @@ tarifleri duruyor (bir iş alınırken o dosyadaki satır `alındı` yapılıp c
 | 3 | ~~B5 — ayarlar~~ | **bitti** | `store.rs`, `shell/prefs.rs`, Settings penceresi (aşağıda). |
 | 4 | ~~B6 — yazdırma~~ | **bitti** | GDI/winspool + Print/Print Setup penceresi (aşağıda). AV-9 (karşılaştırma betiği) hâlâ avare. |
 | 5 | ~~B7~~ | **bitti** (görüntü nesnesini panoya piksel koymak hariç) | Explorer menüsü onay kutusu Settings'te. |
-| 6 | B8 — paketleme | ana oturum | release, `pdfium.dll` dağıtımı, kısayol, boyut raporu. |
+| 6 | ~~B8 — paketleme~~ | **bitti** | dağıtım klasörü + boyut; exe'ye gömülü ikon yok (aşağıda). |
 | — | Doğrulama betikleri: AV-8 (sayfa aralığı), AV-9 (yazdırma), AV-10 (ayarlar), AV-14 (tek sayfalık PDF), AV-15 (bitmap) | **avare** | hepsi bağımsız; güvenlik ağını kalınlaştırır. |
 | — | AV-11 (doğrulama turu + tablo), AV-13 (belge/kod sayı tutarlılığı) | **avare** | bakım işleri, aşamaya bağlı değil. |
 
@@ -411,7 +411,7 @@ GDI sarmalayıcısı küçük, asıl yük form ve önizleme.
 - ~~B6~~ **bitti** (yukarıda "B6 bitti"). Gözle yalnızca Print penceresi denendi (Microsoft Print to PDF seçili);
   Properties (sürücü penceresi), önizlemede sürükleme ve gerçek kâğıt yazıcıya basma elle denenmedi —
   testler yalnızca dosyaya basar.
-- **B8:** paketleme, `pdfium.dll` dağıtımı, kabuk entegrasyonu.
+- ~~B8~~ **bitti:** dağıtım `target\dist\PDFTouch\` (taşınabilir, kurulum yok). **Kalan:** exe'ye gömülü uygulama ikonu yok (kısayol varsayılan ikonu gösterir) — `.ico` + kaynak derleyici crate'i (`winres` vb.) gerekir, yeni bağımlılık kullanıcı kararıdır.
 
 Çekirdekte henüz karşılığı olmayan tek şey `imagedoc.py` (B0/2b). `PageModel` ve
 `Resources` trait'lerinin **her kalemi** B0/1–B0/3'te gerçek uygulamasına kavuştu.
