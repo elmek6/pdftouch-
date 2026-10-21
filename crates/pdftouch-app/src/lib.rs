@@ -30,6 +30,7 @@ pub mod keys;
 pub mod menu;
 pub mod pageview;
 pub mod panels;
+pub mod password;
 pub mod printdialog;
 pub mod printjob;
 pub mod render;

@@ -53,6 +53,33 @@ fn said(error: FileError) -> String {
     error.to_string()
 }
 
+/// Why a file did not open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpenError {
+    /// The file is locked: it needs a password, or the one given was wrong.
+    Password,
+    /// Anything else, in words.
+    Failed(String),
+}
+
+impl OpenError {
+    fn of(error: FileError) -> Self {
+        if error.needs_password() {
+            Self::Password
+        } else {
+            Self::Failed(said(error))
+        }
+    }
+
+    /// The sentence for the status bar.
+    pub fn said(self, path: &Path) -> String {
+        match self {
+            Self::Password => format!("{}: the file is password protected.", path.display()),
+            Self::Failed(text) => text,
+        }
+    }
+}
+
 /// One open document and where the reader is in it.
 pub struct OpenDoc {
     /// The document itself.
@@ -231,9 +258,16 @@ impl Shell {
         Ok("New document: use Save to give it a file name.".to_owned())
     }
 
-    /// Open a file, or show it when it is open already.
+    /// Open a file, or show it when it is open already. A locked file is refused here;
+    /// [`Shell::open_with_password`] is how the window asks for the password.
     pub fn open_path(&mut self, path: impl AsRef<Path>) -> Outcome {
         let path = path.as_ref();
+        self.open_with_password(path, "")
+            .map_err(|error| error.said(path))
+    }
+
+    /// Open a file with the password of a locked one (`""` for none).
+    pub fn open_with_password(&mut self, path: &Path, password: &str) -> Result<String, OpenError> {
         if let Some(index) = self.index_of(path) {
             self.switch_to(index);
             self.remember(path);
@@ -242,9 +276,10 @@ impl Shell {
                 self.docs[index].document.name()
             ));
         }
-        let data = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
-        let document =
-            Document::open_path_with(&self.workspace, path, "", Render::of(&data)).map_err(said)?;
+        let data = std::fs::read(path)
+            .map_err(|error| OpenError::Failed(format!("{}: {error}", path.display())))?;
+        let document = Document::open_path_with(&self.workspace, path, password, Render::of(&data))
+            .map_err(OpenError::of)?;
         let pages = document.page_count();
         let name = document.name();
         self.add(OpenDoc::start(document));

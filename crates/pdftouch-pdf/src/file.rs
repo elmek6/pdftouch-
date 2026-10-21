@@ -40,6 +40,8 @@ pub enum FileError {
     NotAClip(&'static str),
     /// A picture file cannot be used.
     Image(ImageError),
+    /// The file is password protected and no password (or a wrong one) was given.
+    Locked,
 }
 
 impl std::fmt::Display for FileError {
@@ -53,6 +55,7 @@ impl std::fmt::Display for FileError {
             Self::LastPage => f.write_str("Cannot delete all pages; at least one must remain."),
             Self::NoPath => f.write_str("A new document needs a file name"),
             Self::Image(error) => write!(f, "{error}"),
+            Self::Locked => f.write_str("The file is password protected."),
             Self::NotAClip(what) => write!(f, "These are not copied objects: {what}"),
             Self::Rotation(degrees) => {
                 write!(
@@ -61,6 +64,23 @@ impl std::fmt::Display for FileError {
                 )
             }
         }
+    }
+}
+
+impl FileError {
+    /// Whether the file is locked and asking again with a password could open it.
+    pub fn needs_password(&self) -> bool {
+        matches!(
+            self,
+            Self::Locked
+                | Self::Pdf(
+                    lopdf::Error::InvalidPassword
+                        | lopdf::Error::Decryption(
+                            lopdf::encryption::DecryptionError::IncorrectPassword
+                                | lopdf::encryption::DecryptionError::MissingUserPassword
+                        )
+                )
+        )
     }
 }
 
@@ -134,10 +154,12 @@ impl PdfFile {
             max_decompressed_size: Some(MAX_STREAM),
             ..Default::default()
         };
-        let mut file = Self::of(
-            workspace,
-            lopdf::Document::load_mem_with_options(data, options)?,
-        );
+        let document = lopdf::Document::load_mem_with_options(data, options)?;
+        // without the password lopdf still returns the file, with its contents unreadable
+        if document.is_encrypted() && !document.was_encrypted() {
+            return Err(FileError::Locked);
+        }
+        let mut file = Self::of(workspace, document);
         file.password = password.to_owned();
         Ok(file)
     }

@@ -9,7 +9,7 @@ use pdftouch_core::pagerange::parse_page_range;
 use pdftouch_pdf::pages::BlankPage;
 use pdftouch_pdf::{PdfFile, PdfWorkspace};
 
-use super::{Outcome, Shell, normal, said};
+use super::{OpenError, Outcome, Shell, normal, said};
 
 /// Which pages a dialog's "Pages" box chose.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -70,6 +70,8 @@ pub struct BoxLayout {
 pub struct SourceFile {
     /// Its pages.
     pub pages: usize,
+    /// The password that opened it (`""` when it is not locked).
+    pub password: String,
 }
 
 impl Shell {
@@ -148,13 +150,16 @@ impl Shell {
         ))
     }
 
-    /// How many pages a file has, for the Import window. Encrypted files are refused.
-    pub fn inspect_pdf(&self, path: &Path) -> Result<SourceFile, String> {
-        let data = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    /// How many pages a file has, for the Import window. A locked file asks for its password.
+    pub fn inspect_pdf(&self, path: &Path, password: &str) -> Result<SourceFile, OpenError> {
+        let data = std::fs::read(path)
+            .map_err(|error| OpenError::Failed(format!("{}: {error}", path.display())))?;
         let workspace = PdfWorkspace::new();
-        let file = PdfFile::open_with_password(&workspace, &data, "").map_err(said)?;
+        let file =
+            PdfFile::open_with_password(&workspace, &data, password).map_err(OpenError::of)?;
         Ok(SourceFile {
             pages: file.page_count(),
+            password: password.to_owned(),
         })
     }
 
@@ -164,6 +169,7 @@ impl Shell {
         path: &Path,
         pages: Option<&[usize]>,
         position: Position,
+        password: &str,
     ) -> Outcome {
         let page = self.require()?;
         let open = self.current_mut().ok_or("No document is open.")?;
@@ -171,7 +177,7 @@ impl Shell {
         let before = open.document.page_count();
         let focus = open
             .document
-            .insert_file(at, path, pages, "")
+            .insert_file(at, path, pages, password)
             .map_err(said)?;
         let added = open.document.page_count().saturating_sub(before);
         self.land_on(focus);

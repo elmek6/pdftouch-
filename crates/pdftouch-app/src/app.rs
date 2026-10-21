@@ -23,12 +23,13 @@ use crate::icons::{self, IconSize};
 use crate::menu::{CONTEXT_MENU, EDIT_BAR, Entry, Menu, STANDARD_BAR, Submenu};
 use crate::pageview::{Fit, PageView};
 use crate::panels::{Properties, Thumbnails};
+use crate::password::{PasswordDialog, Purpose, Step as PasswordStep};
 use crate::printdialog::{Ended, PrintDialog};
 use crate::printjob::{PrintRequest, PrintRun, Step};
 use crate::render::library_error;
 use crate::shell::{
-    FaceId, NewText, ObjectEdit, ObjectInfo, Outcome, Pasted, Prop, Shell, TEXT_SIZES, TextStyle,
-    Tool,
+    FaceId, NewText, ObjectEdit, ObjectInfo, OpenError, Outcome, Pasted, Prop, Shell, TEXT_SIZES,
+    TextStyle, Tool,
 };
 use crate::shellreg::{self, RegExe};
 use crate::store::{Store, WindowState};
@@ -103,6 +104,8 @@ enum Dialog {
     Settings(SettingsState),
     /// File > Print and Print Setup & Preview.
     Print(Box<PrintDialog>),
+    /// A locked file wants its password.
+    Password(Box<PasswordDialog>),
 }
 
 /// What the Settings window is showing.
@@ -206,6 +209,8 @@ pub struct PdfTouch {
     focus_page_box: bool,
     /// The window waiting for an answer, if any.
     dialog: Option<Dialog>,
+    /// Locked files that were opened and have not been asked about yet.
+    locked: Vec<PathBuf>,
     /// Whether the window may really close now.
     allow_close: bool,
     /// The title the window was last given.
@@ -254,6 +259,7 @@ impl PdfTouch {
             focus_page_box: false,
             dialog: None,
             allow_close: false,
+            locked: Vec::new(),
             title: WINDOW_TITLE.to_owned(),
             view: PageView::new(),
             icons: HashMap::new(),
@@ -276,8 +282,7 @@ impl PdfTouch {
                 .extension()
                 .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"));
             if is_pdf {
-                let outcome = self.shell.open_path(&path);
-                self.shell.report(outcome);
+                self.open_one(path);
             } else {
                 self.shell
                     .say(format!("{}: only PDF files can be opened.", path.display()));
@@ -535,8 +540,7 @@ impl PdfTouch {
             Action::ClearRecent => self.shell.clear_recent(),
             Action::OpenRecent(slot) => {
                 if let Some(path) = self.shell.recent().get(slot).cloned() {
-                    let outcome = self.shell.open_path(path);
-                    self.shell.report(outcome);
+                    self.open_one(path);
                 }
             }
             Action::PrintSetup => self.open_print(true),
@@ -572,9 +576,16 @@ impl PdfTouch {
         else {
             return;
         };
-        match self.shell.inspect_pdf(&path) {
+        match self.shell.inspect_pdf(&path, "") {
             Ok(source) => self.open_page_dialog(PageKind::Import(path, source)),
-            Err(error) => self.shell.say(error),
+            Err(OpenError::Password) => {
+                let dialog = PasswordDialog::new(path, Purpose::Import);
+                self.dialog = Some(Dialog::Password(Box::new(dialog)));
+            }
+            Err(error) => {
+                let said = error.said(&path);
+                self.shell.say(said);
+            }
         }
     }
 
@@ -656,8 +667,42 @@ impl PdfTouch {
             .add_filter("All files", &["*"])
             .pick_files();
         for path in picked.unwrap_or_default() {
-            let outcome = self.shell.open_path(path);
-            self.shell.report(outcome);
+            self.open_one(path);
+        }
+    }
+
+    /// Open one file; a locked one waits in line for its password.
+    fn open_one(&mut self, path: PathBuf) {
+        match self.shell.open_with_password(&path, "") {
+            Ok(said) => self.shell.say(said),
+            Err(OpenError::Password) => self.locked.push(path),
+            Err(error) => {
+                let said = error.said(&path);
+                self.shell.say(said);
+            }
+        }
+    }
+
+    /// The password window for the next locked file, when no other window is open.
+    fn ask_next_password(&mut self) {
+        if self.dialog.is_none() && !self.locked.is_empty() {
+            let path = self.locked.remove(0);
+            let dialog = PasswordDialog::new(path, Purpose::Open);
+            self.dialog = Some(Dialog::Password(Box::new(dialog)));
+        }
+    }
+
+    /// The password window that is open, drawn.
+    fn password_dialog(&mut self, ctx: &egui::Context) {
+        let Some(Dialog::Password(mut dialog)) = self.dialog.take() else {
+            return;
+        };
+        match dialog.show(ctx, &mut self.shell) {
+            PasswordStep::Asking => self.dialog = Some(Dialog::Password(dialog)),
+            PasswordStep::Done => {}
+            PasswordStep::Unlocked(path, source) => {
+                self.open_page_dialog(PageKind::Import(path, source))
+            }
         }
     }
 
@@ -1265,7 +1310,9 @@ impl PdfTouch {
         if self.printing.is_some() {
             return self.print_progress(ctx);
         }
+        self.ask_next_password();
         match self.dialog {
+            Some(Dialog::Password(_)) => return self.password_dialog(ctx),
             Some(Dialog::Print(_)) => return self.print_dialog(ctx),
             Some(Dialog::AddText(_)) => return self.add_text_dialog(ctx),
             Some(Dialog::EditObject(_)) => return self.edit_object_dialog(ctx),
@@ -1283,6 +1330,7 @@ impl PdfTouch {
             | Dialog::Color(_)
             | Dialog::Page(_)
             | Dialog::Print(_)
+            | Dialog::Password(_)
             | Dialog::Settings(_) => {}
             Dialog::Shortcuts => {
                 let mut close = false;

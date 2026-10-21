@@ -331,7 +331,8 @@ impl PageDialog {
                 };
                 shell.set_page_layout(&self.scope(), &layout)
             }
-            PageKind::Import(path, _) => {
+            PageKind::Import(path, source) => {
+                let password = source.password.clone();
                 let pages = match self.choice {
                     Choice::Range => {
                         match Scope::Range(self.range.clone()).pages(0, self.source_pages()) {
@@ -344,7 +345,7 @@ impl PageDialog {
                     }
                     _ => None,
                 };
-                shell.import_pages(&path, pages.as_deref(), self.position)
+                shell.import_pages(&path, pages.as_deref(), self.position, &password)
             }
         };
         match outcome {

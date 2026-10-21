@@ -140,7 +140,7 @@ fn exported_pages_make_a_new_file_and_the_open_one_is_left_alone() {
         .export_pages(&Scope::Range("2,4".to_owned()), &out)
         .expect("exported");
     assert!(said.contains("2 pages"), "{said}");
-    assert_eq!(shell.inspect_pdf(&out).expect("a pdf").pages, 2);
+    assert_eq!(shell.inspect_pdf(&out, "").expect("a pdf").pages, 2);
     assert_eq!(shell.page_count(), 4);
     assert!(!shell.current().expect("open").document.dirty());
 
@@ -158,16 +158,16 @@ fn imported_pages_go_where_asked_and_a_bad_file_is_refused() {
     source.save(Some(file.clone())).expect("saved");
 
     let mut shell = numbered(2);
-    assert_eq!(shell.inspect_pdf(&file).expect("a pdf").pages, 3);
+    assert_eq!(shell.inspect_pdf(&file, "").expect("a pdf").pages, 3);
 
     shell.go_page(0);
     shell
-        .import_pages(&file, Some(&[2]), Position::After)
+        .import_pages(&file, Some(&[2]), Position::After, "")
         .expect("one page imported");
     assert_eq!(widths(&mut shell), [100.0, 300.0, 200.0]);
     shell.go_page(0);
     shell
-        .import_pages(&file, None, Position::Before)
+        .import_pages(&file, None, Position::Before, "")
         .expect("all imported");
     assert_eq!(shell.page_count(), 6);
     assert_eq!(shell.current().expect("open").page, 0);
@@ -176,9 +176,13 @@ fn imported_pages_go_where_asked_and_a_bad_file_is_refused() {
 
     let junk = folder.join("junk.pdf");
     std::fs::write(&junk, b"not a pdf").expect("written");
-    assert!(shell.inspect_pdf(&junk).is_err());
-    assert!(shell.import_pages(&junk, None, Position::After).is_err());
-    assert!(shell.inspect_pdf(&folder.join("missing.pdf")).is_err());
+    assert!(shell.inspect_pdf(&junk, "").is_err());
+    assert!(
+        shell
+            .import_pages(&junk, None, Position::After, "")
+            .is_err()
+    );
+    assert!(shell.inspect_pdf(&folder.join("missing.pdf"), "").is_err());
     assert_eq!(shell.page_count(), 3);
 }
 

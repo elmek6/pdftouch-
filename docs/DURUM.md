@@ -397,8 +397,12 @@ GDI sarmalayıcısı küçük, asıl yük form ve önizleme.
   görüntüsü yalnızca uygulamanın penceresinden (`PrintWindow`) alındı.
 - **B4 gözle denenmedi:** Add Text, Edit Object, renk ve sayfa pencereleri ile sağ tık
   menüsü yalnızca davranış testleriyle sınandı (pencereli ilk çalıştırmada göze bakılmalı).
+- **Şifreli dosya (2026-10-21, kapandı):** Open ve Import Page(s) kilitli dosyada parola penceresi açar
+  (`password.rs`; yanlış parola tekrar sorar). `PdfFile::open_with_password` lopdf'un sessizce
+  çözülmemiş içerikle açmasını `FileError::Locked` ile yakalar — önceden şifreli PDF bozuk açılıyordu.
+  Kaydedilen kopya Python (pikepdf) gibi şifresizdir. Pencere elle denenmedi (testler kabuk düzeyinde).
 - **Python'daki ama Rust'ta olmayan (bilinçli, küçük):** Import Pages penceresinde kaynak
-  dosyanın küçük önizlemesi ve şifreli dosya sorusu (şifreli dosya reddediliyor); Add Text'te
+  dosyanın küçük önizlemesi; Add Text'te
   panodan gelen metnin "görünür alanın ortasına" konması (şimdi sayfanın sol üst köşesi).
 - ~~B5 ayarların depolaması~~ bitti (aşağıda, "B5 bitti"). Eskisi:   `pdftouch-settings` yalnızca anahtar adlarını ve tiplerini tutuyor.
 - ~~B6~~ **bitti** (yukarıda "B6 bitti"). Gözle yalnızca Print penceresi denendi (Microsoft Print to PDF seçili);
