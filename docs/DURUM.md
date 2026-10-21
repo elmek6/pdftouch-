@@ -313,6 +313,8 @@ referans görüntüdeki gibi (sekmeler menü satırıyla aynı yükseklikte) cil
 (4) arama: **Regex** onay kutusu var (2026-10-21, `regex` crate'i yalnızca `pdftouch-pdfium`'da; `PdfiumViewer::find_regex` sayfa metnini karakter karakter okuyup eşler, harf büyüklüğü yok sayılır); büyük/küçük harf ve "tam sözcük" seçenekleri yok (`PdfSearchOptions` hazır); (5) araç çubuğunda "Page: [ ] / n" kutusu
 yalnızca durum çubuğunda; (6) Find/Edit ikonu yok (`text_edit` yeniden kullanıldı), kullanıcı ikon koyarsa `Action::icon`.
 
+**Python'a taşındı (2026-10-21, kullanıcı isteğiyle; Python deposunda commit edilmedi):** `main_window.py` — `DocTabBar` sekme şeridi (menü satırı yerine ayrı araç çubuğu satırı; PDF/resim ikonu, kirli belge noktası, × ve orta tık), `edit_mode` + `set_edit_mode` (F2, yeşil/amber mod düğmesi, View araç çubuğu, `edit_only` komutları gri, özellik paneli yalnızca Edit'te), `PageView.read_only`. Pencere kipi `run()`'da View'a alınır, çıplak `MainWindow` Edit'tedir. Arama (Find) taşınmadı. 134 Python testi geçiyor.
+
 **PDF görüntüleyici olarak kayıt (2026-10-21):** Settings > "PDF viewer": `shellreg::register_viewer` (HKCU: ProgID, Applications, Capabilities,
 RegisteredApplications) programı Windows "Varsayılan uygulamalar"da listeler; varsayılan seçimini Windows yalnızca kullanıcıya bırakır, bu yüzden
 "Open Windows Default apps" düğmesi `ms-settings:defaultapps`'i açar. Gerçek kayıt defterine elle denenmedi (testler bellek içi). Kalan: Explorer'da

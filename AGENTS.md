@@ -55,8 +55,9 @@ Kurallar:
 
 ## Kullanıcı kararları (tartışmaya kapalı; yalnızca kullanıcı değiştirir)
 
-1. **Python projesi ve klasörü olduğu gibi kalır** — çalışan yedek. Oraya **hiç dokunulmaz**:
-   dosya değiştirme, `Derle.bat`'a ekleme, PyO3 köprüsü **yok**. Sadece **okunur**.
+1. **Python projesi ve klasörü olduğu gibi kalır** — çalışan yedek. Oraya **yalnızca kullanıcı
+   isterse** yazılır (2026-10-21: sekme şeridi + View/Edit kipi Python'a da uygulandı, commit
+   edilmedi); PyO3 köprüsü **yok**. Aksi halde sadece **okunur**.
 2. **Arayüz: saf Rust** — `eframe` + `egui`, dosya diyalogları `rfd`.
 3. **Aşamalı**: her aşama sonunda çalışan program + yerel commit.
 4. Doğrulama: Rust çekirdek, Python çekirdekle **aynı sonucu** vermeli. Karşılaştırma
