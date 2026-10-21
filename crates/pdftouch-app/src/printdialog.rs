@@ -18,8 +18,8 @@ use pdftouch_print::{
 };
 
 use crate::printjob::{
-    DevField, DevMode, PERCENTS, PrintForm, PrintRequest, ROTATIONS, Raster, Scaling, capped_scale,
-    rotation_label,
+    DevField, DevMode, IMAGE_DPIS, PERCENTS, PrintForm, PrintRequest, ROTATIONS, Raster, Scaling,
+    capped_scale, rotation_label,
 };
 use crate::render;
 use crate::shell::{PrintSource, Shell};
@@ -88,6 +88,7 @@ impl PrintDialog {
                 .unwrap_or_default();
         }
         form.last = source.sizes.len().max(1);
+        form.file_dpi = source.image_dpi;
         Some(Self {
             setup,
             form,
@@ -343,6 +344,18 @@ impl PrintDialog {
                     scaling_box(ui, &mut form.scaling);
                 });
                 ui.end_row();
+
+                if let Some(file_dpi) = form.file_dpi {
+                    ui.label("Resolution:");
+                    ui.add_enabled_ui(form.scaling == Scaling::Actual, |ui| {
+                        resolution_box(ui, &mut form.resolution, file_dpi);
+                    })
+                    .response
+                    .on_hover_text(
+                        "With Actual Size: image pixels per inch on paper. More dpi prints the image smaller and sharper.",
+                    );
+                    ui.end_row();
+                }
 
                 ui.label("Page Arrange:");
                 egui::ComboBox::from_id_salt("arrange")
@@ -672,4 +685,18 @@ fn scaling_box(ui: &mut Ui, scaling: &mut Scaling) {
     {
         *scaling = Scaling::Percent(100.0);
     }
+}
+
+/// The resolution list of a picture: its own, then the usual ones.
+fn resolution_box(ui: &mut Ui, resolution: &mut Option<f64>, file_dpi: f64) {
+    let own = format!("As in the file ({} dpi)", (file_dpi * 10.0).round() / 10.0);
+    let shown = resolution.map_or_else(|| own.clone(), |dpi| format!("{dpi} dpi"));
+    egui::ComboBox::from_id_salt("resolution")
+        .selected_text(shown)
+        .show_ui(ui, |ui| {
+            ui.selectable_value(resolution, None, own);
+            for dpi in IMAGE_DPIS {
+                ui.selectable_value(resolution, Some(dpi), format!("{dpi} dpi"));
+            }
+        });
 }

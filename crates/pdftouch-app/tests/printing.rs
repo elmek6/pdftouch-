@@ -458,3 +458,30 @@ fn print_setup_without_a_document_does_not_open() {
     let mut shell = Shell::new();
     assert!(PrintDialog::new(&mut shell, true).is_none());
 }
+
+#[test]
+fn a_picture_at_actual_size_is_scaled_by_file_dpi_over_wanted_dpi() {
+    let mut form = PrintForm::new(1);
+    assert_eq!(form.options().scaling, Scale::None);
+
+    form.file_dpi = Some(96.0);
+    assert_eq!(form.options().scaling, Scale::None, "as in the file");
+
+    form.resolution = Some(300.0);
+    assert_eq!(form.options().scaling, Scale::Zoom(96.0 / 300.0));
+
+    form.scaling = Scaling::Fit;
+    assert_eq!(
+        form.options().scaling,
+        Scale::Fit,
+        "only Actual Size uses it"
+    );
+
+    form.scaling = Scaling::Actual;
+    form.file_dpi = None;
+    assert_eq!(
+        form.options().scaling,
+        Scale::None,
+        "a PDF has no resolution"
+    );
+}

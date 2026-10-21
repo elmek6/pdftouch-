@@ -111,6 +111,13 @@ fn the_entry_is_for_pdf_files_under_a_verb_of_its_own() {
 }
 
 #[test]
+fn the_entry_is_also_for_the_pictures_that_open_as_documents() {
+    for extension in [".png", ".jpg", ".jpeg"] {
+        assert!(EXTENSIONS.contains(&extension), "{extension}");
+    }
+}
+
+#[test]
 fn registering_writes_the_label_the_icon_and_the_command_and_unregistering_takes_them_away() {
     let mut registry = Fake::default();
     assert!(!is_registered(&mut registry, EXE));

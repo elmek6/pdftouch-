@@ -15,8 +15,11 @@ use std::process::Command;
 pub const VERB: &str = "PDFTouchPlus.Edit";
 /// What the menu entry says.
 pub const LABEL: &str = "Edit with PDF Touch+";
-/// The file types the entry is added for. Images follow with image documents (B0/2b).
-pub const EXTENSIONS: &[&str] = &[".pdf"];
+/// The file types the "Edit with" entry is added for: PDF and the pictures that open as
+/// documents (the Python version also lists BMP, GIF, TIFF and WebP, which this one cannot read).
+pub const EXTENSIONS: &[&str] = &[".pdf", ".png", ".jpg", ".jpeg"];
+/// The file types the program is offered as a viewer for in Default apps.
+pub const VIEWER_EXTENSIONS: &[&str] = &[".pdf"];
 
 /// What the program needs from the registry (always under `HKEY_CURRENT_USER`).
 pub trait Registry {
@@ -95,7 +98,7 @@ pub fn register_viewer(registry: &mut dyn Registry, exe: &str) -> Result<(), Str
     registry.set(&app, Some("FriendlyAppName"), APP_NAME)?;
     registry.set(&format!(r"{app}\shell\open\command"), None, &command(exe))?;
     registry.set(&format!(r"{app}\SupportedTypes"), Some(".pdf"), "")?;
-    for extension in EXTENSIONS {
+    for extension in VIEWER_EXTENSIONS {
         registry.set(
             &format!(r"Software\Classes\{extension}\OpenWithProgids"),
             Some(PROG_ID),
@@ -123,7 +126,7 @@ pub fn register_viewer(registry: &mut dyn Registry, exe: &str) -> Result<(), Str
 /// Take the viewer entry away again.
 pub fn unregister_viewer(registry: &mut dyn Registry, exe: &str) -> Result<(), String> {
     registry.delete_value(r"Software\RegisteredApplications", "PDFTouchPlus")?;
-    for extension in EXTENSIONS {
+    for extension in VIEWER_EXTENSIONS {
         registry.delete_value(
             &format!(r"Software\Classes\{extension}\OpenWithProgids"),
             PROG_ID,

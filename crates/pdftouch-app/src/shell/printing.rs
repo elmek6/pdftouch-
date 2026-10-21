@@ -13,6 +13,8 @@ pub struct PrintSource {
     pub current: usize,
     /// The displayed size of every page in points, rotation applied.
     pub sizes: Vec<(f64, f64)>,
+    /// Pixels to the inch of the picture file the document was made from, if it was.
+    pub image_dpi: Option<f64>,
 }
 
 impl Shell {
@@ -21,6 +23,7 @@ impl Shell {
         let open = self.current_mut()?;
         let current = open.page;
         let name = open.name();
+        let image_dpi = open.image.as_ref().map(|image| image.dpi.0);
         let count = open.document.page_count();
         let (viewer, file) = open.document.viewer_and_file();
         let sizes = (0..count)
@@ -33,6 +36,7 @@ impl Shell {
             name,
             current,
             sizes,
+            image_dpi,
         })
     }
 

@@ -306,7 +306,15 @@ pub struct PrintForm {
     pub position_mm: (f64, f64),
     /// "Document and Markups" (true) or "Document".
     pub annotations: bool,
+    /// Pixels to the inch of the picture file being printed; `None` for a PDF.
+    pub file_dpi: Option<f64>,
+    /// With "Actual Size" and a picture: the pixels to the inch wanted on paper. `None` is
+    /// "as in the file". Not kept between runs: it belongs to the picture.
+    pub resolution: Option<f64>,
 }
+
+/// The resolutions a picture can be printed at besides its own.
+pub const IMAGE_DPIS: [f64; 4] = [150.0, 200.0, 300.0, 600.0];
 
 impl PrintForm {
     /// The form before anything is chosen. "Actual Size" like the Python version.
@@ -327,6 +335,21 @@ impl PrintForm {
             auto_center: true,
             position_mm: (0.0, 0.0),
             annotations: true,
+            file_dpi: None,
+            resolution: None,
+        }
+    }
+
+    /// The scale the layout gets: for a picture at "Actual Size" with a resolution chosen,
+    /// the page (sized at the file's resolution) is scaled by `file dpi / wanted dpi`.
+    fn layout_scale(&self) -> Scale {
+        match (self.scaling, self.file_dpi, self.resolution) {
+            (Scaling::Actual, Some(file), Some(wanted))
+                if file.is_finite() && file > 0.0 && wanted.is_finite() && wanted > 0.0 =>
+            {
+                Scale::Zoom(file / wanted)
+            }
+            _ => self.scaling.scale(),
         }
     }
 
@@ -341,7 +364,7 @@ impl PrintForm {
             reverse: self.reverse,
             copies: self.copies.clamp(1, 999),
             collate: self.collate,
-            scaling: self.scaling.scale(),
+            scaling: self.layout_scale(),
             per_sheet: self.per_sheet,
             rotate: self.rotate,
             auto_rotate: self.auto_rotate,
