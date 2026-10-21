@@ -79,7 +79,7 @@ dosyası, aşağıda).
 | B7 pano ve kabuk (kopyala/kes/yapıştır, düz metin, "ile aç") | **bitti** | `72181bd` | `clip.rs` küçük-PDF turu (kesik girdiyle), 6 pano testi, gerçek Windows panosu turu elle (`--ignored`) |
 | B3 paneller (küçük resimler F3, özellik ağacı F4) | **bitti** | `eaab398` | 21 panel testi (aritmetik, satırlar, satır düzenleme, çizim); pencere gözle denendi (3 sayfalık örnek) |
 | B5 ayarlar (depolama, `QSettings` devralma, Recent Files, Settings penceresi) | **bitti** | `ccfb1c9` | 10 ayar testi; gerçek kayıt defterinden devralma denendi (anahtar adları basıldı, değerler değil) |
-| B6 yazdırma (`winprint`, `printjob`, `printdialog`) | **bitti** | _commit sonrası_ | 20 yazdırma testi; Microsoft Print to PDF'e dosya olarak gerçek iş basıldı; pencere gözle denendi |
+| B6 yazdırma (`winprint`, `printjob`, `printdialog`) | **bitti** | `ba853a6` | 20 yazdırma testi; Microsoft Print to PDF'e dosya olarak gerçek iş basıldı; pencere gözle denendi |
 | **B8 paketleme** | **sırada** | — | release, `pdfium.dll` dağıtımı, kısayol, boyut raporu |
 | Avare AV-1…AV-7 | **bitti** | `ff3fcea`, `95faa1a` | `pdftouch-print`, `pdftouch-settings`, `pagerange`, ikon iskeleti |
 
