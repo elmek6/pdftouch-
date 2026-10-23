@@ -1,0 +1,1144 @@
+// The window of PDF Touch+ in Slint. Everything the person sees that has a meaning of its own
+// (menu lines, toolbar buttons, texts, colours) comes from Rust; this file only lays it out.
+// The MenuBar block is written by `slintmenu::skeleton()` and a test checks it is current.
+
+import { LineEdit, ScrollView, CheckBox, Palette } from "std-widgets.slint";
+
+export { Palette }
+
+/// One command line of a menu: slot `n` of the menu bar is `root.items[n]`.
+export struct MenuSlot {
+    title: string,
+    enabled: bool,
+    icon: image,
+}
+
+/// A line of a list that changes while the program runs: recent files, open documents.
+export struct ListItem {
+    title: string,
+    enabled: bool,
+}
+
+export enum ToolKind {
+    button,
+    separator,
+}
+
+/// One place in a toolbar.
+export struct ToolItem {
+    kind: ToolKind,
+    label: string,
+    tip: string,
+    enabled: bool,
+    on: bool,
+    icon: image,
+}
+
+/// What the unsaved-changes question was answered with.
+export enum UnsavedAnswer {
+    save,
+    discard,
+    cancel,
+}
+
+/// The colours of the look, set by Rust from `theme::Palette`.
+export global Colors {
+    in property <bool> dark: false;
+    in property <color> window: #f0f0f0;
+    in property <color> page-area: #a0a0a0;
+    in property <color> menu: #fcfcfc;
+    in property <color> input: #ffffff;
+    in property <color> separator: #c8c8c8;
+    in property <color> bar-line: #d4d4d4;
+    in property <color> button: #e6e6e6;
+    in property <color> button-edge: #bcbcbc;
+    in property <color> selected: #cce4f7;
+    in property <color> hover: #e5f1fb;
+    in property <color> hover-edge: #3399ff;
+    in property <color> pressed: #cce4f7;
+    in property <color> text: #000000;
+    in property <color> text-weak: #606060;
+    in property <color> text-disabled: #9a9a9a;
+    in property <color> accent: #0078d7;
+    in property <color> error: #aa3c3c;
+}
+
+/// A flat toolbar icon that lights up under the mouse.
+component ToolButton inherits Rectangle {
+    in property <ToolItem> item;
+    callback clicked();
+    width: label.preferred-width > 0 ? max(30px, label.preferred-width + 12px) : 30px;
+    height: 30px;
+    border-radius: 2px;
+    border-width: 1px;
+    background: touch.pressed && item.enabled ? Colors.pressed : touch.has-hover && item.enabled ? Colors.hover : item.on ? Colors.selected : transparent;
+    border-color: touch.has-hover && item.enabled ? Colors.hover-edge : item.on ? Colors.button-edge : transparent;
+    Image {
+        source: item.icon;
+        width: 24px;
+        height: 24px;
+        opacity: item.enabled ? 1.0 : 0.31;
+        visible: item.label == "";
+    }
+
+    label := Text {
+        text: item.label;
+        color: item.enabled ? Colors.text : Colors.text-disabled;
+        font-size: 13px;
+    }
+
+    touch := TouchArea {
+        enabled: item.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    accessible-role: button;
+    accessible-label: item.tip;
+    accessible-enabled: item.enabled;
+    accessible-action-default => {
+        root.clicked();
+    }
+}
+
+component ToolSeparator inherits Rectangle {
+    width: 9px;
+    height: 30px;
+    Rectangle {
+        width: 1px;
+        height: 20px;
+        background: Colors.separator;
+    }
+}
+
+/// One row of the toolbar.
+component ToolRow inherits Rectangle {
+    in property <[ToolItem]> tools;
+    callback picked(int);
+    height: 34px;
+    HorizontalLayout {
+        padding: 2px;
+        spacing: 1px;
+        alignment: start;
+        for tool[index] in root.tools: Rectangle {
+            width: tool.kind == ToolKind.separator ? sep.width : button.width;
+            height: 30px;
+            sep := ToolSeparator {
+                visible: tool.kind == ToolKind.separator;
+            }
+
+            button := ToolButton {
+                visible: tool.kind == ToolKind.button;
+                item: tool;
+                clicked => {
+                    root.picked(index);
+                }
+            }
+        }
+        @children
+    }
+}
+
+/// A button of the status bar.
+component BarButton inherits Rectangle {
+    in property <string> text;
+    in property <string> tip;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: max(24px, label.preferred-width + 12px);
+    height: 22px;
+    border-radius: 2px;
+    border-width: 1px;
+    background: touch.pressed && enabled ? Colors.pressed : touch.has-hover && enabled ? Colors.hover : transparent;
+    border-color: touch.has-hover && enabled ? Colors.hover-edge : transparent;
+    label := Text {
+        text: root.text;
+        color: root.enabled ? Colors.text : Colors.text-disabled;
+        font-size: 12px;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    accessible-role: button;
+    accessible-label: root.tip;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        root.clicked();
+    }
+}
+
+/// A question with three answers, over everything.
+component UnsavedDialog inherits Rectangle {
+    in property <string> text;
+    callback answered(UnsavedAnswer);
+    background: #00000066;
+    TouchArea { }
+
+    Rectangle {
+        width: min(440px, parent.width - 32px);
+        height: box.preferred-height + 32px;
+        background: Colors.menu;
+        border-color: Colors.button-edge;
+        border-width: 1px;
+        border-radius: 4px;
+        box := VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+            Text {
+                text: "Unsaved changes";
+                font-size: 17px;
+                color: Colors.text;
+            }
+
+            Text {
+                text: root.text;
+                wrap: word-wrap;
+                color: Colors.text;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                for choice[index] in [@tr("Save"), @tr("Don't save"), @tr("Cancel")]: Rectangle {
+                    width: 90px;
+                    height: 28px;
+                    border-radius: 2px;
+                    border-width: 1px;
+                    border-color: area.has-hover ? Colors.hover-edge : Colors.button-edge;
+                    background: area.pressed ? Colors.pressed : area.has-hover ? Colors.hover : Colors.button;
+                    Text {
+                        text: choice;
+                        color: Colors.text;
+                    }
+
+                    area := TouchArea {
+                        clicked => {
+                            if index == 0 {
+                                root.answered(UnsavedAnswer.save);
+                            } else if index == 1 {
+                                root.answered(UnsavedAnswer.discard);
+                            } else {
+                                root.answered(UnsavedAnswer.cancel);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A message over everything, for windows that are not in this interface yet.
+component NoticeDialog inherits Rectangle {
+    in property <string> title;
+    in property <string> text;
+    callback closed();
+    background: #00000066;
+    TouchArea { }
+
+    Rectangle {
+        width: min(460px, parent.width - 32px);
+        height: box.preferred-height + 32px;
+        background: Colors.menu;
+        border-color: Colors.button-edge;
+        border-width: 1px;
+        border-radius: 4px;
+        box := VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+            Text {
+                text: root.title;
+                font-size: 17px;
+                color: Colors.text;
+            }
+
+            Text {
+                text: root.text;
+                wrap: word-wrap;
+                color: Colors.text;
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                Rectangle {
+                    width: 90px;
+                    height: 28px;
+                    border-radius: 2px;
+                    border-width: 1px;
+                    border-color: ok.has-hover ? Colors.hover-edge : Colors.button-edge;
+                    background: ok.pressed ? Colors.pressed : ok.has-hover ? Colors.hover : Colors.button;
+                    Text {
+                        text: "OK";
+                        color: Colors.text;
+                    }
+
+                    ok := TouchArea {
+                        clicked => {
+                            root.closed();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    in property <string> window-title: "PDF Touch+";
+    title: window-title;
+    preferred-width: 1100px;
+    min-width: 640px;
+    preferred-height: 760px;
+    min-height: 420px;
+    background: Colors.window;
+
+    // the menu bar's lines, filled by Rust: slot n is `items[n]`
+    in property <[MenuSlot]> items;
+    in property <[ListItem]> recent;
+    in property <[ListItem]> documents;
+    callback command(int);
+    callback open-recent(int);
+    callback switch-document(int);
+
+    // toolbars
+    in property <[ToolItem]> tools-top;
+    in property <[ToolItem]> tools-edit;
+    in property <bool> show-edit-tools;
+    callback tool(int, int);
+    in-out property <string> find-text;
+    in-out property <bool> find-regex;
+    in property <bool> has-document;
+    in property <string> find-progress;
+    in property <[ToolItem]> find-steps;
+    callback find-submit(bool);
+    callback find-step(int);
+
+    // the page
+    in property <image> page-image;
+    in property <length> page-width;
+    in property <length> page-height;
+    in property <string> page-error;
+    in property <string> welcome;
+    out property <length> area-width: page-view.visible-width;
+    out property <length> area-height: page-view.visible-height;
+
+    // status bar
+    in property <string> status;
+    in-out property <string> page-box;
+    in property <string> page-count: "/ 0";
+    in property <[ToolItem]> page-steps;
+    in property <string> zoom-label: "100%";
+    in property <[string]> zoom-steps;
+    in property <[ToolItem]> zoom-fits;
+    callback page-submit();
+    callback zoom-picked(int);
+    callback fit-picked(int);
+    callback page-step(int);
+
+    // keys and windows
+    in property <bool> unsaved-open;
+    in property <string> unsaved-text;
+    callback unsaved-answered(UnsavedAnswer);
+    in property <bool> notice-open;
+    in property <string> notice-title;
+    in property <string> notice-text;
+    callback notice-closed();
+    // key text, control, shift, alt, a text box has the keyboard -> handled
+    callback key(string, bool, bool, bool, bool) -> bool;
+    out property <bool> typing: find-edit.has-focus || page-edit.has-focus;
+
+    // <menubar>
+    MenuBar {
+        Menu {
+            title: "File";
+            MenuItem {
+                title: root.items[0].title;
+                enabled: root.items[0].enabled;
+                icon: root.items[0].icon;
+                activated => { root.command(0); }
+            }
+            MenuItem {
+                title: root.items[1].title;
+                enabled: root.items[1].enabled;
+                icon: root.items[1].icon;
+                activated => { root.command(1); }
+            }
+            Menu {
+                title: "Recent Files";
+                for file[index] in root.recent: MenuItem {
+                    title: file.title;
+                    enabled: file.enabled;
+                    activated => { root.open-recent(index); }
+                }
+                MenuSeparator {}
+                MenuItem {
+                    title: root.items[2].title;
+                    enabled: root.items[2].enabled;
+                    icon: root.items[2].icon;
+                    activated => { root.command(2); }
+                }
+            }
+            MenuItem {
+                title: root.items[3].title;
+                enabled: root.items[3].enabled;
+                icon: root.items[3].icon;
+                activated => { root.command(3); }
+            }
+            MenuItem {
+                title: root.items[4].title;
+                enabled: root.items[4].enabled;
+                icon: root.items[4].icon;
+                activated => { root.command(4); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: root.items[5].title;
+                enabled: root.items[5].enabled;
+                icon: root.items[5].icon;
+                activated => { root.command(5); }
+            }
+            MenuItem {
+                title: root.items[6].title;
+                enabled: root.items[6].enabled;
+                icon: root.items[6].icon;
+                activated => { root.command(6); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: root.items[7].title;
+                enabled: root.items[7].enabled;
+                icon: root.items[7].icon;
+                activated => { root.command(7); }
+            }
+            MenuItem {
+                title: root.items[8].title;
+                enabled: root.items[8].enabled;
+                icon: root.items[8].icon;
+                activated => { root.command(8); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: root.items[9].title;
+                enabled: root.items[9].enabled;
+                icon: root.items[9].icon;
+                activated => { root.command(9); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: root.items[10].title;
+                enabled: root.items[10].enabled;
+                icon: root.items[10].icon;
+                activated => { root.command(10); }
+            }
+        }
+        Menu {
+            title: "Edit";
+            MenuItem {
+                title: root.items[11].title;
+                enabled: root.items[11].enabled;
+                icon: root.items[11].icon;
+                activated => { root.command(11); }
+            }
+            MenuItem {
+                title: root.items[12].title;
+                enabled: root.items[12].enabled;
+                icon: root.items[12].icon;
+                activated => { root.command(12); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: root.items[13].title;
+                enabled: root.items[13].enabled;
+                icon: root.items[13].icon;
+                activated => { root.command(13); }
+            }
+            MenuItem {
+                title: root.items[14].title;
+                enabled: root.items[14].enabled;
+                icon: root.items[14].icon;
+                activated => { root.command(14); }
+            }
+            MenuItem {
+                title: root.items[15].title;
+                enabled: root.items[15].enabled;
+                icon: root.items[15].icon;
+                activated => { root.command(15); }
+            }
+            MenuItem {
+                title: root.items[16].title;
+                enabled: root.items[16].enabled;
+                icon: root.items[16].icon;
+                activated => { root.command(16); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: root.items[17].title;
+                enabled: root.items[17].enabled;
+                icon: root.items[17].icon;
+                activated => { root.command(17); }
+            }
+            MenuItem {
+                title: root.items[18].title;
+                enabled: root.items[18].enabled;
+                icon: root.items[18].icon;
+                activated => { root.command(18); }
+            }
+            MenuItem {
+                title: root.items[19].title;
+                enabled: root.items[19].enabled;
+                icon: root.items[19].icon;
+                activated => { root.command(19); }
+            }
+            MenuItem {
+                title: root.items[20].title;
+                enabled: root.items[20].enabled;
+                icon: root.items[20].icon;
+                activated => { root.command(20); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: root.items[21].title;
+                enabled: root.items[21].enabled;
+                icon: root.items[21].icon;
+                activated => { root.command(21); }
+            }
+            MenuItem {
+                title: root.items[22].title;
+                enabled: root.items[22].enabled;
+                icon: root.items[22].icon;
+                activated => { root.command(22); }
+            }
+            MenuItem {
+                title: root.items[23].title;
+                enabled: root.items[23].enabled;
+                icon: root.items[23].icon;
+                activated => { root.command(23); }
+            }
+        }
+        Menu {
+            title: "Object";
+            MenuItem {
+                title: root.items[24].title;
+                enabled: root.items[24].enabled;
+                icon: root.items[24].icon;
+                activated => { root.command(24); }
+            }
+            MenuItem {
+                title: root.items[25].title;
+                enabled: root.items[25].enabled;
+                icon: root.items[25].icon;
+                activated => { root.command(25); }
+            }
+            Menu {
+                title: "Add Graphics";
+                MenuItem {
+                    title: root.items[26].title;
+                    enabled: root.items[26].enabled;
+                    icon: root.items[26].icon;
+                    activated => { root.command(26); }
+                }
+                MenuItem {
+                    title: root.items[27].title;
+                    enabled: root.items[27].enabled;
+                    icon: root.items[27].icon;
+                    activated => { root.command(27); }
+                }
+            }
+            Menu {
+                title: "Add Image";
+                MenuItem {
+                    title: root.items[28].title;
+                    enabled: root.items[28].enabled;
+                    icon: root.items[28].icon;
+                    activated => { root.command(28); }
+                }
+                MenuItem {
+                    title: root.items[29].title;
+                    enabled: root.items[29].enabled;
+                    icon: root.items[29].icon;
+                    activated => { root.command(29); }
+                }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: root.items[30].title;
+                enabled: root.items[30].enabled;
+                icon: root.items[30].icon;
+                activated => { root.command(30); }
+            }
+            MenuItem {
+                title: root.items[31].title;
+                enabled: root.items[31].enabled;
+                icon: root.items[31].icon;
+                activated => { root.command(31); }
+            }
+            MenuItem {
+                title: root.items[32].title;
+                enabled: root.items[32].enabled;
+                icon: root.items[32].icon;
+                activated => { root.command(32); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: root.items[33].title;
+                enabled: root.items[33].enabled;
+                icon: root.items[33].icon;
+                activated => { root.command(33); }
+            }
+            MenuItem {
+                title: root.items[34].title;
+                enabled: root.items[34].enabled;
+                icon: root.items[34].icon;
+                activated => { root.command(34); }
+            }
+            MenuItem {
+                title: root.items[35].title;
+                enabled: root.items[35].enabled;
+                icon: root.items[35].icon;
+                activated => { root.command(35); }
+            }
+            MenuItem {
+                title: root.items[36].title;
+                enabled: root.items[36].enabled;
+                icon: root.items[36].icon;
+                activated => { root.command(36); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: root.items[37].title;
+                enabled: root.items[37].enabled;
+                icon: root.items[37].icon;
+                activated => { root.command(37); }
+            }
+            MenuItem {
+                title: root.items[38].title;
+                enabled: root.items[38].enabled;
+                icon: root.items[38].icon;
+                activated => { root.command(38); }
+            }
+        }
+        Menu {
+            title: "Document";
+            MenuItem {
+                title: root.items[39].title;
+                enabled: root.items[39].enabled;
+                icon: root.items[39].icon;
+                activated => { root.command(39); }
+            }
+            MenuItem {
+                title: root.items[40].title;
+                enabled: root.items[40].enabled;
+                icon: root.items[40].icon;
+                activated => { root.command(40); }
+            }
+            MenuItem {
+                title: root.items[41].title;
+                enabled: root.items[41].enabled;
+                icon: root.items[41].icon;
+                activated => { root.command(41); }
+            }
+            MenuItem {
+                title: root.items[42].title;
+                enabled: root.items[42].enabled;
+                icon: root.items[42].icon;
+                activated => { root.command(42); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: root.items[43].title;
+                enabled: root.items[43].enabled;
+                icon: root.items[43].icon;
+                activated => { root.command(43); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: root.items[44].title;
+                enabled: root.items[44].enabled;
+                icon: root.items[44].icon;
+                activated => { root.command(44); }
+            }
+            MenuItem {
+                title: root.items[45].title;
+                enabled: root.items[45].enabled;
+                icon: root.items[45].icon;
+                activated => { root.command(45); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: root.items[46].title;
+                enabled: root.items[46].enabled;
+                icon: root.items[46].icon;
+                activated => { root.command(46); }
+            }
+            MenuItem {
+                title: root.items[47].title;
+                enabled: root.items[47].enabled;
+                icon: root.items[47].icon;
+                activated => { root.command(47); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: root.items[48].title;
+                enabled: root.items[48].enabled;
+                icon: root.items[48].icon;
+                activated => { root.command(48); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: root.items[49].title;
+                enabled: root.items[49].enabled;
+                icon: root.items[49].icon;
+                activated => { root.command(49); }
+            }
+            MenuItem {
+                title: root.items[50].title;
+                enabled: root.items[50].enabled;
+                icon: root.items[50].icon;
+                activated => { root.command(50); }
+            }
+            MenuItem {
+                title: root.items[51].title;
+                enabled: root.items[51].enabled;
+                icon: root.items[51].icon;
+                activated => { root.command(51); }
+            }
+            MenuItem {
+                title: root.items[52].title;
+                enabled: root.items[52].enabled;
+                icon: root.items[52].icon;
+                activated => { root.command(52); }
+            }
+            MenuItem {
+                title: root.items[53].title;
+                enabled: root.items[53].enabled;
+                icon: root.items[53].icon;
+                activated => { root.command(53); }
+            }
+            MenuItem {
+                title: root.items[54].title;
+                enabled: root.items[54].enabled;
+                icon: root.items[54].icon;
+                activated => { root.command(54); }
+            }
+        }
+        Menu {
+            title: "View";
+            MenuItem {
+                title: root.items[55].title;
+                enabled: root.items[55].enabled;
+                icon: root.items[55].icon;
+                activated => { root.command(55); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: root.items[56].title;
+                enabled: root.items[56].enabled;
+                icon: root.items[56].icon;
+                activated => { root.command(56); }
+            }
+            MenuItem {
+                title: root.items[57].title;
+                enabled: root.items[57].enabled;
+                icon: root.items[57].icon;
+                activated => { root.command(57); }
+            }
+            MenuItem {
+                title: root.items[58].title;
+                enabled: root.items[58].enabled;
+                icon: root.items[58].icon;
+                activated => { root.command(58); }
+            }
+            MenuItem {
+                title: root.items[59].title;
+                enabled: root.items[59].enabled;
+                icon: root.items[59].icon;
+                activated => { root.command(59); }
+            }
+            MenuItem {
+                title: root.items[60].title;
+                enabled: root.items[60].enabled;
+                icon: root.items[60].icon;
+                activated => { root.command(60); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: root.items[61].title;
+                enabled: root.items[61].enabled;
+                icon: root.items[61].icon;
+                activated => { root.command(61); }
+            }
+            MenuItem {
+                title: root.items[62].title;
+                enabled: root.items[62].enabled;
+                icon: root.items[62].icon;
+                activated => { root.command(62); }
+            }
+            MenuItem {
+                title: root.items[63].title;
+                enabled: root.items[63].enabled;
+                icon: root.items[63].icon;
+                activated => { root.command(63); }
+            }
+            MenuSeparator {}
+            Menu {
+                title: "Theme";
+                MenuItem {
+                    title: root.items[64].title;
+                    enabled: root.items[64].enabled;
+                    icon: root.items[64].icon;
+                    activated => { root.command(64); }
+                }
+                MenuItem {
+                    title: root.items[65].title;
+                    enabled: root.items[65].enabled;
+                    icon: root.items[65].icon;
+                    activated => { root.command(65); }
+                }
+            }
+        }
+        Menu {
+            title: "Filter";
+            MenuItem {
+                title: root.items[66].title;
+                enabled: root.items[66].enabled;
+                icon: root.items[66].icon;
+                activated => { root.command(66); }
+            }
+            MenuItem {
+                title: root.items[67].title;
+                enabled: root.items[67].enabled;
+                icon: root.items[67].icon;
+                activated => { root.command(67); }
+            }
+            MenuItem {
+                title: root.items[68].title;
+                enabled: root.items[68].enabled;
+                icon: root.items[68].icon;
+                activated => { root.command(68); }
+            }
+            MenuItem {
+                title: root.items[69].title;
+                enabled: root.items[69].enabled;
+                icon: root.items[69].icon;
+                activated => { root.command(69); }
+            }
+            MenuItem {
+                title: root.items[70].title;
+                enabled: root.items[70].enabled;
+                icon: root.items[70].icon;
+                activated => { root.command(70); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: root.items[71].title;
+                enabled: root.items[71].enabled;
+                icon: root.items[71].icon;
+                activated => { root.command(71); }
+            }
+        }
+        Menu {
+            title: "Window";
+            MenuItem {
+                title: root.items[72].title;
+                enabled: root.items[72].enabled;
+                icon: root.items[72].icon;
+                activated => { root.command(72); }
+            }
+            MenuItem {
+                title: root.items[73].title;
+                enabled: root.items[73].enabled;
+                icon: root.items[73].icon;
+                activated => { root.command(73); }
+            }
+            MenuSeparator {}
+            for document[index] in root.documents: MenuItem {
+                title: document.title;
+                enabled: document.enabled;
+                activated => { root.switch-document(index); }
+            }
+        }
+        Menu {
+            title: "Help";
+            MenuItem {
+                title: root.items[74].title;
+                enabled: root.items[74].enabled;
+                icon: root.items[74].icon;
+                activated => { root.command(74); }
+            }
+            MenuItem {
+                title: root.items[75].title;
+                enabled: root.items[75].enabled;
+                icon: root.items[75].icon;
+                activated => { root.command(75); }
+            }
+        }
+    }
+    // </menubar>
+
+    FocusScope {
+        capture-key-pressed(event) => {
+            if root.key(event.text, event.modifiers.control || event.modifiers.meta, event.modifiers.shift, event.modifiers.alt, root.typing) {
+                return accept;
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            // toolbars
+            Rectangle {
+                background: Colors.window;
+                height: tool-rows.preferred-height + 2px;
+                tool-rows := VerticalLayout {
+                    top-row := HorizontalLayout {
+                        ToolRow {
+                            tools: root.tools-top;
+                            picked(index) => {
+                                root.tool(0, index);
+                            }
+                        }
+
+                        HorizontalLayout {
+                            padding-right: 6px;
+                            spacing: 6px;
+                            alignment: end;
+                            Text {
+                                text: "Find:";
+                                vertical-alignment: center;
+                                color: Colors.text;
+                            }
+
+                            find-edit := LineEdit {
+                                width: 170px;
+                                enabled: root.has-document;
+                                placeholder-text: "Search text";
+                                text <=> root.find-text;
+                                accepted => {
+                                    root.find-submit(false);
+                                }
+                            }
+
+                            CheckBox {
+                                text: "Regex";
+                                enabled: root.has-document;
+                                checked <=> root.find-regex;
+                            }
+
+                            for step[index] in root.find-steps: BarButton {
+                                text: step.label;
+                                tip: step.tip;
+                                enabled: step.enabled;
+                                y: (parent.height - self.height) / 2;
+                                clicked => {
+                                    root.find-step(index);
+                                }
+                            }
+
+                            Text {
+                                text: root.find-progress;
+                                vertical-alignment: center;
+                                color: Colors.text-weak;
+                            }
+                        }
+                    }
+
+                    if root.show-edit-tools: ToolRow {
+                        tools: root.tools-edit;
+                        picked(index) => {
+                            root.tool(1, index);
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Colors.bar-line;
+            }
+
+            // the page
+            Rectangle {
+                background: Colors.page-area;
+                page-view := ScrollView {
+                    content-width: max(self.visible-width, root.page-width + 48px);
+                    content-height: max(self.visible-height, root.page-height + 48px);
+                    Rectangle {
+                        width: parent.content-width;
+                        height: parent.content-height;
+                        Rectangle {
+                            x: max(24px, (parent.width - root.page-width) / 2);
+                            y: 24px;
+                            width: root.page-width;
+                            height: root.page-height;
+                            background: white;
+                            visible: root.has-document;
+                            Image {
+                                source: root.page-image;
+                                width: parent.width;
+                                height: parent.height;
+                                image-fit: fill;
+                            }
+
+                            Text {
+                                text: root.page-error;
+                                color: Colors.error;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                                width: parent.width - 24px;
+                            }
+                        }
+
+                        Text {
+                            visible: !root.has-document;
+                            text: root.welcome;
+                            color: Colors.text-weak;
+                            horizontal-alignment: center;
+                            y: 80px;
+                            width: parent.width;
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Colors.bar-line;
+            }
+
+            // the status bar
+            Rectangle {
+                height: 28px;
+                background: Colors.window;
+                HorizontalLayout {
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    spacing: 4px;
+                    Text {
+                        text: root.status;
+                        vertical-alignment: center;
+                        color: Colors.text;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+
+                    for step[index] in root.page-steps: BarButton {
+                        visible: index < 2;
+                        text: step.label;
+                        tip: step.tip;
+                        enabled: step.enabled;
+                        y: (parent.height - self.height) / 2;
+                        clicked => {
+                            root.page-step(index);
+                        }
+                    }
+
+                    page-edit := LineEdit {
+                        width: 52px;
+                        enabled: root.has-document;
+                        horizontal-alignment: center;
+                        text <=> root.page-box;
+                        accepted => {
+                            root.page-submit();
+                        }
+                    }
+
+                    Text {
+                        text: root.page-count;
+                        vertical-alignment: center;
+                        color: Colors.text;
+                    }
+
+                    for step[index] in root.page-steps: BarButton {
+                        visible: index >= 2;
+                        text: step.label;
+                        tip: step.tip;
+                        enabled: step.enabled;
+                        y: (parent.height - self.height) / 2;
+                        clicked => {
+                            root.page-step(index);
+                        }
+                    }
+
+                    BarButton {
+                        text: root.zoom-label;
+                        tip: "Zoom";
+                        enabled: root.has-document;
+                        clicked => {
+                            zoom-list.show();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    zoom-list := PopupWindow {
+        x: root.width - 130px;
+        y: root.height - 40px - self.height;
+        width: 120px;
+        Rectangle {
+            background: Colors.menu;
+            border-color: Colors.button-edge;
+            border-width: 1px;
+            VerticalLayout {
+                padding: 2px;
+                for percent[index] in root.zoom-steps: Rectangle {
+                    height: 24px;
+                    background: item.has-hover ? Colors.hover : transparent;
+                    Text {
+                        text: percent;
+                        color: Colors.text;
+                        x: 10px;
+                        horizontal-alignment: left;
+                    }
+
+                    item := TouchArea {
+                        clicked => {
+                            root.zoom-picked(index);
+                        }
+                    }
+                }
+                for fit[index] in root.zoom-fits: Rectangle {
+                    height: 24px;
+                    background: fit-area.has-hover ? Colors.hover : transparent;
+                    Text {
+                        text: fit.label;
+                        color: Colors.text;
+                        x: 10px;
+                        horizontal-alignment: left;
+                    }
+
+                    fit-area := TouchArea {
+                        clicked => {
+                            root.fit-picked(index);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.unsaved-open: UnsavedDialog {
+        width: root.width;
+        height: root.height;
+        text: root.unsaved-text;
+        answered(answer) => {
+            root.unsaved-answered(answer);
+        }
+    }
+    if root.notice-open: NoticeDialog {
+        width: root.width;
+        height: root.height;
+        title: root.notice-title;
+        text: root.notice-text;
+        closed => {
+            root.notice-closed();
+        }
+    }
+}

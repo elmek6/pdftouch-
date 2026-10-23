@@ -594,6 +594,30 @@ impl Action {
         }
     }
 
+    /// What the mouse resting on a command shows: what it does, or which stage brings it.
+    pub fn hover_tip(self) -> String {
+        match self.availability() {
+            Availability::Ready => self.tip(),
+            Availability::Stage(stage) => format!(
+                "{} — comes with stage {} ({})",
+                self.tip(),
+                stage.name(),
+                stage.what()
+            ),
+        }
+    }
+
+    /// The arrow a page button is drawn with.
+    pub fn arrow(self) -> &'static str {
+        match self {
+            Self::FirstPage => "|<",
+            Self::PreviousPage => "<",
+            Self::NextPage => ">",
+            Self::LastPage => ">|",
+            _ => "",
+        }
+    }
+
     /// The keys that reach the command; the first one is the one menus show.
     pub fn shortcuts(self) -> &'static [Chord] {
         match self {

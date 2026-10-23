@@ -48,6 +48,8 @@ const LAYERS: &[Layer] = &[
 /// Outside crates that belong to one layer only: (dependency, the only level that may use it).
 const CONFINED: &[(&str, u8)] = &[
     ("eframe", 4),
+    ("slint", 4),
+    ("slint-build", 4),
     ("egui", 4),
     ("rfd", 4),
     ("clipboard-win", 4),

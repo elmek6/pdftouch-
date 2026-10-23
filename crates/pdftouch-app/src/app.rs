@@ -14,7 +14,7 @@ use eframe::egui::{
 };
 use pdftouch_core::editor::Rgb;
 
-use crate::action::{Action, Availability, Chord, Key};
+use crate::action::{Action, Chord, Key};
 use crate::colour;
 use crate::controller::{
     AddTextAnswer, Answer, Controller, Dialog, Effect, ICON_LICENSE, SHORTCUT_NOTES, ZOOM_STEPS,
@@ -27,7 +27,7 @@ use crate::panels::{Properties, Thumbnails};
 use crate::password::Step as PasswordStep;
 use crate::printdialog::Ended;
 use crate::render::library_error;
-use crate::shell::{Mode, Prop, TEXT_SIZES, Tool};
+use crate::shell::{Mode, Prop, TEXT_SIZES};
 use crate::shellreg;
 use crate::store::Store;
 use crate::tabs::{self, TabsLayout};
@@ -394,14 +394,7 @@ impl PdfTouch {
     /// One command in a menu: greyed out when its stage is still to come.
     fn menu_command(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, action: Action) {
         // a switch shows a tick when it is on; the other lines keep the same indent
-        let on = match action {
-            Action::Filter(kind) => Some(!self.ctl.shell.hidden().contains(&kind)),
-            Action::Theme(kind) => Some(self.ctl.theme.kind == kind),
-            Action::PropertyList => Some(self.ctl.show_props),
-            Action::PageThumbnails => Some(self.ctl.show_thumbs),
-            Action::EditMode => Some(self.ctl.shell.mode() == Mode::Edit),
-            _ => None,
-        };
+        let on = self.ctl.checked(action);
         let label = match on {
             Some(true) => format!("✔ {}", action.label()),
             Some(false) => format!("    {}", action.label()),
@@ -417,9 +410,11 @@ impl PdfTouch {
             button = button.shortcut_text(chord.label());
         }
         let enabled = self.ctl.enabled(action);
-        let response = ui.add_enabled(enabled, button).on_hover_text(tip(action));
+        let response = ui
+            .add_enabled(enabled, button)
+            .on_hover_text(action.hover_tip());
         if !enabled {
-            let _ = response.on_disabled_hover_text(tip(action));
+            let _ = response.on_disabled_hover_text(action.hover_tip());
         } else if response.clicked() {
             self.perform(action, ctx);
             ui.close();
@@ -496,7 +491,7 @@ impl PdfTouch {
         for (action, glyph) in [(Action::FindPrevious, "<"), (Action::FindNext, ">")] {
             if ui
                 .add_enabled(self.ctl.enabled(action), egui::Button::new(glyph))
-                .on_hover_text(tip(action))
+                .on_hover_text(action.hover_tip())
                 .clicked()
             {
                 self.perform(action, ctx);
@@ -844,10 +839,7 @@ impl PdfTouch {
         let (rect, response) = ui.allocate_exact_size(content + vec2(2.0 * pad, 2.0 * pad), sense);
         if ui.is_rect_visible(rect) {
             let down = enabled && response.is_pointer_button_down_on();
-            let active = (self.ctl.shell.tool() != Tool::Select
-                && self.ctl.shell.tool().action() == action)
-                || (action == Action::PropertyList && self.ctl.show_props)
-                || (action == Action::PageThumbnails && self.ctl.show_thumbs);
+            let active = self.ctl.tool_on(action);
             if action == Action::EditMode {
                 // the mode button wears the mode's colour: green for reading, amber for editing
                 let base = match self.ctl.shell.mode() {
@@ -905,7 +897,7 @@ impl PdfTouch {
                 (None, None) => {}
             }
         }
-        let response = response.on_hover_text(tip(action));
+        let response = response.on_hover_text(action.hover_tip());
         enabled && response.clicked()
     }
 
@@ -960,8 +952,8 @@ impl PdfTouch {
         // right to left: the last button is drawn first
         for action in [Action::LastPage, Action::NextPage] {
             if ui
-                .add_enabled(self.ctl.enabled(action), egui::Button::new(arrow(action)))
-                .on_hover_text(tip(action))
+                .add_enabled(self.ctl.enabled(action), egui::Button::new(action.arrow()))
+                .on_hover_text(action.hover_tip())
                 .clicked()
             {
                 self.perform(action, ctx);
@@ -989,8 +981,8 @@ impl PdfTouch {
         }
         for action in [Action::PreviousPage, Action::FirstPage] {
             if ui
-                .add_enabled(self.ctl.enabled(action), egui::Button::new(arrow(action)))
-                .on_hover_text(tip(action))
+                .add_enabled(self.ctl.enabled(action), egui::Button::new(action.arrow()))
+                .on_hover_text(action.hover_tip())
                 .clicked()
             {
                 self.perform(action, ctx);
@@ -1523,30 +1515,6 @@ impl eframe::App for PdfTouch {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             }
         }
-    }
-}
-
-/// The tooltip of a command: what it does, or which stage brings it.
-fn tip(action: Action) -> String {
-    match action.availability() {
-        Availability::Ready => action.tip(),
-        Availability::Stage(stage) => format!(
-            "{} — comes with stage {} ({})",
-            action.tip(),
-            stage.name(),
-            stage.what()
-        ),
-    }
-}
-
-/// The arrow a page button is drawn with until the icons are there.
-fn arrow(action: Action) -> &'static str {
-    match action {
-        Action::FirstPage => "|<",
-        Action::PreviousPage => "<",
-        Action::NextPage => ">",
-        Action::LastPage => ">|",
-        _ => "",
     }
 }
 

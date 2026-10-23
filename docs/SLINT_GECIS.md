@@ -6,58 +6,54 @@ bu branch **eşitliğe (parite) varmadan** `main`'e girmez.
 
 Bu dosya geçiş bitince `DURUM.md`'ye tek satıra özetlenip silinir.
 
-## SIRADAKİ OTURUM — buradan devam (2026-10-23 sonu)
+## SIRADAKİ OTURUM — buradan devam (2026-10-23 akşamı)
 
 **Yeni oturuma yazılacak prompt** (aynen kopyala):
 
-> `docs/SLINT_GECIS.md`'yi ve `AGENTS.md`'yi oku. Branch `slint-gecis`. Aşağıdaki "Yapılanlar"
-> ve "Kalanlar"a göre **S1b**'den devam et; bitince S2'ye geç. Kuralları (Türkçe konuş, her adım
-> sonu `Derle.bat` benzeri kapı + yerel commit, çökmeme kuralları, string anahtar yasağı) uygula.
-> Başlık çubuğu kararım: <yerel / kendi çizdiğimiz>. Lisans: <GPLv3 / royalty-free>.
-> Önce bu dosyanın sonundaki "Kullanıcıdan beklenen kararlar"ı bana sor, cevaplamadıysam yerel
-> başlık çubuğu + software renderer ile ilerle.
+> `docs/SLINT_GECIS.md`'yi ve `AGENTS.md`'yi oku. Branch `slint-gecis`. Aşağıdaki "Yapılanlar" ve
+> "Kalanlar"a göre devam et. Kuralları (Türkçe konuş, her adım sonu fmt + clippy `-D warnings` +
+> test kapısı + yerel commit, çökmeme kuralları, string anahtar yasağı) uygula.
+> Başlık çubuğu: yerel. Renderer: software. Lisans: <GPLv3 / royalty-free> (kullanıcı seçecek).
 
 ### Yapılanlar (commit'ler: `git log slint-gecis`)
-- Branch `slint-gecis` açıldı; plan yazıldı; **S0** (scratchpad denemesi: Slint 1.18.1, software
-  renderer, yerel başlık, MenuBar, dinamik menü, ScrollView+Image) → öneri GO.
-- **S1a**: `app.rs`'teki mantık egui'siz `crates/pdftouch-app/src/controller.rs`'e taşındı:
-  `Controller` (shell, dialog, locked, theme, show_thumbs/props, printing, tabs_layout, odak
-  bayrakları), `Dialog` ve durum yapıları (`AddText`, `EditObjectState`, `ColorState`,
-  `SettingsState`, `CloseTarget`, `Answer`), `enabled`, `perform`, dosya aç/kaydet, ayarlar,
-  yazdırma adımı, kapatma sorusu, pencere boyutunu saklama, başlık. Arayüze ait işler `Effect`
-  (`Fit`, `CancelPointer`, `ToggleFullScreen`, `CloseWindow`, `ThemeChanged`) olarak çıkar;
-  `app.rs` bunları `carry_out` ile uygular. `Fit` `view.rs`'e taşındı (`pageview` yeniden
-  dışa aktarır). `tests/controller.rs` (10 test). Kapı: fmt + clippy `-D warnings` + 623 test
-  temiz, egui programı açılıp görüldü.
-- `app.rs` 2691 → ~1650 satır; kalan her şey gerçekten çizim.
+- Branch `slint-gecis` açıldı; plan yazıldı; **S0** (scratchpad denemesi) → GO, software renderer.
+- **S1a**: komut mantığı `controller.rs`'e (egui'siz) taşındı.
+- **S1b** (bitti): egui'siz mantık modülleri — `pagedialog.rs`, `password.rs`, `printdialog.rs`
+  (çizim: `dialogs.rs`, `printdialog_ui.rs`), `gesture.rs` (`Pointer`, `PageFrame`, `Overlay`,
+  `Cursor`: sayfadaki fare durum makinesi + "ne çizilecek"), `panelstate.rs` (küçük resim şeridi
+  `StripState<T>` resim türünden bağımsız, özellik listesi düzenleme durumu), Controller'a kutu/tuş
+  kuralları (`submit_page_box`, `submit_find`, `clipboard_actions`, `shortcut_wanted`, `checked`,
+  `tool_on`, `close_tab`, …). Yeni pencere-siz testler: `tests/dialogs.rs`, `gesture.rs`,
+  `panelstate.rs` ve `controller.rs` eklemeleri. egui programı açılıp denendi.
+- **S2** (yaklaşık %60): bkz. "S2 durumu".
 
-### Kalanlar (S1b — egui'de kalarak, testler yeşil tutularak)
-1. `dialogs.rs` (`PageDialog`), `printdialog.rs` (`PrintDialog`), `password.rs`
-   (`PasswordDialog`): `show(ctx, ...)` içindeki form durumu, doğrulama ve karar mantığını
-   egui'siz bir alana çıkar; `show` yalnızca çizsin. (`Dialog` enum'u bunları hâlâ taşıyor.)
-2. `pageview.rs`: etkileşim durum makinesi (`Gesture`: taşı/boyutla/bant/çizgi-dikdörtgen çiz,
-   Shift/Ctrl/Alt kuralları, imleç seçimi, Ctrl+tekerlek zoom) egui'siz bir modüle; egui yalnızca
-   "fare olayı → durum" ve "durum → çizgiler". `tests/pageview.rs` (egui'siz) bu modüle de koşsun.
-3. `panels.rs` (`Thumbnails`, `Properties`): satır düzenleme, seçim, ölçü hesabı egui'siz.
-4. `app.rs` içinde kalan küçük mantık: `page_navigation`/`zoom_box`/`find_box`/`status_bar`
-   (kutu metnini sayıya çevirme, sınırlar), sekme genişliği hesabı (`tabs.rs`'e), `clipboard_keys`
-   içindeki "basılı tuş → bir kez yapıştır" kenar algılama (Controller'a `paste_edge(down)`),
-   `shortcuts` içindeki "seçim komutu metin kutusundayken atlanır" kuralı (Controller'a).
-5. `Theme::apply`/`paint`/`bar_style` egui ucunda kalır; `Palette/Metrics/Rgb` zaten saf.
-Çıkış ölçütü: `app.rs`, `pageview.rs`, `panels.rs`, `dialogs.rs`, `printdialog.rs` içinde
-**karar veren kod kalmaz**; her biri yeni modül için pencere-siz testle korunur.
+### S2 durumu
+- `Cargo.toml`: `slint` (software renderer, winit, accessibility) + `slint-build`; ikinci `[[bin]]`
+  `pdftouch-slint` (`src/slint_main.rs`); `layers.rs > CONFINED`'a `slint`, `slint-build`.
+- `ui/main.slint`: pencere. **Menü çubuğu elle yazılmaz**: `slintmenu::skeleton()` yazar,
+  `tests/slintmenu.rs` `ui/main.slint` içindeki `<menubar>` bloğunu karşılaştırır; menü değişirse:
+  `UPDATE_SLINT_MENU=1 cargo test -p pdftouch-app --test slintmenu`. Menü satırları `items[n]`
+  modelinden okunur (`slintmenu::slots()` n. satırın komutunu söyler); kısayol yazısı başlıkta
+  `	` ile (Windows ayrı sütuna koyar). Kısayolları MenuItem değil `keymap.rs` + pencere
+  `FocusScope`'u yakalar (metin kutusu odaktayken kopyala/seç tuşları kutuda kalır).
+- `src/slintapp.rs`: yalnızca Slint'i bilen modül (egui'deki `app.rs`'in karşılığı): modelleri
+  doldurur (`sync`), callback'leri Controller'a bağlar, `Effect`leri uygular.
+- **Çalışan**: `pdftouch-slint` açılıyor (debug exe 6 sn sonra ayakta, ~40 MB), 653 test + clippy
+  temiz, menü bloğu üretilmiş ve testle korunuyor.
 
-### Ardından
-- **S2** (Slint kabuğu): bu dosyadaki S2 bölümü. İlk iş S0'da doğrulanmayanları elle denemek
-  (sürükleme, Ctrl+tekerlek, Türkçe klavye/IME, menüde simge+kısayol, modal odak, DPI, koyu tema).
-- `Cargo.toml`: `slint = { version = "1.18.1", default-features = false, features = ["std",
-  "compat-1-2", "backend-winit", "renderer-software", "accessibility"] }`, `slint-build` build
-  bağımlılığı; `tests/layers.rs > CONFINED`'a `slint`, `slint-build`, `i-slint-*` (seviye 4).
-  İkinci `[[bin]]` = `pdftouch-slint`; egui ikilisi S7'ye kadar durur.
-- S0 deneme kodu scratchpad'de (oturum bitince silinebilir); gerekirse `MenuBar` örneği:
-  `Menu { title; MenuItem { title; enabled; activated } for r[i] in model: MenuItem {...} }`
-  (`viewport-width` yerine `content-width`).
-- Soğuk Slint derlemesi ~9 dk (yalnızca ilk kez).
+### Kalanlar (S2'yi bitirmek için)
+1. **Elle deneme** (hiç yapılmadı; pencere açıldığı dışında hiçbir şey gözle doğrulanmadı):
+   menü çubuğu görünüyor mu, simge/kısayol sütunu, ✔ işaretleri, Recent/Window dinamik satırlar;
+   File > New/Open/Save (rfd), sayfa görüntüsü, zoom listesi, durum çubuğu, koyu tema (View > Theme),
+   kapatırken Unsaved sorusu, pencere boyutunun saklanması, "ile aç" argümanı.
+2. Slint'te çıkabilecek sorunlar: menü modeli her `sync`te yeniden kuruluyor (yanıp sönme?);
+   `Palette.color-scheme` Rust'tan ayarlanıyor; `capture-key-pressed` ile kısayollar (Ctrl+C metin
+   kutusunda kutuda mı kalıyor?); Türkçe klavye/IME; DPI; araç çubuğu düğme ipuçları yok (S6).
+3. `Dialog::{About, Shortcuts}` yalnızca düz metin kutusu; diğer diyaloglar "henüz yok" mesajı
+   verip kapanıyor (S5). Yazdırma ilerlemesi (`step_print`) Slint'te henüz çağrılmıyor.
+4. S2 çıkış ölçütü: `tests/slintmenu.rs` (var) + elle deneme + `DURUM.md > Maliyet` (exe boyutu,
+   derleme süresi) + AGENTS "bitti" ölçütü 6 (program denendi).
+5. Sonra S3 (sekmeler + sayfa etkileşimi: `gesture.rs`'in `Pointer/Overlay`'ini Slint'e bağla).
 
 ## Kapsam: ne değişir, ne değişmez
 

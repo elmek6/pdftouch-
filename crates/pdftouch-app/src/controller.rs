@@ -396,6 +396,25 @@ impl Controller {
         .collect()
     }
 
+    /// Whether a toolbar button is shown pressed: the tool in hand, or a panel that is showing.
+    pub fn tool_on(&self, action: Action) -> bool {
+        (self.shell.tool() != Tool::Select && self.shell.tool().action() == action)
+            || (action == Action::PropertyList && self.show_props)
+            || (action == Action::PageThumbnails && self.show_thumbs)
+    }
+
+    /// Whether a switch command is on: `None` for a command that is not a switch.
+    pub fn checked(&self, action: Action) -> Option<bool> {
+        match action {
+            Action::Filter(kind) => Some(!self.shell.hidden().contains(&kind)),
+            Action::Theme(kind) => Some(self.theme.kind == kind),
+            Action::PropertyList => Some(self.show_props),
+            Action::PageThumbnails => Some(self.show_thumbs),
+            Action::EditMode => Some(self.shell.mode() == Mode::Edit),
+            _ => None,
+        }
+    }
+
     /// Whether a command's keys are to be looked at: no window is waiting, the command is
     /// available, and the selection commands stay out of a text box that has the keyboard.
     pub fn shortcut_wanted(&mut self, action: Action, typing: bool) -> bool {
