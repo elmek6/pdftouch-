@@ -38,6 +38,7 @@ Bu dosya geçiş bitince `DURUM.md`'ye tek satıra özetlenip silinir.
   `FocusScope`'u yakalar (metin kutusu odaktayken kopyala/seç tuşları kutuda kalır).
 - `src/slintapp.rs`: yalnızca Slint'i bilen modül (egui'deki `app.rs`'in karşılığı): modelleri
   doldurur (`sync`), callback'leri Controller'a bağlar, `Effect`leri uygular.
+- Ölçüm (2026-10-23): release exe ~22,1 MB (egui 12,7 MB), app release derlemesi ~234 sn (`DURUM.md > Maliyet`'e işlendi). Elle deneme hâlâ yapılmadı (oturum görsel doğrulayamadı).
 - **Çalışan**: `pdftouch-slint` açılıyor (debug exe 6 sn sonra ayakta, ~40 MB), 653 test + clippy
   temiz, menü bloğu üretilmiş ve testle korunuyor.
 
