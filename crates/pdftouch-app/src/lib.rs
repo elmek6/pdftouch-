@@ -32,6 +32,7 @@ pub mod icons;
 mod icons_data;
 pub mod keymap;
 pub mod keys;
+pub mod marks;
 pub mod menu;
 pub mod pagedialog;
 pub mod pageview;

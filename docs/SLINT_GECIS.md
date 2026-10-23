@@ -11,7 +11,7 @@ Bu dosya geçiş bitince `DURUM.md`'ye tek satıra özetlenip silinir.
 **Yeni oturuma yazılacak prompt** (aynen kopyala):
 
 > `docs/SLINT_GECIS.md`'yi ve `AGENTS.md`'yi oku. Branch `slint-gecis`. Aşağıdaki "Yapılanlar" ve
-> "Kalanlar"a göre devam et. Kuralları (Türkçe konuş, her adım sonu fmt + clippy `-D warnings` +
+> "S3 durumu > Kalanlar"a göre devam et. Kuralları (Türkçe konuş, her adım sonu fmt + clippy `-D warnings` +
 > test kapısı + yerel commit, çökmeme kuralları, string anahtar yasağı) uygula.
 > Başlık çubuğu: yerel. Renderer: software. Lisans: <GPLv3 / royalty-free> (kullanıcı seçecek).
 
@@ -25,36 +25,29 @@ Bu dosya geçiş bitince `DURUM.md`'ye tek satıra özetlenip silinir.
   kuralları (`submit_page_box`, `submit_find`, `clipboard_actions`, `shortcut_wanted`, `checked`,
   `tool_on`, `close_tab`, …). Yeni pencere-siz testler: `tests/dialogs.rs`, `gesture.rs`,
   `panelstate.rs` ve `controller.rs` eklemeleri. egui programı açılıp denendi.
-- **S2** (yaklaşık %60): bkz. "S2 durumu".
+- **S2** (bitti, 2026-10-23): kabuk + elle deneme; bkz. "S2 durumu".
+- **S3** (yarı, 2026-10-23): sekme şeridi, sayfa fare etkileşimi, kaplamalar, bağlam menüsü; bkz. "S3 durumu".
 
 ### S2 durumu
 - `Cargo.toml`: `slint` (software renderer, winit, accessibility) + `slint-build`; ikinci `[[bin]]`
   `pdftouch-slint` (`src/slint_main.rs`); `layers.rs > CONFINED`'a `slint`, `slint-build`.
 - `ui/main.slint`: pencere. **Menü çubuğu elle yazılmaz**: `slintmenu::skeleton()` yazar,
   `tests/slintmenu.rs` `ui/main.slint` içindeki `<menubar>` bloğunu karşılaştırır; menü değişirse:
-  `UPDATE_SLINT_MENU=1 cargo test -p pdftouch-app --test slintmenu`. Menü satırları `items[n]`
+  `UPDATE_SLINT_MENU=1 cargo test -p pdftouch-app --test slintmenu -- --test-threads=1`. Menü satırları `items[n]`
   modelinden okunur (`slintmenu::slots()` n. satırın komutunu söyler); kısayol yazısı başlıkta
   `	` ile (Windows ayrı sütuna koyar). Kısayolları MenuItem değil `keymap.rs` + pencere
   `FocusScope`'u yakalar (metin kutusu odaktayken kopyala/seç tuşları kutuda kalır).
 - `src/slintapp.rs`: yalnızca Slint'i bilen modül (egui'deki `app.rs`'in karşılığı): modelleri
   doldurur (`sync`), callback'leri Controller'a bağlar, `Effect`leri uygular.
-- Ölçüm (2026-10-23): release exe ~22,1 MB (egui 12,7 MB), app release derlemesi ~234 sn (`DURUM.md > Maliyet`'e işlendi). Elle deneme hâlâ yapılmadı (oturum görsel doğrulayamadı).
-- **Çalışan**: `pdftouch-slint` açılıyor (debug exe 6 sn sonra ayakta, ~40 MB), 653 test + clippy
+- Ölçüm (2026-10-23): release exe ~22,1 MB (egui 12,7 MB), app release derlemesi ~234 sn (`DURUM.md > Maliyet`'e işlendi). Elle deneme S3 oturumunda yapıldı (aşağıda).
+- **Çalışan**: `pdftouch-slint` açılıyor (debug exe 6 sn sonra ayakta, ~40 MB), 662 test (2026-10-23, S3 sonrası) + clippy
   temiz, menü bloğu üretilmiş ve testle korunuyor.
 
-### Kalanlar (S2'yi bitirmek için)
-1. **Elle deneme** (hiç yapılmadı; pencere açıldığı dışında hiçbir şey gözle doğrulanmadı):
-   menü çubuğu görünüyor mu, simge/kısayol sütunu, ✔ işaretleri, Recent/Window dinamik satırlar;
-   File > New/Open/Save (rfd), sayfa görüntüsü, zoom listesi, durum çubuğu, koyu tema (View > Theme),
-   kapatırken Unsaved sorusu, pencere boyutunun saklanması, "ile aç" argümanı.
-2. Slint'te çıkabilecek sorunlar: menü modeli her `sync`te yeniden kuruluyor (yanıp sönme?);
-   `Palette.color-scheme` Rust'tan ayarlanıyor; `capture-key-pressed` ile kısayollar (Ctrl+C metin
-   kutusunda kutuda mı kalıyor?); Türkçe klavye/IME; DPI; araç çubuğu düğme ipuçları yok (S6).
-3. `Dialog::{About, Shortcuts}` yalnızca düz metin kutusu; diğer diyaloglar "henüz yok" mesajı
-   verip kapanıyor (S5). Yazdırma ilerlemesi (`step_print`) Slint'te henüz çağrılmıyor.
-4. S2 çıkış ölçütü: `tests/slintmenu.rs` (var) + elle deneme + `DURUM.md > Maliyet` (exe boyutu,
-   derleme süresi) + AGENTS "bitti" ölçütü 6 (program denendi).
-5. Sonra S3 (sekmeler + sayfa etkileşimi: `gesture.rs`'in `Pointer/Overlay`'ini Slint'e bağla).
+### S3 durumu
+- `marks.rs` (egui'siz, `tests/marks.rs`): `gesture::Overlay` → düz `Mark` listesi (arama, hover, seçim kutusu, tutamaç, bant, çizim, hayalet). `slintapp.rs`: `pointer_event` (fare olayı → `Pointer`), `overlay` (hafif yazım: fare hareketinde yalnız kaplama + imleç, menü modelleri değişmedikçe yeniden yazılmaz), `tab_strip`, ok tuşlarıyla kaydırma/itme (`Pointer::nudge`), Ctrl+tekerlek zoom.
+- `ui/main.slint`: `TabCell`, `MarkView`, sayfa `TouchArea`'sı (`page-event`), bağlam menüsü `ContextMenuArea` (**üretilmiş blok**, `slintmenu::context_skeleton()`; menü değişirse `UPDATE_SLINT_MENU=1 cargo test -p pdftouch-app --test slintmenu -- --test-threads=1`).
+- **Elle denendi (pencere görüntüsüyle, debug exe):** Ctrl+N, Edit kipi, dikdörtgen çizme, seçme/taşıma/tutamaçla boyutlandırma (hayalet sürüklerken görünüyor), ok tuşu itmesi, Ctrl+tekerlek zoom, iki sekme arası geçiş, sekme × ile kapatma + Unsaved sorusu, pencere kapatırken Unsaved, File menüsü (simge + kısayol sütunu), sağ tık menüsü. Bulunan ve düzeltilen hatalar: açılışta klavye odağı yoktu (Ctrl+N çalışmıyordu → `FocusScope` `init`'te odak alır, sayfaya basınca geri alır); menü satırında `&` kısayol işareti sayılıp siliniyordu ("Print Setup & Preview") → `&&`.
+- **Kalanlar (S3'ü bitirmek için):** sürekli kaydırma (tek sayfa egui ile eşdeğer; Flickable ile ayrı iş), seçili nesne çizgisi kesikli değil (Slint `Rectangle` kesik kenar bilmez; düz çizgi), sekme ipuçları (tam ad), dikey sekme şeridi elle denenmedi (Settings diyaloğu S5'te), sekme sürükle-sırala yok (egui'de de yoktu), Text aracı/Edit Object tıklaması `Dialog::AddText`/`EditObject`'e gider ama o pencereler S5'te ("henüz yok" der).
 
 ## Kapsam: ne değişir, ne değişmez
 
@@ -122,7 +115,7 @@ egui sürümü çalışır kalır; yalnızca refactor. `app.rs`'ten çıkacaklar
 Çıkış: testler aynen yeşil (+ ayrılan mantık için pencere-siz testler), egui davranışı değişmedi.
 Bu aşama başlı başına değerli: egui'de de kalsak kod temizlenir.
 
-### S2 — Slint kabuğu · Durum: yok
+### S2 — Slint kabuğu · Durum: bitti
 `pdftouch-slint` ikilisi: `build.rs` (`slint-build` + mevcut `winresource`), ana pencere,
 tema (açık/koyu `Palette` → Slint `global`), menü çubuğu + iki araç çubuğu + durum çubuğu
 (hepsi `Action` listesinden), dosya aç/kaydet (`rfd`), çoklu belge durumu, pencere boyutunun
@@ -130,7 +123,7 @@ saklanması, komut satırı argümanları ("ile aç"), kapatırken kaydedilmemi�
 Çıkış: belge açılır/kaydedilir; `tests/actions.rs` Slint ucu için de "her Ready komut bir
 yere bağlı" denetimi (menü modeli ↔ `Action`).
 
-### S3 — Sekmeler ve sayfa görünümü · Durum: yok
+### S3 — Sekmeler ve sayfa görünümü · Durum: yarı (bkz. "S3 durumu")
 En riskli aşama. Sekme şeridi (yatay/dikey, ayardan), sayfa bitmap'i (`page_version`
 önbellek anahtarı **aynen**, 4. değişmez), zoom/sığdır, seçim, taşıma, tutamaçla boyutlandırma,
 ekleme araçları (metin/çizgi/dikdörtgen), sağ tık menüsü, çift tık → Edit Object.

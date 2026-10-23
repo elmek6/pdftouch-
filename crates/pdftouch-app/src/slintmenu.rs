@@ -103,3 +103,38 @@ fn command(out: &mut String, slot: usize, pad: &str) {
          {pad}}}"
     );
 }
+
+/// The `ContextMenuArea { … }` block of the page: the right-click menu of
+/// [`crate::menu::CONTEXT_MENU`]. Its lines read the same `items` slots as the menu bar (the
+/// first line of the bar that holds the command), so the two cannot disagree on a name, an
+/// icon or whether a command is available.
+pub fn context_skeleton() -> String {
+    let slots = slots();
+    let mut out = String::from("context-area := ContextMenuArea {\n    Menu {\n");
+    context_lines(&mut out, crate::menu::CONTEXT_MENU, &slots, 2);
+    out.push_str("    }\n}\n");
+    out
+}
+
+fn context_lines(out: &mut String, entries: &[Entry], slots: &[Action], depth: usize) {
+    let pad = "    ".repeat(depth);
+    for entry in entries {
+        match entry {
+            Entry::Separator => {
+                let _ = writeln!(out, "{pad}MenuSeparator {{}}");
+            }
+            Entry::Command(action) => {
+                // every command of the context menu is also in the menu bar
+                if let Some(slot) = slots.iter().position(|slotted| slotted == action) {
+                    command(out, slot, &pad);
+                }
+            }
+            Entry::Submenu(submenu) => {
+                let _ = writeln!(out, "{pad}Menu {{");
+                let _ = writeln!(out, "{pad}    title: \"{}\";", submenu.label());
+                context_lines(out, submenu.entries(), slots, depth + 1);
+                let _ = writeln!(out, "{pad}}}");
+            }
+        }
+    }
+}

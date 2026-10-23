@@ -2,7 +2,8 @@
 //!
 //! `ui/main.slint` holds a generated `MenuBar` between two marker comments. If the menus in
 //! `menu.rs` change, this test fails until the block is written again:
-//! `UPDATE_SLINT_MENU=1 cargo test -p pdftouch-app --test slintmenu`.
+//! `UPDATE_SLINT_MENU=1 cargo test -p pdftouch-app --test slintmenu -- --test-threads=1` (two blocks
+//! are written, so the tests must not run side by side).
 
 use std::collections::HashSet;
 use std::fs;
@@ -50,7 +51,7 @@ fn the_menu_bar_of_the_window_is_the_one_written_from_the_menu_lists() {
     assert_eq!(
         &text[start..end],
         wanted,
-        "ui/main.slint is out of date: UPDATE_SLINT_MENU=1 cargo test -p pdftouch-app --test slintmenu"
+        "ui/main.slint is out of date: UPDATE_SLINT_MENU=1 cargo test -p pdftouch-app --test slintmenu -- --test-threads=1"
     );
 }
 
@@ -128,4 +129,48 @@ fn a_shortcut_press_finds_its_command_and_a_text_box_keeps_the_keys_it_needs() {
     assert!(!ctl.shortcut_wanted(Action::DeleteObject, true));
     ctl.perform(Action::About);
     assert!(!ctl.shortcut_wanted(Action::Save, false));
+}
+
+const CONTEXT_OPEN: &str = "                            // <contextmenu>\n";
+const CONTEXT_CLOSE: &str = "                            // </contextmenu>\n";
+
+#[test]
+fn the_right_click_menu_of_the_page_is_the_one_written_from_the_context_list() {
+    let path = window_file();
+    let text = fs::read_to_string(&path)
+        .expect("the window file is there")
+        .replace("\r\n", "\n");
+    let start = text
+        .find(CONTEXT_OPEN)
+        .expect("the opening marker is there");
+    let end = text
+        .find(CONTEXT_CLOSE)
+        .expect("the closing marker is there")
+        + CONTEXT_CLOSE.len();
+    let body: String = pdftouch_app::slintmenu::context_skeleton()
+        .lines()
+        .map(|line| format!("                            {line}\n"))
+        .collect();
+    let wanted = format!("{CONTEXT_OPEN}{body}{CONTEXT_CLOSE}");
+    if std::env::var_os("UPDATE_SLINT_MENU").is_some() {
+        let new = format!("{}{wanted}{}", &text[..start], &text[end..]);
+        fs::write(&path, new).expect("the window file can be written");
+        return;
+    }
+    assert_eq!(
+        &text[start..end],
+        wanted,
+        "ui/main.slint is out of date: UPDATE_SLINT_MENU=1 cargo test -p pdftouch-app --test slintmenu -- --test-threads=1"
+    );
+}
+
+#[test]
+fn every_line_of_the_right_click_menu_is_a_line_of_the_menu_bar() {
+    use pdftouch_app::menu::CONTEXT_MENU;
+    let bar = slots();
+    for entry in CONTEXT_MENU {
+        if let Entry::Command(action) = entry {
+            assert!(bar.contains(action), "{action:?} is not in the menu bar");
+        }
+    }
 }

@@ -20,16 +20,19 @@ use crate::action::Action;
 use crate::controller::{
     Answer, Controller, Dialog, Effect, ICON_LICENSE, SHORTCUT_NOTES, WINDOW_TITLE, ZOOM_STEPS,
 };
+use crate::gesture::{Cursor, Gesture, PageFrame, Pointer};
 use crate::icons::{self, IconSize};
 use crate::keymap;
+use crate::marks::{self, MarkKind};
 use crate::menu::{EDIT_BAR, Entry, STANDARD_BAR, VIEW_BAR};
 use crate::printjob::Raster;
 use crate::render::library_error;
-use crate::shell::Mode;
+use crate::shell::{Mode, Tool};
 use crate::slintmenu;
 use crate::store::Store;
+use crate::tabs;
 use crate::theme::{Palette, Rgb};
-use crate::view::{self, Fit};
+use crate::view::{self, Fit, Modifiers, Point, ResizeCursor};
 
 #[allow(
     missing_docs,
@@ -44,7 +47,10 @@ mod ui {
     slint::include_modules!();
 }
 
-use ui::{Colors, ListItem, MainWindow, MenuSlot, ToolItem, ToolKind, UnsavedAnswer};
+use ui::{
+    Colors, ListItem, MainWindow, MenuSlot, PageCursor, PageEvent, TabItem, ToolItem, ToolKind,
+    UnsavedAnswer,
+};
 
 /// The room round the page in the page area, in pixels (see `ui/main.slint`).
 const PAGE_MARGIN: f64 = 24.0;
@@ -68,6 +74,17 @@ struct State {
     page: Option<(PageKey, Image)>,
     /// A Fit command waiting for the page area's size.
     fit: Option<Fit>,
+    /// What the pointer is doing with the page.
+    pointer: Pointer,
+    /// The pointer shape the page asks for.
+    cursor: Option<Cursor>,
+    /// The keys held at the pointer's last event, for the overlay of a drag.
+    modifiers: Modifiers,
+    /// The document and page the pointer was last working on; another one cancels its gesture.
+    pointer_page: Option<(u64, usize)>,
+    /// What the menu models were last written from, so that they are written again only when
+    /// that changed (a model written on every pointer move makes a menu flicker).
+    menu_sig: Option<Vec<(String, bool)>>,
 }
 
 /// Open the window and run until it is closed. `files` are opened first ("Open with" and a file
@@ -89,6 +106,11 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
         icons: HashMap::new(),
         page: None,
         fit: None,
+        pointer: Pointer::new(),
+        cursor: None,
+        modifiers: Modifiers::default(),
+        pointer_page: None,
+        menu_sig: None,
     }));
     wire(&window, &state);
     if let Ok(mut state) = state.try_borrow_mut() {
@@ -237,6 +259,64 @@ fn wire(window: &MainWindow, state: &Rc<RefCell<State>>) {
     });
 
     let (state_for, weak) = (Rc::clone(state), window.as_weak());
+    window.on_tab_picked(move |index| {
+        let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
+            return;
+        };
+        if let Ok(index) = usize::try_from(index) {
+            state.ctl.shell.switch_to(index);
+        }
+        sync(&window, &mut state);
+    });
+
+    let (state_for, weak) = (Rc::clone(state), window.as_weak());
+    window.on_tab_closed(move |index| {
+        let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
+            return;
+        };
+        if let Ok(index) = usize::try_from(index) {
+            state.ctl.close_tab(index);
+        }
+        sync(&window, &mut state);
+    });
+
+    let (state_for, weak) = (Rc::clone(state), window.as_weak());
+    window.on_layout_changed(move || {
+        let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
+            return;
+        };
+        sync(&window, &mut state);
+    });
+
+    let (state_for, weak) = (Rc::clone(state), window.as_weak());
+    window.on_page_event(move |event, x, y, shift, ctrl, alt| {
+        let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
+            return false;
+        };
+        let at = Point::new(f64::from(x), f64::from(y));
+        let modifiers = Modifiers { shift, ctrl, alt };
+        state.modifiers = modifiers;
+        let (changed, menu) = pointer_event(&mut state, event, at, modifiers);
+        if changed {
+            sync(&window, &mut state);
+        } else {
+            overlay(&window, &mut state);
+        }
+        menu
+    });
+
+    let (state_for, weak) = (Rc::clone(state), window.as_weak());
+    window.on_page_zoom(move |delta| {
+        let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
+            return;
+        };
+        // a notch of the wheel is 120 pixels; each notch zooms by a tenth
+        let notches = (f64::from(delta) / 120.0).clamp(-4.0, 4.0);
+        Pointer::zoom_by(&mut state.ctl.shell, 1.1_f64.powf(notches));
+        sync(&window, &mut state);
+    });
+
+    let (state_for, weak) = (Rc::clone(state), window.as_weak());
     window.on_unsaved_answered(move |answer| {
         let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
             return;
@@ -266,6 +346,21 @@ fn wire(window: &MainWindow, state: &Rc<RefCell<State>>) {
         let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
             return false;
         };
+        if let Some(step) = arrow(&text)
+            && !ctrl
+            && !alt
+        {
+            // the arrow keys nudge the selection; with nothing selected they scroll the page
+            let nudged = PageFrame::of(&mut state.ctl.shell).is_some_and(|frame| {
+                let moves = !frame.selection.is_empty() && frame.facts.editable && !typing;
+                Pointer::nudge(&mut state.ctl.shell, &frame, step, shift, typing);
+                moves
+            });
+            if nudged {
+                sync(&window, &mut state);
+            }
+            return nudged;
+        }
         let Some(press) = keymap::pressed(&text, ctrl, shift, alt) else {
             return false;
         };
@@ -298,6 +393,92 @@ fn wire(window: &MainWindow, state: &Rc<RefCell<State>>) {
     });
 }
 
+/// The direction an arrow key's text is, as -1, 0 or 1 on each axis.
+fn arrow(text: &str) -> Option<(f64, f64)> {
+    match text {
+        "\u{F702}" => Some((-1.0, 0.0)),
+        "\u{F703}" => Some((1.0, 0.0)),
+        "\u{F700}" => Some((0.0, -1.0)),
+        "\u{F701}" => Some((0.0, 1.0)),
+        _ => None,
+    }
+}
+
+/// What the pointer did on the page. Gives whether the commands it carried out may have
+/// changed anything beyond the marks over the page (then the whole window is written again),
+/// and whether the right-click menu is to open.
+fn pointer_event(
+    state: &mut State,
+    event: PageEvent,
+    at: Point,
+    modifiers: Modifiers,
+) -> (bool, bool) {
+    let State {
+        ctl,
+        pointer,
+        cursor,
+        ..
+    } = state;
+    let shell = &mut ctl.shell;
+    let Some(frame) = PageFrame::of(shell) else {
+        return (false, false);
+    };
+    let editable = frame.facts.editable;
+    let selecting = frame.tool == Tool::Select;
+    if !editable {
+        pointer.cancel();
+    }
+    match event {
+        PageEvent::Leave => {
+            pointer.leave();
+            (false, false)
+        }
+        PageEvent::Hover => {
+            let shape = if pointer.gesture == Gesture::Idle {
+                let active = pointer.hover_wanted(&frame);
+                pointer.hover_at(&frame, at, active)
+            } else {
+                pointer.drag_to(at)
+            };
+            *cursor = match (editable, selecting) {
+                (false, _) => None,
+                (true, false) => Some(Cursor::Crosshair),
+                (true, true) => shape,
+            };
+            (false, false)
+        }
+        PageEvent::Press if editable => {
+            if selecting {
+                pointer.press(shell, &frame, at, modifiers);
+            } else {
+                pointer.draw_start(&frame, at);
+            }
+            (true, false)
+        }
+        PageEvent::Release if editable => {
+            if selecting {
+                pointer.release(shell, &frame, modifiers);
+            } else {
+                let drawn = matches!(pointer.gesture, Gesture::Draw { to: Some(_), .. });
+                pointer.release(shell, &frame, Modifiers::default());
+                if !drawn {
+                    Pointer::tool_click(shell, &frame, at);
+                }
+            }
+            (true, false)
+        }
+        PageEvent::Secondary if editable && selecting => {
+            Pointer::secondary_click(shell, &frame, at);
+            (true, true)
+        }
+        PageEvent::Double if editable && selecting => {
+            Pointer::double_click(shell, &frame);
+            (true, false)
+        }
+        _ => (false, false),
+    }
+}
+
 /// Write the window's size down, for the next run.
 fn keep_window(window: &MainWindow, state: &mut State) {
     let size = window
@@ -314,7 +495,7 @@ fn carry_out(window: &MainWindow, state: &mut State) {
     for effect in state.ctl.take_effects() {
         match effect {
             Effect::Fit(fit) => state.fit = Some(fit),
-            Effect::CancelPointer => {}
+            Effect::CancelPointer => state.pointer.cancel(),
             Effect::ToggleFullScreen => {
                 let full = window.window().is_fullscreen();
                 window.window().set_fullscreen(!full);
@@ -322,7 +503,10 @@ fn carry_out(window: &MainWindow, state: &mut State) {
             Effect::CloseWindow => {
                 let _ = window.hide();
             }
-            Effect::ThemeChanged => state.icons.clear(),
+            Effect::ThemeChanged => {
+                state.icons.clear();
+                state.menu_sig = None;
+            }
         }
     }
 }
@@ -331,15 +515,18 @@ fn carry_out(window: &MainWindow, state: &mut State) {
 fn sync(window: &MainWindow, state: &mut State) {
     carry_out(window, state);
     fit_page(window, state);
+    state.ctl.open_wanted_dialogs();
     dialogs(window, state);
     if let Some(title) = state.ctl.new_title() {
         window.set_window_title(title.into());
     }
     colors(window, state);
     menu_bar(window, state);
+    tab_strip(window, state);
     toolbars(window, state);
     status_bar(window, state);
     page(window, state);
+    overlay(window, state);
     carry_out(window, state);
 }
 
@@ -460,11 +647,17 @@ fn icon(state: &mut State, action: Action, size: IconSize) -> Image {
 
 /// The text of a menu line: the name, a tick for a switch that is on, the keys after a tab
 /// (which Windows sets in a column of its own).
+/// A name for a native menu line: Windows reads `&` there as the mark of a hot key, so a real one
+/// is doubled.
+fn menu_text(text: &str) -> String {
+    text.replace('&', "&&")
+}
+
 fn menu_title(state: &State, action: Action) -> String {
     let mut title = match state.ctl.checked(action) {
-        Some(true) => format!("✔ {}", action.label()),
-        Some(false) => format!("    {}", action.label()),
-        None => action.label(),
+        Some(true) => format!("✔ {}", menu_text(&action.label())),
+        Some(false) => format!("    {}", menu_text(&action.label())),
+        None => menu_text(&action.label()),
     };
     if let Some(chord) = action.shortcuts().first() {
         title.push('\t');
@@ -483,17 +676,38 @@ fn list_item(title: impl Into<SharedString>, enabled: bool) -> ListItem {
 /// The lines of the menu bar: every slot, the recent files and the open documents.
 fn menu_bar(window: &MainWindow, state: &mut State) {
     let slots = state.slots.clone();
+    let titles: Vec<(String, bool)> = slots
+        .iter()
+        .map(|action| (menu_title(state, *action), state.ctl.enabled(*action)))
+        .collect();
+    let recent = state.ctl.shell.recent();
+    let mut signature = titles.clone();
+    signature.extend(recent.iter().map(|path| (path.display().to_string(), true)));
+    signature.extend(
+        state
+            .ctl
+            .shell
+            .labels()
+            .into_iter()
+            .map(|label| (label, true)),
+    );
+    // the Window menu ticks the current document
+    signature.push((format!("{:?}", state.ctl.shell.current_index()), true));
+    if state.menu_sig.as_ref() == Some(&signature) {
+        return;
+    }
+    state.menu_sig = Some(signature);
     let items: Vec<MenuSlot> = slots
         .into_iter()
-        .map(|action| MenuSlot {
-            title: menu_title(state, action).into(),
-            enabled: state.ctl.enabled(action),
+        .zip(titles)
+        .map(|(action, (title, enabled))| MenuSlot {
+            title: title.into(),
+            enabled,
             icon: icon(state, action, IconSize::Menu),
         })
         .collect();
     window.set_items(ModelRc::new(VecModel::from(items)));
 
-    let recent = state.ctl.shell.recent();
     let recent: Vec<ListItem> = if recent.is_empty() {
         vec![list_item("(empty)", false)]
     } else {
@@ -505,7 +719,7 @@ fn menu_bar(window: &MainWindow, state: &mut State) {
                     || path.display().to_string(),
                     |name| name.to_string_lossy().into_owned(),
                 );
-                list_item(format!("{} {name}", slot + 1), true)
+                list_item(menu_text(&format!("{} {name}", slot + 1)), true)
             })
             .collect()
     };
@@ -527,11 +741,51 @@ fn menu_bar(window: &MainWindow, state: &mut State) {
                 } else {
                     "    "
                 };
-                list_item(format!("{mark}{} {name}", index + 1), true)
+                list_item(menu_text(&format!("{mark}{} {name}", index + 1)), true)
             })
             .collect()
     };
     window.set_documents(ModelRc::new(VecModel::from(documents)));
+}
+
+/// The strip of open documents: a row of tabs or a list, as Settings says.
+fn tab_strip(window: &MainWindow, state: &mut State) {
+    let current = state.ctl.shell.current_index();
+    let pdf_icon = icon(state, Action::ImportPages, IconSize::Menu);
+    let picture_icon = icon(state, Action::AddImageFile, IconSize::Menu);
+    let tabs: Vec<TabItem> = state
+        .ctl
+        .shell
+        .docs()
+        .iter()
+        .enumerate()
+        .map(|(index, open)| {
+            let name = open.name();
+            TabItem {
+                title: if open.document.dirty() {
+                    format!("● {name}")
+                } else {
+                    name
+                }
+                .into(),
+                current: current == Some(index),
+                icon: if open.image.is_some() {
+                    picture_icon.clone()
+                } else {
+                    pdf_icon.clone()
+                },
+            }
+        })
+        .collect();
+    let room = window
+        .window()
+        .size()
+        .to_logical(window.window().scale_factor())
+        .width;
+    let width = tabs::tab_width(room, tabs.len());
+    window.set_tab_width(width);
+    window.set_tabs_vertical(state.ctl.tabs_layout == tabs::TabsLayout::Vertical);
+    window.set_tabs(ModelRc::new(VecModel::from(tabs)));
 }
 
 /// One row of the toolbar from its entries.
@@ -664,8 +918,21 @@ fn page(window: &MainWindow, state: &mut State) {
         window.set_page_width(0.0);
         window.set_page_height(0.0);
         window.set_page_error(SharedString::default());
+        state.pointer.cancel();
+        state.pointer.leave();
         return;
     };
+    // another document or page: what the pointer was doing does not carry over
+    let shown = state
+        .ctl
+        .shell
+        .current()
+        .map(|open| (open.document.id().0, facts.index));
+    if state.pointer_page != shown {
+        state.pointer_page = shown;
+        state.pointer.cancel();
+        state.pointer.leave();
+    }
     let zoom = state.ctl.shell.zoom();
     let scale = window.window().scale_factor();
     window.set_page_width((facts.size.0 * zoom).ceil() as f32);
@@ -702,5 +969,90 @@ fn page(window: &MainWindow, state: &mut State) {
     }
     if let Some((_, image)) = &state.page {
         window.set_page_image(image.clone());
+    }
+}
+
+/// The pointer shape of the page for the window.
+fn page_cursor(cursor: Option<Cursor>) -> PageCursor {
+    match cursor {
+        None => PageCursor::Normal,
+        Some(Cursor::Move) => PageCursor::Move,
+        Some(Cursor::Grabbing) => PageCursor::Grabbing,
+        Some(Cursor::PointingHand) => PageCursor::Hand,
+        Some(Cursor::Crosshair) => PageCursor::Cross,
+        Some(Cursor::Resize(ResizeCursor::Vertical)) => PageCursor::Vertical,
+        Some(Cursor::Resize(ResizeCursor::Horizontal)) => PageCursor::Horizontal,
+        Some(Cursor::Resize(ResizeCursor::DiagonalDown)) => PageCursor::DiagonalDown,
+        Some(Cursor::Resize(ResizeCursor::DiagonalUp)) => PageCursor::DiagonalUp,
+    }
+}
+
+/// What lies over the page: search hits, selection boxes, handles, a line being drawn. Written
+/// again while the pointer moves, so it touches nothing else of the window.
+fn overlay(window: &MainWindow, state: &mut State) {
+    window.set_page_cursor(page_cursor(state.cursor));
+    let Some(frame) = PageFrame::of(&mut state.ctl.shell) else {
+        window.set_marks(ModelRc::default());
+        return;
+    };
+    let page = (
+        frame.facts.size.0 * frame.zoom,
+        frame.facts.size.1 * frame.zoom,
+    );
+    let what = state.pointer.overlay(&frame, state.modifiers);
+    // a ghost cuts its part out of the page picture, whose pixels are not the window's
+    let ratio = state.page.as_ref().map_or(1.0, |(_, image)| {
+        f64::from(image.size().width) / page.0.max(1.0)
+    });
+    let marks: Vec<ui::Mark> = marks::marks(&what, page)
+        .into_iter()
+        .map(|mark| {
+            let (kind, rect) = (mark.kind, mark.rect);
+            let (x, y, w, h) = match (kind, mark.line) {
+                (MarkKind::DrawLine, Some(_)) => (0.0, 0.0, page.0, page.1),
+                _ => (rect.left, rect.top, rect.width(), rect.height()),
+            };
+            let clip = mark.source.map_or([0; 4], |source| {
+                let pixel = |value: f64| (value * ratio).round() as i32;
+                [
+                    pixel(source.left),
+                    pixel(source.top),
+                    pixel(source.width()).max(1),
+                    pixel(source.height()).max(1),
+                ]
+            });
+            let path = mark.line.map_or_else(String::new, |(a, b)| {
+                format!("M {} {} L {} {}", a.x, a.y, b.x, b.y)
+            });
+            ui::Mark {
+                kind: ui_kind(kind),
+                x: x as f32,
+                y: y as f32,
+                w: w as f32,
+                h: h as f32,
+                clip_x: clip[0],
+                clip_y: clip[1],
+                clip_w: clip[2],
+                clip_h: clip[3],
+                path: path.into(),
+            }
+        })
+        .collect();
+    window.set_marks(ModelRc::new(VecModel::from(marks)));
+}
+
+fn ui_kind(kind: MarkKind) -> ui::MarkKind {
+    match kind {
+        MarkKind::Find => ui::MarkKind::Find,
+        MarkKind::FindCurrent => ui::MarkKind::FindCurrent,
+        MarkKind::Hover => ui::MarkKind::Hover,
+        MarkKind::Many => ui::MarkKind::Many,
+        MarkKind::All => ui::MarkKind::All,
+        MarkKind::Single => ui::MarkKind::Single,
+        MarkKind::Handle => ui::MarkKind::Handle,
+        MarkKind::Band => ui::MarkKind::Band,
+        MarkKind::DrawRect => ui::MarkKind::DrawRect,
+        MarkKind::DrawLine => ui::MarkKind::DrawLine,
+        MarkKind::Ghost => ui::MarkKind::Ghost,
     }
 }

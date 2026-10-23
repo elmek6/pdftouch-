@@ -41,6 +41,67 @@ export enum UnsavedAnswer {
     cancel,
 }
 
+/// What the pointer did on the page (`gesture::Pointer` decides what that means).
+export enum PageEvent {
+    press,
+    release,
+    hover,
+    leave,
+    secondary,
+    double,
+}
+
+/// The pointer shape the page wants (`gesture::Cursor`).
+export enum PageCursor {
+    normal,
+    move,
+    grabbing,
+    hand,
+    cross,
+    vertical,
+    horizontal,
+    diagonal-down,
+    diagonal-up,
+}
+
+/// What a mark over the page looks like (`marks::MarkKind`).
+export enum MarkKind {
+    find,
+    find-current,
+    hover,
+    many,
+    all,
+    single,
+    handle,
+    band,
+    draw-rect,
+    draw-line,
+    ghost,
+}
+
+/// One thing painted over the page: its place in view pixels from the page's corner.
+export struct Mark {
+    kind: MarkKind,
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    // a ghost shows this part of the page picture, in the picture's own pixels
+    clip-x: int,
+    clip-y: int,
+    clip-w: int,
+    clip-h: int,
+    // a line being drawn: SVG path commands over the whole page
+    path: string,
+}
+
+/// One open document in the strip of tabs.
+export struct TabItem {
+    title: string,
+    current: bool,
+    icon: image,
+}
+
 /// The colours of the look, set by Rust from `theme::Palette`.
 export global Colors {
     in property <bool> dark: false;
@@ -171,6 +232,118 @@ component BarButton inherits Rectangle {
     accessible-action-default => {
         root.clicked();
     }
+}
+
+/// One mark over the page: a search hit, a selection box, a handle, the band, a ghost.
+component MarkView inherits Rectangle {
+    in property <Mark> mark;
+    in property <image> page;
+    in property <length> page-width;
+    in property <length> page-height;
+    x: mark.x;
+    y: mark.y;
+    width: mark.w;
+    height: mark.h;
+    background: mark.kind == MarkKind.find ? #ffe60059 : mark.kind == MarkKind.find-current ? #ff960078 : mark.kind == MarkKind.many || mark.kind == MarkKind.band ? Colors.accent.with-alpha(0.08) : mark.kind == MarkKind.single ? Colors.accent.with-alpha(0.11) : mark.kind == MarkKind.handle ? Colors.accent : transparent;
+    border-width: mark.kind == MarkKind.hover || mark.kind == MarkKind.many || mark.kind == MarkKind.all || mark.kind == MarkKind.single || mark.kind == MarkKind.handle || mark.kind == MarkKind.band || mark.kind == MarkKind.draw-rect ? 1px : 0px;
+    border-color: mark.kind == MarkKind.hover ? Colors.accent.with-alpha(0.6) : mark.kind == MarkKind.handle ? white : mark.kind == MarkKind.band || mark.kind == MarkKind.draw-rect ? black : Colors.accent;
+
+    if mark.kind == MarkKind.ghost: Image {
+        source: root.page;
+        source-clip-x: mark.clip-x;
+        source-clip-y: mark.clip-y;
+        source-clip-width: mark.clip-w;
+        source-clip-height: mark.clip-h;
+        image-fit: fill;
+        opacity: 0.55;
+        width: parent.width;
+        height: parent.height;
+    }
+    if mark.kind == MarkKind.draw-line: Path {
+        commands: mark.path;
+        stroke: black;
+        stroke-width: 1px;
+        viewbox-width: root.page-width / 1px;
+        viewbox-height: root.page-height / 1px;
+        width: parent.width;
+        height: parent.height;
+    }
+}
+
+/// One tab of the strip of documents: a row's tab or a line of the list on the left.
+component TabCell inherits Rectangle {
+    in property <TabItem> entry;
+    in property <bool> vertical;
+    callback picked();
+    callback closed();
+    height: vertical ? 34px : 28px;
+    border-radius: 3px;
+    background: entry.current ? (vertical ? Colors.selected : Colors.input) : cell.has-hover ? Colors.hover : transparent;
+    cell := TouchArea {
+        clicked => {
+            root.picked();
+        }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.up && event.button == PointerEventButton.middle) {
+                root.closed();
+            }
+        }
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.vertical ? 3px : parent.width;
+        height: root.vertical ? parent.height : 2px;
+        background: Colors.accent;
+        visible: root.entry.current;
+    }
+
+    HorizontalLayout {
+        padding-left: root.vertical ? 12px : 8px;
+        padding-right: 4px;
+        spacing: 6px;
+        Image {
+            source: root.entry.icon;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+        }
+
+        Text {
+            text: root.entry.title;
+            overflow: elide;
+            vertical-alignment: center;
+            color: Colors.text;
+            font-size: 13px;
+            horizontal-stretch: 1;
+        }
+
+        Rectangle {
+            width: 20px;
+            visible: !root.vertical || cell.has-hover || root.entry.current;
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                border-radius: 3px;
+                background: close-area.has-hover ? Colors.pressed : transparent;
+                Text {
+                    text: "×";
+                    color: Colors.text;
+                    font-size: 15px;
+                }
+            }
+
+            close-area := TouchArea {
+                clicked => {
+                    root.closed();
+                }
+            }
+        }
+    }
+
+    accessible-role: tab;
+    accessible-label: root.entry.title;
 }
 
 /// A question with three answers, over everything.
@@ -327,6 +500,30 @@ export component MainWindow inherits Window {
     in property <string> welcome;
     out property <length> area-width: page-view.visible-width;
     out property <length> area-height: page-view.visible-height;
+    in property <[Mark]> marks;
+    in property <PageCursor> page-cursor;
+    // what the pointer did, where on the page (from its corner), and shift, control, alt
+    callback page-event(PageEvent, length, length, bool, bool, bool) -> bool;
+    // Ctrl + wheel, by how much the wheel turned
+    callback page-zoom(length);
+    // the window or the page area changed size: what depends on it is made again
+    callback layout-changed();
+    changed width => {
+        root.layout-changed();
+    }
+    changed area-width => {
+        root.layout-changed();
+    }
+    changed area-height => {
+        root.layout-changed();
+    }
+
+    // the open documents as tabs
+    in property <[TabItem]> tabs;
+    in property <bool> tabs-vertical;
+    in property <length> tab-width: 150px;
+    callback tab-picked(int);
+    callback tab-closed(int);
 
     // status bar
     in property <string> status;
@@ -881,7 +1078,10 @@ export component MainWindow inherits Window {
     }
     // </menubar>
 
-    FocusScope {
+    key-scope := FocusScope {
+        init => {
+            self.focus();
+        }
         capture-key-pressed(event) => {
             if root.key(event.text, event.modifiers.control || event.modifiers.meta, event.modifiers.shift, event.modifiers.alt, root.typing) {
                 return accept;
@@ -961,46 +1161,237 @@ export component MainWindow inherits Window {
                 background: Colors.bar-line;
             }
 
-            // the page
+            // the tabs along the top
             Rectangle {
-                background: Colors.page-area;
-                page-view := ScrollView {
-                    content-width: max(self.visible-width, root.page-width + 48px);
-                    content-height: max(self.visible-height, root.page-height + 48px);
-                    Rectangle {
-                        width: parent.content-width;
-                        height: parent.content-height;
+                background: Colors.window;
+                height: root.tabs.length > 0 && !root.tabs-vertical ? 32px : 0px;
+                clip: true;
+                Flickable {
+                    content-width: root.tabs.length * (root.tab-width + 1px) + 4px;
+                    HorizontalLayout {
+                        padding: 2px;
+                        spacing: 1px;
+                        alignment: start;
+                        for tab[index] in root.tabs: TabCell {
+                            width: root.tab-width;
+                            entry: tab;
+                            vertical: false;
+                            picked => {
+                                root.tab-picked(index);
+                            }
+                            closed => {
+                                root.tab-closed(index);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // the page, with the list of tabs beside it when they are a list
+            HorizontalLayout {
+                Rectangle {
+                    background: Colors.window;
+                    width: root.tabs.length > 0 && root.tabs-vertical ? 190px : 0px;
+                    clip: true;
+                    Flickable {
+                        content-height: root.tabs.length * 36px + 4px;
+                        VerticalLayout {
+                            padding: 2px;
+                            spacing: 2px;
+                            alignment: start;
+                            for tab[index] in root.tabs: TabCell {
+                                entry: tab;
+                                vertical: true;
+                                picked => {
+                                    root.tab-picked(index);
+                                }
+                                closed => {
+                                    root.tab-closed(index);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    background: Colors.page-area;
+                    page-view := ScrollView {
+                        content-width: max(self.visible-width, root.page-width + 48px);
+                        content-height: max(self.visible-height, root.page-height + 48px);
                         Rectangle {
-                            x: max(24px, (parent.width - root.page-width) / 2);
-                            y: 24px;
-                            width: root.page-width;
-                            height: root.page-height;
-                            background: white;
-                            visible: root.has-document;
-                            Image {
-                                source: root.page-image;
-                                width: parent.width;
-                                height: parent.height;
-                                image-fit: fill;
+                            width: parent.content-width;
+                            height: parent.content-height;
+                            sheet := Rectangle {
+                                x: max(24px, (parent.width - root.page-width) / 2);
+                                y: 24px;
+                                width: root.page-width;
+                                height: root.page-height;
+                                background: white;
+                                visible: root.has-document;
+                                Image {
+                                    source: root.page-image;
+                                    width: parent.width;
+                                    height: parent.height;
+                                    image-fit: fill;
+                                }
+
+                                Text {
+                                    text: root.page-error;
+                                    color: Colors.error;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    wrap: word-wrap;
+                                    width: parent.width - 24px;
+                                }
+
+                                for mark in root.marks: MarkView {
+                                    mark: mark;
+                                    page: root.page-image;
+                                    page-width: root.page-width;
+                                    page-height: root.page-height;
+                                }
                             }
 
                             Text {
-                                text: root.page-error;
-                                color: Colors.error;
+                                visible: !root.has-document;
+                                text: root.welcome;
+                                color: Colors.text-weak;
                                 horizontal-alignment: center;
-                                vertical-alignment: center;
-                                wrap: word-wrap;
-                                width: parent.width - 24px;
+                                y: 80px;
+                                width: parent.width;
                             }
-                        }
 
-                        Text {
-                            visible: !root.has-document;
-                            text: root.welcome;
-                            color: Colors.text-weak;
-                            horizontal-alignment: center;
-                            y: 80px;
-                            width: parent.width;
+                            // <contextmenu>
+                            context-area := ContextMenuArea {
+                                Menu {
+                                    MenuItem {
+                                        title: root.items[37].title;
+                                        enabled: root.items[37].enabled;
+                                        icon: root.items[37].icon;
+                                        activated => { root.command(37); }
+                                    }
+                                    MenuItem {
+                                        title: root.items[38].title;
+                                        enabled: root.items[38].enabled;
+                                        icon: root.items[38].icon;
+                                        activated => { root.command(38); }
+                                    }
+                                    MenuSeparator {}
+                                    MenuItem {
+                                        title: root.items[30].title;
+                                        enabled: root.items[30].enabled;
+                                        icon: root.items[30].icon;
+                                        activated => { root.command(30); }
+                                    }
+                                    MenuSeparator {}
+                                    MenuItem {
+                                        title: root.items[13].title;
+                                        enabled: root.items[13].enabled;
+                                        icon: root.items[13].icon;
+                                        activated => { root.command(13); }
+                                    }
+                                    MenuItem {
+                                        title: root.items[14].title;
+                                        enabled: root.items[14].enabled;
+                                        icon: root.items[14].icon;
+                                        activated => { root.command(14); }
+                                    }
+                                    MenuItem {
+                                        title: root.items[15].title;
+                                        enabled: root.items[15].enabled;
+                                        icon: root.items[15].icon;
+                                        activated => { root.command(15); }
+                                    }
+                                    MenuSeparator {}
+                                    MenuItem {
+                                        title: root.items[16].title;
+                                        enabled: root.items[16].enabled;
+                                        icon: root.items[16].icon;
+                                        activated => { root.command(16); }
+                                    }
+                                    MenuSeparator {}
+                                    MenuItem {
+                                        title: root.items[25].title;
+                                        enabled: root.items[25].enabled;
+                                        icon: root.items[25].icon;
+                                        activated => { root.command(25); }
+                                    }
+                                    Menu {
+                                        title: "Add Graphics";
+                                        MenuItem {
+                                            title: root.items[26].title;
+                                            enabled: root.items[26].enabled;
+                                            icon: root.items[26].icon;
+                                            activated => { root.command(26); }
+                                        }
+                                        MenuItem {
+                                            title: root.items[27].title;
+                                            enabled: root.items[27].enabled;
+                                            icon: root.items[27].icon;
+                                            activated => { root.command(27); }
+                                        }
+                                    }
+                                    Menu {
+                                        title: "Add Image";
+                                        MenuItem {
+                                            title: root.items[28].title;
+                                            enabled: root.items[28].enabled;
+                                            icon: root.items[28].icon;
+                                            activated => { root.command(28); }
+                                        }
+                                        MenuItem {
+                                            title: root.items[29].title;
+                                            enabled: root.items[29].enabled;
+                                            icon: root.items[29].icon;
+                                            activated => { root.command(29); }
+                                        }
+                                    }
+                                    MenuSeparator {}
+                                    MenuItem {
+                                        title: root.items[43].title;
+                                        enabled: root.items[43].enabled;
+                                        icon: root.items[43].icon;
+                                        activated => { root.command(43); }
+                                    }
+                                }
+                            }
+                            // </contextmenu>
+
+                            page-touch := TouchArea {
+                                width: parent.width;
+                                height: parent.height;
+                                enabled: root.has-document;
+                                mouse-cursor: root.page-cursor == PageCursor.move ? MouseCursor.move : root.page-cursor == PageCursor.grabbing ? MouseCursor.grabbing : root.page-cursor == PageCursor.hand ? MouseCursor.pointer : root.page-cursor == PageCursor.cross ? MouseCursor.crosshair : root.page-cursor == PageCursor.vertical ? MouseCursor.ns-resize : root.page-cursor == PageCursor.horizontal ? MouseCursor.ew-resize : root.page-cursor == PageCursor.diagonal-down ? MouseCursor.nwse-resize : root.page-cursor == PageCursor.diagonal-up ? MouseCursor.nesw-resize : MouseCursor.default;
+                                pointer-event(event) => {
+                                    if (event.kind == PointerEventKind.move) {
+                                        root.page-event(PageEvent.hover, self.mouse-x - sheet.x, self.mouse-y - sheet.y, event.modifiers.shift, event.modifiers.control, event.modifiers.alt);
+                                    } else if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                        key-scope.focus();
+                                        root.page-event(PageEvent.press, self.mouse-x - sheet.x, self.mouse-y - sheet.y, event.modifiers.shift, event.modifiers.control, event.modifiers.alt);
+                                    } else if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left) {
+                                        root.page-event(PageEvent.release, self.mouse-x - sheet.x, self.mouse-y - sheet.y, event.modifiers.shift, event.modifiers.control, event.modifiers.alt);
+                                    } else if (event.kind == PointerEventKind.up && event.button == PointerEventButton.right) {
+                                        if (root.page-event(PageEvent.secondary, self.mouse-x - sheet.x, self.mouse-y - sheet.y, event.modifiers.shift, event.modifiers.control, event.modifiers.alt)) {
+                                            context-area.show({ x: self.mouse-x, y: self.mouse-y });
+                                        }
+                                    }
+                                }
+                                double-clicked => {
+                                    root.page-event(PageEvent.double, self.mouse-x - sheet.x, self.mouse-y - sheet.y, false, false, false);
+                                }
+                                scroll-event(event) => {
+                                    if (event.modifiers.control) {
+                                        root.page-zoom(event.delta-y);
+                                        return accept;
+                                    }
+                                    return reject;
+                                }
+                                changed has-hover => {
+                                    if (!self.has-hover) {
+                                        root.page-event(PageEvent.leave, 0px, 0px, false, false, false);
+                                    }
+                                }
+                            }
                         }
                     }
                 }
