@@ -1,0 +1,147 @@
+# SLINT_GECIS — arayüzü egui'den Slint'e taşıma planı (branch: `slint-gecis`)
+
+Başlangıç: 2026-10-23. Neden: egui Windows'ta "yerel" hissettirmiyor (kaydırma, metin girişi,
+menü, erişilebilirlik). Karar kullanıcıdan (2026-10-23). `main` egui ile çalışır kalır;
+bu branch **eşitliğe (parite) varmadan** `main`'e girmez.
+
+Bu dosya geçiş bitince `DURUM.md`'ye tek satıra özetlenip silinir.
+
+## Kapsam: ne değişir, ne değişmez
+
+Yalnızca **L4** (`pdftouch-app`). L0–L3 (çekirdek, pdf, doc, pdfium) ve yedi değişmez
+dokunulmaz. Katman kuralı geçerli: `slint` yalnızca L4'te (`tests/layers.rs > CONFINED`'a eklenir).
+
+Ölçü (2026-10-23, `pdftouch-app` toplam ~18.600 satır, testler dahil):
+
+| Durum | Dosyalar | Satır |
+|---|---|---|
+| **Olduğu gibi kalır** (egui bilmez) | `action`, `menu`, `shell` + `shell/*`, `view`, `thumbs`, `tabs`, `store`, `sysclip`, `winprint`, `printjob`, `render`, `shellreg`, `password` (mantık), `colour`, `icons`/`icons_data` | ~6.500 |
+| **Yeniden yazılır** (egui çizer) | `app.rs` 2691, `pageview.rs` 831, `printdialog.rs` 702, `dialogs.rs` 492, `panels.rs` 454, `theme.rs` (yalnız `apply/paint`) | ~5.200 |
+| **Test** (egui'li olanlar uyarlanır) | `tests/pageview.rs`, `panels.rs`, `theme.rs`, `printing.rs` (kısmen) | ~1.400 |
+
+Yani iş "her şeyi yeniden yaz" değil; ~5.200 satırlık çizim kabuğunu Slint'e çevirmek.
+Davranış kararı veren kod zaten `shell`/`view`/`thumbs` içinde ve pencere-siz test ediliyor.
+
+## Yöntem (hepsi için geçerli)
+
+1. **Yan yana**: egui ikilisi (`pdftouch`) çalışır kalır. Slint ikilisi `pdftouch-slint`
+   (aynı crate, ikinci `[[bin]]`) olarak büyür. Eşitlikte egui silinir, ad `pdftouch` olur.
+2. **Önce mantığı ayır, sonra çiz.** Her aşamada egui'ye bağlı mantık önce egui'siz modüle
+   çıkar (egui sürümü bozulmadan, testler yeşil), sonra Slint onu çizer.
+3. **Komut verisi tek kaynak kalır**: menü, araç çubuğu, kısayol, Help > Shortcuts hâlâ
+   `Action` listesinden okunur. `.slint` içine etiket/kısayol elle yazılmaz; Rust tarafı
+   modeli doldurur.
+4. **Her aşama sonu**: `Derle.bat` temiz, `tests/actions.rs` yeşil, program gerçekten açılıp
+   denenir (AGENTS "bitti" ölçütü), yerel commit (Türkçe). Aşama satırı bu dosyada işaretlenir.
+5. Çökmeme kuralları aynen: üretim kodunda `unwrap/expect/panic`, girdiye bağlı indeks yok.
+   Slint geri çağrılarında (`callback`) hata `Result` ile durum çubuğuna/diyaloğa gider.
+6. String anahtar yasağı: `.slint` ile Rust arasında ad ile bağlanan yerler (`in property`,
+   `callback`) dışında davranış belirleyen string yok; seçimler `enum` (Slint `enum` ↔ Rust
+   `enum` eşlemesi tek yerde).
+
+## Aşamalar
+
+### S0 — Dene-karar (go/no-go) · Durum: yok
+Amaç: büyük yatırımdan önce Slint'in bu uygulamaya yettiğini **küçük, atılabilir** bir
+denemeyle kanıtlamak. Çıktı `docs/` altında 10 satırlık bir karar notu (bu dosyanın sonuna).
+Yapılacak (scratchpad'de ya da branch'te `spike/` dışında bir şey bırakmadan):
+- `slint` + `slint-build` sürümünü seç; renderer: **software / femtovg / skia** arası
+  ölçerek seç (GPU'suz makinede ve eski Windows 10'da açılış, kaydırma akıcılığı, exe boyutu).
+- Menü çubuğu: Slint'in `MenuBar`'ı ile Foxit sırası; **dinamik** alt menü (Recent) ve
+  simgeli/kısayollu satır gerçekten olabiliyor mu? Olamıyorsa kendi `Menu` bileşenimiz (popup).
+- Kaydırılabilir sayfa görünümü: PDFium bitmap'i → `Image` (`SharedPixelBuffer`), üstünde
+  seçim kutuları, `PointerEvent`/`scroll-event` ile sürükleme, tutamaç, Ctrl+tekerlek zoom.
+- Sekme şeridi (yatay + dikey), kaydırmalı.
+- Türkçe klavye, IME, metin kutusu seçimi; yüksek DPI; koyu/açık tema.
+- Pencere kromu: **yerel başlık çubuğu** mu, kendi çizdiğimiz mi (şimdi kendi çiziyoruz; sekmeler
+  başlıkta). Karar kullanıcıya (aşağıda).
+- Ölç: açılış süresi, boş pencere RAM, exe boyutu, derleme süresi (egui ile karşılaştır → `DURUM.md > Maliyet`).
+Çıkış ölçütü: yukarıdakilerden **hiçbiri** "yapılamıyor" çıkmaz; çıkarsa ya kendi bileşenimizle
+çözülür ya da geçiş durdurulur (egui'de kalınır, bu branch silinir). Lisans notu eklenir.
+
+### S1 — Mantığı egui'den ayır · Durum: yok
+egui sürümü çalışır kalır; yalnızca refactor. `app.rs`'ten çıkacaklar (yeni egui'siz modül, ör. `ui_state/`):
+- Diyalog durumları: `AddText`, `EditObjectState`, `ColorState`, `SettingsState` + `apply_settings`,
+  `PageDialog`, `PrintDialog` içindeki hesap/doğrulama, `Answer`/`CloseTarget` akışı (`answer_unsaved`).
+- `perform(Action)` içindeki karar mantığı (`enabled`, `open_dialog`, `save_outcome`, kapatma,
+  parola sırası) — çizimden bağımsız bir `Controller`'a.
+- Kısayol eşlemesi: `Chord` ↔ tuş (`gui_key`/`modifiers` egui'ye özgü kalır; eşleme tablosu Slint için ayrı).
+- `PageView` içinden saf kısımlar (etkileşim durum makinesi: sürükle/boyutla/seçim kutusu) ayrılır;
+  egui'ye yalnızca "fare olayı → durum" ve "durum → çizgi" katmanı kalır.
+- `theme.rs`: `Palette/Metrics/Rgb` zaten saf; `apply/paint/bar_style` egui ucunda kalır.
+Çıkış: testler aynen yeşil (+ ayrılan mantık için pencere-siz testler), egui davranışı değişmedi.
+Bu aşama başlı başına değerli: egui'de de kalsak kod temizlenir.
+
+### S2 — Slint kabuğu · Durum: yok
+`pdftouch-slint` ikilisi: `build.rs` (`slint-build` + mevcut `winresource`), ana pencere,
+tema (açık/koyu `Palette` → Slint `global`), menü çubuğu + iki araç çubuğu + durum çubuğu
+(hepsi `Action` listesinden), dosya aç/kaydet (`rfd`), çoklu belge durumu, pencere boyutunun
+saklanması, komut satırı argümanları ("ile aç"), kapatırken kaydedilmemiş belge sorusu.
+Çıkış: belge açılır/kaydedilir; `tests/actions.rs` Slint ucu için de "her Ready komut bir
+yere bağlı" denetimi (menü modeli ↔ `Action`).
+
+### S3 — Sekmeler ve sayfa görünümü · Durum: yok
+En riskli aşama. Sekme şeridi (yatay/dikey, ayardan), sayfa bitmap'i (`page_version`
+önbellek anahtarı **aynen**, 4. değişmez), zoom/sığdır, seçim, taşıma, tutamaçla boyutlandırma,
+ekleme araçları (metin/çizgi/dikdörtgen), sağ tık menüsü, çift tık → Edit Object.
+Kaydırma: önce tek sayfa (egui ile eşdeğer), sonra **sürekli kaydırma** (egui'de "hazır
+kütüphane yok" diye ertelenmişti; Slint `Flickable` ile mümkün olabilir — S0 sonucuna bağlı).
+Çıkış: `tests/pageview.rs` karşılığı (gerçek PDFium ile fare akışı) Slint modelinde geçer; 1. ve 2.
+değişmez (nesne sırası, tek noktalı yol) yeniden doğrulanır.
+
+### S4 — Paneller · Durum: yok
+Küçük resimler (F3) ve özellik ağacı (F4): sürüklenebilir ayırıcı, satır düzenleme, seçim.
+Çıkış: `tests/panels.rs` karşılığı.
+
+### S5 — Diyaloglar · Durum: yok
+Unsaved, About (FatCow atfı!), Shortcuts, Password, Settings, Color, Add Text, Edit Object,
+Page diyalogları (sil, döndür, taşı, içe/dışa aktar, yerleşim, yeni sayfa), Print +
+Print Setup & Preview (önizleme = `Image`), yazdırma ilerlemesi. Modal davranış ve odak
+Slint'in `Dialog`/`PopupWindow` yetenekleriyle S0'da doğrulanan biçimde.
+Çıkış: her diyalog tek geri alma adımı davranışını korur (B4/3 testleri).
+
+### S6 — Pano, sürükle-bırak, kısayollar, cila · Durum: yok
+Pano tuşları (`keys.rs` + `sysclip.rs`, "yapıştırma sırası: PDFTouch nesneleri > görüntü > metin"),
+dosya sürükle-bırak, arama kutusu (+ Regex), Ctrl+G/Ctrl+F odak, tam ekran, kısayol tablosu,
+hover/pasif durumlar, ikon temaya göre tonlama (`Pixels::lifted`), yüksek DPI, erişilebilirlik adları.
+
+### S7 — Kesme ve temizlik · Durum: yok
+- Eşitlik listesi (aşağıda) tamamen işaretli.
+- egui ikilisi, `eframe` bağımlılığı, egui'li kod ve testler silinir; `pdftouch-slint` → `pdftouch`.
+- `tests/layers.rs`: `slint`, `slint-build`, `i-slint-*` → `CONFINED` (seviye 4); `eframe/egui/winit/wgpu/glow` kalır (artık kimse kullanmamalı).
+- **AGENTS.md güncellemesi** (kullanıcı kararı 2): "Arayüz: saf Rust — Slint (`.slint` + Rust), dosya
+  diyalogları `rfd`"; katman tablosu L4 satırı; "L4'ün içinde `app.rs` egui bilir" cümleleri; `lib.rs` belge yorumu.
+- `DURUM.md`: aşama satırı, Maliyet satırı (satır, derleme süresi, exe boyutu, RAM — egui'ye karşı), Bilinen sapmalar.
+- `Derle.bat` baştan sona, program elle denenir, `main`'e birleştirme **kullanıcı onayıyla**.
+
+## Eşitlik listesi (S7 öncesi hepsi işaretli olmalı)
+
+Foxit menü sırası ve tüm `Ready` komutlar · View/Edit kipi · çoklu belge + sekmeler (yatay/dikey) ·
+zoom/sığdır/tam ekran · nesne seçme/taşıma/boyutlandırma/sil/öne-arkaya/renk/opaklık · metin,
+çizgi, dikdörtgen, görüntü ekleme (dosya, pano) · sayfa işlemleri · geri al/yinele · küçük resimler ·
+özellik ağacı · arama (+Regex) · pano (nesne/metin/görüntü) · yazdırma ve önizleme · ayarlar
+(Explorer girdisi, PDF görüntüleyici, sekme yerleşimi) · parola · sürükle-bırak · açık/koyu tema ·
+pencere boyutunun saklanması · exe ikonu · Help > About/Shortcuts.
+
+## Riskler
+
+| Risk | Önlem |
+|---|---|
+| Sayfa görünümü Slint'te yavaş/zor (bitmap + üst katman) | S0'da ölçülür; kötüyse geçiş durur |
+| `MenuBar` simge/dinamik öğe desteği yetersiz | Kendi `PopupWindow` menümüz (veri yine `menu.rs`) |
+| Kendi çizilen başlık çubuğu (sürükleme, kenar boyutlandırma) | Yerel başlık çubuğuna dön (karar aşağıda) |
+| Lisans (GPLv3 / royalty-free masaüstü / ticari) | S0 notu; dağıtım düşünülüyorsa seçim yapılır, About'a atıf |
+| Derleme süresi/exe boyutu artar | S0'da ölçülüp `DURUM.md > Maliyet`'e yazılır |
+| Yeni bağımlılık indirme (`slint`) | Kullanıcı bu geçişi istedi; yalnızca crates.io, başka klasör/site yok |
+| Egui'li testlerin kaybı | Mantık S1'de pencere-siz testlere taşınır; yalnız çizim testleri yeniden yazılır |
+
+## Kullanıcıdan beklenen kararlar
+
+1. **Başlık çubuğu**: yerel Windows başlık çubuğu (öneri: basit, sağlam; sekmeler altında ayrı satır)
+   mı, şimdiki gibi kendi çizdiğimiz (sekmeler başlıkta) mı?
+2. **Lisans**: Slint'in GPLv3 / royalty-free masaüstü lisansı arasında seçim (S0 sonunda).
+3. S0 sonunda go/no-go onayı.
+
+## S0 karar notu
+
+_(S0 bitince buraya yazılır.)_
