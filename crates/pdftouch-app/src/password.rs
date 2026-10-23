@@ -1,8 +1,7 @@
-//! The window that asks for the password of a locked file, for Open and for Import Page(s).
+//! The window that asks for the password of a locked file, for Open and for Import Page(s):
+//! what it asks and what a try does. `dialogs` draws it.
 
 use std::path::PathBuf;
-
-use eframe::egui::{self, Id};
 
 use crate::shell::{OpenError, Shell, SourceFile};
 
@@ -31,9 +30,10 @@ pub enum Step {
 pub struct PasswordDialog {
     path: PathBuf,
     purpose: Purpose,
-    password: String,
+    /// What has been typed.
+    pub password: String,
     /// The last try was wrong.
-    again: bool,
+    pub again: bool,
     focused: bool,
 }
 
@@ -49,57 +49,22 @@ impl PasswordDialog {
         }
     }
 
-    /// Draw the window and act on the answer.
-    pub fn show(&mut self, ctx: &egui::Context, shell: &mut Shell) -> Step {
-        let name = self
-            .path
+    /// The file's name, as the window shows it.
+    pub fn file_name(&self) -> String {
+        self.path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let error_color = ctx.style().visuals.error_fg_color;
-        let mut answer = None;
-        let modal = egui::Modal::new(Id::new("password")).show(ctx, |ui| {
-            ui.set_width(380.0);
-            ui.heading("Password");
-            ui.add_space(6.0);
-            ui.label(format!("\"{name}\" is password protected."));
-            if self.again {
-                ui.colored_label(error_color, "Wrong password.");
-            }
-            ui.add_space(6.0);
-            let field = ui.add(
-                egui::TextEdit::singleline(&mut self.password)
-                    .password(true)
-                    .desired_width(f32::INFINITY),
-            );
-            if !self.focused {
-                field.request_focus();
-                self.focused = true;
-            }
-            let entered =
-                field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if ui.button("OK").clicked() || entered {
-                    answer = Some(true);
-                }
-                if ui.button("Cancel").clicked() {
-                    answer = Some(false);
-                }
-            });
-        });
-        if modal.should_close() && answer.is_none() {
-            answer = Some(false);
-        }
-        match answer {
-            None => Step::Asking,
-            Some(false) => Step::Done,
-            Some(true) => self.try_password(shell),
-        }
+            .unwrap_or_default()
+    }
+
+    /// `true` once, the first time the window is drawn after it opened or a try failed: the
+    /// password field should take the keyboard.
+    pub fn take_focus(&mut self) -> bool {
+        !std::mem::replace(&mut self.focused, true)
     }
 
     /// Use what was typed: a wrong password asks again, anything else ends the window.
-    fn try_password(&mut self, shell: &mut Shell) -> Step {
+    pub fn try_password(&mut self, shell: &mut Shell) -> Step {
         match self.purpose {
             Purpose::Open => match shell.open_with_password(&self.path, &self.password) {
                 Ok(said) => {

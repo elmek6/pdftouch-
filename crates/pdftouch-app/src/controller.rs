@@ -14,7 +14,7 @@ use pdftouch_core::pagerange::PageSize;
 use pdftouch_settings::Setting;
 
 use crate::action::{Action, Availability};
-use crate::dialogs::{PageDialog, PageKind};
+use crate::pagedialog::{PageDialog, PageKind};
 use crate::password::{PasswordDialog, Purpose};
 use crate::printdialog::PrintDialog;
 use crate::printjob::{PrintRequest, PrintRun, Step};

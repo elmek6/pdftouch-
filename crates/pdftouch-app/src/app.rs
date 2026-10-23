@@ -19,9 +19,9 @@ use crate::colour;
 use crate::controller::{
     AddTextAnswer, Answer, CloseTarget, Controller, Dialog, Effect, ICON_LICENSE, SHORTCUT_NOTES,
 };
-use crate::dialogs::PageKind;
 use crate::icons::{self, IconSize};
 use crate::menu::{CONTEXT_MENU, EDIT_BAR, Entry, Menu, STANDARD_BAR, Submenu, VIEW_BAR};
+use crate::pagedialog::PageKind;
 use crate::pageview::{Fit, PageView};
 use crate::panels::{Properties, Thumbnails};
 use crate::password::Step as PasswordStep;

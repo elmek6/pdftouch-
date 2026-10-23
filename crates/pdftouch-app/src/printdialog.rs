@@ -2,37 +2,26 @@
 //! measured picture of each sheet, in millimetres.
 //!
 //! The form's values are [`PrintForm`]'s and the arithmetic is `pdftouch-print`'s; this module
-//! only draws them and asks the printer what its paper is. Print Setup is the same window
-//! with a Save button: it keeps the choices and prints nothing.
+//! decides what the window does with them and knows no window library. `printdialog_ui` draws
+//! it. Print Setup is the same window with a Save button: it keeps the choices and prints nothing.
 
 use std::collections::HashMap;
 
-use eframe::egui::{
-    self, Align2, Color32, ColorImage, Id, Pos2, Rect, Sense, Stroke, StrokeKind, TextureHandle,
-    TextureOptions, Ui, Vec2,
-};
 use pdftouch_core::clipboard::DocumentId;
 use pdftouch_doc::PageVersion;
-use pdftouch_print::{
-    ARRANGE, RangeMode, Sheet, Subset, fmt_mm, layout, select_pages, with_copies,
-};
+use pdftouch_print::{Placement, RangeMode, Sheet, layout, select_pages, with_copies};
 
-use crate::printjob::{
-    DevField, DevMode, IMAGE_DPIS, PERCENTS, PrintForm, PrintRequest, ROTATIONS, Raster, Scaling,
-    capped_scale, rotation_label,
-};
+use crate::printjob::{DevField, DevMode, PrintForm, PrintRequest, Raster, capped_scale};
 use crate::render;
 use crate::shell::{PrintSource, Shell};
 use crate::winprint::{self, Caps};
 
 /// The preview's fixed size, like Foxit's: it always shows the whole sheet.
-const PREVIEW: Vec2 = Vec2::new(270.0, 300.0);
-/// Room left around the sheet for the dimension lines: left, top and right, bottom.
-const MARGIN: Vec2 = Vec2::new(46.0, 24.0);
-/// Room kept below the window's content for its title and its buttons.
-const CHROME: f32 = 90.0;
+pub const PREVIEW: (f32, f32) = (270.0, 300.0);
+/// Room left around the sheet for the dimension lines: left and right, top and bottom.
+pub const MARGIN: (f32, f32) = (46.0, 24.0);
 /// How many page pictures the preview keeps before it starts again.
-const KEPT: usize = 40;
+pub const KEPT: usize = 40;
 
 /// What the window ended with this frame.
 #[derive(Debug)]
@@ -49,7 +38,7 @@ pub enum Ended {
 
 /// What a page picture in the preview was made for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct Made {
+pub struct Made {
     document: DocumentId,
     version: PageVersion,
     page: usize,
@@ -58,20 +47,83 @@ struct Made {
     rotation: i32,
 }
 
+/// The sheets of one copy and the pages they hold, as the form says this frame.
+#[derive(Debug, Clone, Default)]
+pub struct Frame {
+    /// One entry per sheet.
+    pub sheets: Vec<Sheet>,
+    /// The pages the range selects, from zero.
+    pub pages: Vec<usize>,
+}
+
+/// The buttons under the preview.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SheetStep {
+    /// To the first sheet.
+    First,
+    /// One back.
+    Previous,
+    /// One on.
+    Next,
+    /// To the last sheet.
+    Last,
+}
+
+/// Where the paper sits in the preview: scale from points to screen units, the paper's top-left
+/// corner from the preview's, and its size.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PreviewFit {
+    /// Screen units per point of paper.
+    pub scale: f32,
+    /// Paper's top-left corner, from the top-left corner of the preview.
+    pub offset: (f32, f32),
+    /// Paper's size on screen.
+    pub size: (f32, f32),
+}
+
+impl PreviewFit {
+    /// Fit a sheet of this size (points) into the preview, centred, with room for its labels.
+    pub fn of(paper: (f64, f64)) -> Self {
+        let room = (PREVIEW.0 - MARGIN.0 * 2.0, PREVIEW.1 - MARGIN.1 * 2.0);
+        let (width, height) = (paper.0 as f32, paper.1 as f32);
+        let scale = if width > 0.0 && height > 0.0 {
+            (room.0 / width).min(room.1 / height).max(0.01)
+        } else {
+            0.01
+        };
+        let size = (width * scale, height * scale);
+        Self {
+            scale,
+            offset: (
+                MARGIN.0 + (room.0 - size.0) / 2.0,
+                MARGIN.1 + (room.1 - size.1) / 2.0,
+            ),
+            size,
+        }
+    }
+}
+
 /// The Print window and what has been chosen in it.
 pub struct PrintDialog {
-    setup: bool,
-    form: PrintForm,
-    source: PrintSource,
-    printers: Vec<String>,
+    /// Print Setup: keeps the choices, prints nothing.
+    pub setup: bool,
+    /// What has been chosen.
+    pub form: PrintForm,
+    /// The document as printing sees it.
+    pub source: PrintSource,
+    /// The installed printers.
+    pub printers: Vec<String>,
     /// Driver settings chosen in this window, by printer.
     modes: HashMap<String, DevMode>,
-    caps: Caps,
-    caps_error: Option<String>,
+    /// The chosen printer's paper.
+    pub caps: Caps,
+    /// Why the printer's paper could not be read.
+    pub caps_error: Option<String>,
     caps_stale: bool,
-    sheet: usize,
-    error: Option<String>,
-    pictures: HashMap<Made, TextureHandle>,
+    /// The sheet on view, from zero.
+    pub sheet: usize,
+    /// What the last try was refused for.
+    pub error: Option<String>,
 }
 
 impl PrintDialog {
@@ -100,8 +152,16 @@ impl PrintDialog {
             caps_stale: true,
             sheet: 0,
             error: None,
-            pictures: HashMap::new(),
         })
+    }
+
+    /// The window's title.
+    pub fn title(&self) -> &'static str {
+        if self.setup {
+            "Print Setup & Preview"
+        } else {
+            "Print"
+        }
     }
 
     /// Ask the printer about its paper again if the printer or its settings changed.
@@ -128,16 +188,63 @@ impl PrintDialog {
     }
 
     /// The sheets for one copy, with the pages they hold.
-    fn sheets(&self) -> (Vec<Sheet>, Vec<usize>) {
+    fn sheets(&self) -> Frame {
         let options = self.form.options();
         let pages = select_pages(self.source.sizes.len(), self.source.current, options);
         let sheets =
             layout(&self.source.sizes, &pages, self.caps.printable, options).unwrap_or_default();
-        (sheets, pages)
+        Frame { sheets, pages }
+    }
+
+    /// Start of a frame: the printer's paper is current, the sheets are laid out and the sheet
+    /// on view is one that exists.
+    pub fn begin_frame(&mut self) -> Frame {
+        self.refresh_caps();
+        let frame = self.sheets();
+        self.sheet = self.sheet.min(frame.sheets.len().saturating_sub(1));
+        frame
+    }
+
+    /// The message shown in the window: a refusal of its own, else the printer's.
+    pub fn message(&self) -> Option<&str> {
+        self.error
+            .as_ref()
+            .or(self.caps_error.as_ref())
+            .map(String::as_str)
+    }
+
+    /// Why Print cannot be pressed, or `None` when it can.
+    pub fn print_refusal(&self, frame: &Frame) -> Option<&'static str> {
+        if frame.pages.is_empty() {
+            Some("No pages to print in this selection")
+        } else if self.printers.is_empty() {
+            Some("No printer is installed")
+        } else {
+            None
+        }
+    }
+
+    /// Another printer was chosen: its paper is asked again.
+    pub fn choose_printer(&mut self, name: &str) {
+        if self.form.printer != name {
+            self.form.printer = name.to_owned();
+            self.caps_stale = true;
+        }
+    }
+
+    /// The first or last page of the range was changed: the range is on, and the other end
+    /// gives way so that first never passes last.
+    pub fn range_edited(&mut self, first_changed: bool) {
+        self.form.range_mode = RangeMode::Range;
+        if first_changed {
+            self.form.last = self.form.last.max(self.form.first);
+        } else {
+            self.form.first = self.form.first.min(self.form.last);
+        }
     }
 
     /// The driver's own window, then what it says about copies carried over to the form.
-    fn properties(&mut self) {
+    pub fn properties(&mut self) {
         let name = self.form.printer.clone();
         match winprint::driver_dialog(&name, self.modes.get(&name)) {
             Ok(Some(mode)) => {
@@ -156,76 +263,52 @@ impl PrintDialog {
         }
     }
 
-    /// Draw the window; the answer says whether it is still open.
-    pub fn show(&mut self, ctx: &egui::Context, shell: &mut Shell, error_color: Color32) -> Ended {
-        self.refresh_caps();
-        let (sheets, pages) = self.sheets();
-        self.sheet = self.sheet.min(sheets.len().saturating_sub(1));
-        let mut ended = Ended::Open;
-        let title = if self.setup {
-            "Print Setup & Preview"
-        } else {
-            "Print"
+    /// Move to another sheet of the preview.
+    pub fn step(&mut self, step: SheetStep, count: usize) {
+        let last = count.saturating_sub(1);
+        self.sheet = match step {
+            SheetStep::First => 0,
+            SheetStep::Previous => self.sheet.saturating_sub(1),
+            SheetStep::Next => (self.sheet + 1).min(last),
+            SheetStep::Last => last,
         };
-        let modal = egui::Modal::new(Id::new("print")).show(ctx, |ui| {
-            ui.heading(title);
-            ui.add_space(4.0);
-            // on a short screen the form scrolls and the buttons stay in sight
-            egui::ScrollArea::vertical()
-                .max_height((ctx.content_rect().height() - CHROME).max(200.0))
-                .auto_shrink([true, true])
-                .show(ui, |ui| {
-                    ui.horizontal_top(|ui| {
-                        ui.vertical(|ui| {
-                            ui.set_width(330.0);
-                            self.printer_group(ui);
-                            self.range_group(ui);
-                            self.handling_group(ui);
-                        });
-                        ui.vertical(|ui| self.preview_group(ui, ctx, shell, &sheets));
-                    });
-                });
-            if let Some(error) = self.error.as_ref().or(self.caps_error.as_ref()) {
-                ui.colored_label(error_color, error);
-            }
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                let can_print = !pages.is_empty();
-                if self.setup {
-                    if ui.button("Save").clicked() {
-                        ended = Ended::Saved;
-                    }
-                } else {
-                    let ready = can_print && !self.printers.is_empty();
-                    let button = ui.add_enabled(ready, egui::Button::new("Print"));
-                    let button = if !can_print {
-                        button.on_disabled_hover_text("No pages to print in this selection")
-                    } else if self.printers.is_empty() {
-                        button.on_disabled_hover_text("No printer is installed")
-                    } else {
-                        button
-                    };
-                    if button.clicked() {
-                        ended = self.request(&sheets);
-                    }
-                }
-                if ui.button("Cancel").clicked() {
-                    ended = Ended::Cancelled;
-                }
-            });
-        });
-        if modal.should_close() && matches!(ended, Ended::Open) {
-            ended = Ended::Cancelled;
-        }
-        if matches!(ended, Ended::Saved | Ended::Print(_)) {
-            self.form.keep(shell.store_mut());
-            shell.store().save();
-        }
-        ended
     }
 
-    /// What to print: the sheets of one copy repeated as the copies and collation say.
-    fn request(&mut self, sheets: &[Sheet]) -> Ended {
+    /// The page can be dragged where it is placed by hand: Auto-Center off, one page a sheet.
+    pub fn page_is_free(&self) -> bool {
+        !self.form.auto_center && self.form.per_sheet == 1
+    }
+
+    /// The page in the preview was dragged by this much (points on paper): the position
+    /// fields follow.
+    pub fn drag_by(&mut self, delta: (f64, f64), sheets: &[Sheet]) {
+        let (x, y) = sheets
+            .get(self.sheet)
+            .and_then(|sheet| sheet.placements.first())
+            .map_or((0.0, 0.0), |placement| (placement.rect.0, placement.rect.1));
+        let to_mm = |points: f64| points * 25.4 / 72.0;
+        self.form.position_mm = (
+            to_mm(x + delta.0).clamp(0.0, 2000.0),
+            to_mm(y + delta.1).clamp(0.0, 2000.0),
+        );
+    }
+
+    /// The document page the preview's size line speaks of.
+    pub fn reference_size(&self, sheets: &[Sheet]) -> (f64, f64) {
+        let reference = sheets
+            .get(self.sheet)
+            .and_then(|sheet| sheet.placements.first())
+            .map_or(self.source.current, |placement| placement.page);
+        self.source
+            .sizes
+            .get(reference)
+            .copied()
+            .unwrap_or((0.0, 0.0))
+    }
+
+    /// What the window ends with when Print is pressed: the sheets of one copy repeated as the
+    /// copies and collation say.
+    pub fn request(&mut self, sheets: &[Sheet]) -> Ended {
         if render::library().is_none() {
             self.error = Some("pdfium.dll was not found: pages cannot be printed.".to_owned());
             return Ended::Open;
@@ -247,456 +330,45 @@ impl PrintDialog {
         }))
     }
 
-    fn printer_group(&mut self, ui: &mut Ui) {
-        ui.group(|ui| {
-            ui.label(egui::RichText::new("Printer").strong());
-            ui.horizontal(|ui| {
-                ui.label("Name:");
-                let shown = if self.form.printer.is_empty() {
-                    "No printer installed".to_owned()
-                } else {
-                    self.form.printer.clone()
-                };
-                egui::ComboBox::from_id_salt("printer")
-                    .selected_text(shown)
-                    .width(190.0)
-                    .show_ui(ui, |ui| {
-                        for name in &self.printers {
-                            if ui
-                                .selectable_value(&mut self.form.printer, name.clone(), name)
-                                .changed()
-                            {
-                                self.caps_stale = true;
-                            }
-                        }
-                    });
-                let properties = ui
-                    .add_enabled(!self.form.printer.is_empty(), egui::Button::new("Properties…"))
-                    .on_hover_text(
-                        "The printer driver's own settings (paper, orientation, duplex, colour, tray)",
-                    );
-                if properties.clicked() {
-                    self.properties();
-                }
-            });
-        });
-    }
-
-    fn range_group(&mut self, ui: &mut Ui) {
-        let count = self.source.sizes.len().max(1);
-        let form = &mut self.form;
-        ui.group(|ui| {
-            ui.set_width(ui.available_width());
-            ui.label(egui::RichText::new("Print Range").strong());
-            ui.radio_value(&mut form.range_mode, RangeMode::All, "All");
-            ui.radio_value(
-                &mut form.range_mode,
-                RangeMode::Current,
-                format!("Current page ({})", self.source.current + 1),
-            );
-            ui.horizontal(|ui| {
-                ui.radio_value(&mut form.range_mode, RangeMode::Range, "Pages from");
-                let first = ui.add(egui::DragValue::new(&mut form.first).range(1..=count));
-                ui.label("to");
-                let last = ui.add(egui::DragValue::new(&mut form.last).range(1..=count));
-                if first.changed() || last.changed() {
-                    form.range_mode = RangeMode::Range;
-                    if first.changed() {
-                        form.last = form.last.max(form.first);
-                    } else {
-                        form.first = form.first.min(form.last);
-                    }
-                }
-            });
-            ui.horizontal(|ui| {
-                ui.label("Subset:");
-                egui::ComboBox::from_id_salt("subset")
-                    .selected_text(match form.subset {
-                        Subset::All => "All pages in range",
-                        Subset::Odd => "Odd pages only",
-                        Subset::Even => "Even pages only",
-                    })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut form.subset, Subset::All, "All pages in range");
-                        ui.selectable_value(&mut form.subset, Subset::Odd, "Odd pages only");
-                        ui.selectable_value(&mut form.subset, Subset::Even, "Even pages only");
-                    });
-                ui.checkbox(&mut form.reverse, "Reverse pages");
-            });
-        });
-    }
-
-    fn handling_group(&mut self, ui: &mut Ui) {
-        let form = &mut self.form;
-        ui.group(|ui| {
-            ui.set_width(ui.available_width());
-            ui.label(egui::RichText::new("Print Handling").strong());
-            egui::Grid::new("handling").num_columns(2).show(ui, |ui| {
-                ui.label("Copies:");
-                ui.horizontal(|ui| {
-                    ui.add(egui::DragValue::new(&mut form.copies).range(1..=999));
-                    ui.add_enabled(form.copies > 1, egui::Checkbox::new(&mut form.collate, "Collate"));
-                });
-                ui.end_row();
-
-                ui.label("Page Scaling:");
-                ui.horizontal(|ui| {
-                    scaling_box(ui, &mut form.scaling);
-                });
-                ui.end_row();
-
-                if let Some(file_dpi) = form.file_dpi {
-                    ui.label("Resolution:");
-                    ui.add_enabled_ui(form.scaling == Scaling::Actual, |ui| {
-                        resolution_box(ui, &mut form.resolution, file_dpi);
-                    })
-                    .response
-                    .on_hover_text(
-                        "With Actual Size: image pixels per inch on paper. More dpi prints the image smaller and sharper.",
-                    );
-                    ui.end_row();
-                }
-
-                ui.label("Page Arrange:");
-                egui::ComboBox::from_id_salt("arrange")
-                    .selected_text(arrange_label(form.per_sheet))
-                    .show_ui(ui, |ui| {
-                        for count in ARRANGE {
-                            ui.selectable_value(&mut form.per_sheet, count, arrange_label(count));
-                        }
-                    });
-                ui.end_row();
-
-                ui.label("Page Rotate:");
-                egui::ComboBox::from_id_salt("rotate")
-                    .selected_text(rotation_label(form.rotate))
-                    .show_ui(ui, |ui| {
-                        for degrees in ROTATIONS {
-                            ui.selectable_value(&mut form.rotate, degrees, rotation_label(degrees));
-                        }
-                    });
-                ui.end_row();
-
-                ui.label("");
-                ui.horizontal(|ui| {
-                    ui.checkbox(&mut form.auto_rotate, "Auto-Rotate");
-                    ui.checkbox(&mut form.auto_center, "Auto-Center");
-                });
-                ui.end_row();
-
-                let free = !form.auto_center && form.per_sheet == 1;
-                ui.label("Position:");
-                ui.horizontal(|ui| {
-                    ui.add_enabled_ui(free, |ui| {
-                        ui.label("X:");
-                        ui.add(
-                            egui::DragValue::new(&mut form.position_mm.0)
-                                .range(0.0..=2000.0)
-                                .speed(0.5)
-                                .max_decimals(1),
-                        );
-                        ui.label("Y:");
-                        ui.add(
-                            egui::DragValue::new(&mut form.position_mm.1)
-                                .range(0.0..=2000.0)
-                                .speed(0.5)
-                                .max_decimals(1),
-                        );
-                        ui.label("mm");
-                    });
-                })
-                .response
-                .on_hover_text(
-                    "Where the page goes on the paper (its top-left corner) when Auto-Center is off. \
-                     You can also drag it in the preview.",
-                );
-                ui.end_row();
-
-                ui.label("Print What:");
-                egui::ComboBox::from_id_salt("what")
-                    .selected_text(if form.annotations {
-                        "Document and Markups"
-                    } else {
-                        "Document"
-                    })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut form.annotations, true, "Document and Markups");
-                        ui.selectable_value(&mut form.annotations, false, "Document");
-                    });
-                ui.end_row();
-            });
-        });
-    }
-
-    fn preview_group(
-        &mut self,
-        ui: &mut Ui,
-        ctx: &egui::Context,
-        shell: &mut Shell,
-        sheets: &[Sheet],
-    ) {
-        ui.group(|ui| {
-            ui.label(egui::RichText::new("Preview").strong());
-            let (response, painter) = ui.allocate_painter(PREVIEW, Sense::click_and_drag());
-            let (paper_w, paper_h) = self.caps.paper;
-            let room = PREVIEW - MARGIN * 2.0;
-            let scale = (room.x / paper_w as f32)
-                .min(room.y / paper_h as f32)
-                .max(0.01);
-            let size = Vec2::new(paper_w as f32 * scale, paper_h as f32 * scale);
-            let origin = response.rect.min
-                + Vec2::new(
-                    MARGIN.x + (room.x - size.x) / 2.0,
-                    MARGIN.y + (room.y - size.y) / 2.0,
-                );
-            let paper = Rect::from_min_size(origin, size);
-            let ink = ui.visuals().text_color();
-            painter.rect_filled(
-                paper.translate(Vec2::splat(3.0)),
-                0.0,
-                Color32::from_black_alpha(50),
-            );
-            painter.rect_filled(paper, 0.0, Color32::WHITE);
-            painter.rect_stroke(
-                paper,
-                0.0,
-                Stroke::new(1.0_f32, Color32::from_gray(90)),
-                StrokeKind::Middle,
-            );
-            let (px, py, pw, ph) = self.caps.printable;
-            let area = Rect::from_min_size(
-                origin + Vec2::new(px as f32, py as f32) * scale,
-                Vec2::new(pw as f32, ph as f32) * scale,
-            );
-            painter.rect_stroke(
-                area,
-                0.0,
-                Stroke::new(1.0_f32, Color32::from_gray(190)),
-                StrokeKind::Middle,
-            );
-
-            let ppp = ctx.pixels_per_point();
-            let mut page_rect = None;
-            if let Some(sheet) = sheets.get(self.sheet) {
-                for placement in &sheet.placements {
-                    let (x, y, w, h) = placement.rect;
-                    let rect = Rect::from_min_size(
-                        origin + Vec2::new(x as f32, y as f32) * scale,
-                        Vec2::new(w as f32, h as f32) * scale,
-                    );
-                    page_rect.get_or_insert(rect);
-                    let wanted = (rect.width().max(rect.height()) * ppp).ceil().max(1.0) as u32;
-                    if let Some(picture) = self.picture(ctx, shell, placement, wanted) {
-                        let painter = painter.with_clip_rect(paper);
-                        painter.image(
-                            picture.id(),
-                            rect,
-                            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                            Color32::WHITE,
-                        );
-                        painter.rect_stroke(
-                            rect,
-                            0.0,
-                            Stroke::new(1.0_f32, Color32::from_gray(150)),
-                            StrokeKind::Middle,
-                        );
-                    } else {
-                        painter.rect_stroke(
-                            rect,
-                            0.0,
-                            Stroke::new(1.0_f32, Color32::from_gray(150)),
-                            StrokeKind::Middle,
-                        );
-                    }
-                }
-            }
-            // the page can be dragged where it is placed by hand
-            let free = !self.form.auto_center && self.form.per_sheet == 1;
-            if free {
-                self.drag(&response, page_rect, scale, sheets);
-            }
-            // dimension lines, in millimetres
-            let font = egui::FontId::proportional(11.0);
-            painter.text(
-                Pos2::new(paper.center().x, paper.top() - 12.0),
-                Align2::CENTER_CENTER,
-                format!("{} mm", fmt_mm(paper_w)),
-                font.clone(),
-                ink,
-            );
-            painter.text(
-                Pos2::new(paper.left() - 6.0, paper.center().y),
-                Align2::RIGHT_CENTER,
-                format!("{} mm", fmt_mm(paper_h)),
-                font,
-                ink,
-            );
-
-            ui.horizontal(|ui| {
-                let count = sheets.len();
-                let at = self.sheet;
-                if ui.add_enabled(at > 0, egui::Button::new("|<")).clicked() {
-                    self.sheet = 0;
-                }
-                if ui.add_enabled(at > 0, egui::Button::new("<")).clicked() {
-                    self.sheet = at - 1;
-                }
-                ui.label(format!(
-                    "{} of {count}",
-                    if count == 0 { 0 } else { at + 1 }
-                ));
-                if ui
-                    .add_enabled(at + 1 < count, egui::Button::new(">"))
-                    .clicked()
-                {
-                    self.sheet = at + 1;
-                }
-                if ui
-                    .add_enabled(at + 1 < count, egui::Button::new(">|"))
-                    .clicked()
-                {
-                    self.sheet = count.saturating_sub(1);
-                }
-            });
-            let reference = sheets
-                .get(self.sheet)
-                .and_then(|sheet| sheet.placements.first())
-                .map_or(self.source.current, |placement| placement.page);
-            let (dw, dh) = self
-                .source
-                .sizes
-                .get(reference)
-                .copied()
-                .unwrap_or((0.0, 0.0));
-            ui.label(format!("Document: {} × {} mm", fmt_mm(dw), fmt_mm(dh)));
-            ui.label(format!(
-                "Paper: {} × {} mm",
-                fmt_mm(paper_w),
-                fmt_mm(paper_h)
-            ));
-        });
-    }
-
-    /// Move the page in the preview with the mouse: the position fields follow.
-    fn drag(
-        &mut self,
-        response: &egui::Response,
-        page: Option<Rect>,
-        scale: f32,
-        sheets: &[Sheet],
-    ) {
-        let Some(page) = page else { return };
-        let over = response
-            .hover_pos()
-            .or_else(|| response.interact_pointer_pos())
-            .is_some_and(|at| page.contains(at));
-        if over {
-            response.ctx.set_cursor_icon(egui::CursorIcon::Move);
-        }
-        if response.dragged() && scale > 0.0 {
-            let delta = response.drag_delta() / scale;
-            let (x, y) = sheets
-                .get(self.sheet)
-                .and_then(|sheet| sheet.placements.first())
-                .map_or((0.0, 0.0), |placement| (placement.rect.0, placement.rect.1));
-            let to_mm = |points: f64| points * 25.4 / 72.0;
-            self.form.position_mm = (
-                to_mm(x + f64::from(delta.x)).clamp(0.0, 2000.0),
-                to_mm(y + f64::from(delta.y)).clamp(0.0, 2000.0),
-            );
+    /// The window ended: a saved or printed form is kept for next time.
+    pub fn finish(&mut self, shell: &mut Shell, ended: &Ended) {
+        if matches!(ended, Ended::Saved | Ended::Print(_)) {
+            self.form.keep(shell.store_mut());
+            shell.store().save();
         }
     }
 
-    /// The picture of a placed page for the preview, made when it is not there yet.
-    fn picture(
-        &mut self,
-        ctx: &egui::Context,
-        shell: &mut Shell,
-        placement: &pdftouch_print::Placement,
-        wanted: u32,
-    ) -> Option<TextureHandle> {
+    /// What a picture of this placed page would be made for, `None` when the page is gone.
+    pub fn picture_key(&self, shell: &Shell, placement: &Placement, wanted: u32) -> Option<Made> {
         let (document, version) = shell.thumbnail_key(placement.page)?;
-        let made = Made {
+        Some(Made {
             document,
             version,
             page: placement.page,
             annotations: self.form.annotations,
             pixels: wanted,
             rotation: placement.rotation,
-        };
-        if let Some(texture) = self.pictures.get(&made) {
-            return Some(texture.clone());
-        }
+        })
+    }
+
+    /// The pixels of a placed page for the preview.
+    pub fn picture(&self, shell: &mut Shell, made: &Made, placement: &Placement) -> Option<Raster> {
         let (width, height) = self.source.sizes.get(placement.page).copied()?;
         let longest = width.max(height);
         if longest <= 0.0 {
             return None;
         }
-        let scale = capped_scale(f64::from(wanted) / longest, (width, height));
+        let scale = capped_scale(f64::from(made.pixels) / longest, (width, height));
         let bitmap = shell.render_page(placement.page, scale, self.form.annotations)?;
-        let raster = Raster::of(&bitmap).rotated(placement.rotation);
-        let image = ColorImage::from_rgb([raster.width, raster.height], &raster.rgb);
-        let texture = ctx.load_texture("print-preview", image, TextureOptions::LINEAR);
-        if self.pictures.len() >= KEPT {
-            self.pictures.clear();
-        }
-        self.pictures.insert(made, texture.clone());
-        Some(texture)
+        Some(Raster::of(&bitmap).rotated(placement.rotation))
     }
 }
 
-fn arrange_label(count: usize) -> String {
+/// How "n pages per sheet" reads in the list.
+pub fn arrange_label(count: usize) -> String {
     if count == 1 {
         "None".to_owned()
     } else {
         format!("{count} pages per sheet")
     }
-}
-
-/// The scaling list: the named ways, the usual percentages, and a number to type.
-fn scaling_box(ui: &mut Ui, scaling: &mut Scaling) {
-    egui::ComboBox::from_id_salt("scaling")
-        .selected_text(scaling.label())
-        .show_ui(ui, |ui| {
-            for named in Scaling::NAMED {
-                ui.selectable_value(scaling, named, named.label());
-            }
-            ui.separator();
-            for percent in PERCENTS {
-                ui.selectable_value(
-                    scaling,
-                    Scaling::Percent(percent),
-                    Scaling::Percent(percent).label(),
-                );
-            }
-        });
-    if let Scaling::Percent(value) = scaling {
-        ui.add(
-            egui::DragValue::new(value)
-                .range(1.0..=1000.0)
-                .suffix("%")
-                .max_decimals(2),
-        )
-        .on_hover_text("Type a percentage between 1 and 1000");
-    } else if ui
-        .small_button("%")
-        .on_hover_text("Choose your own percentage")
-        .clicked()
-    {
-        *scaling = Scaling::Percent(100.0);
-    }
-}
-
-/// The resolution list of a picture: its own, then the usual ones.
-fn resolution_box(ui: &mut Ui, resolution: &mut Option<f64>, file_dpi: f64) {
-    let own = format!("As in the file ({} dpi)", (file_dpi * 10.0).round() / 10.0);
-    let shown = resolution.map_or_else(|| own.clone(), |dpi| format!("{dpi} dpi"));
-    egui::ComboBox::from_id_salt("resolution")
-        .selected_text(shown)
-        .show_ui(ui, |ui| {
-            ui.selectable_value(resolution, None, own);
-            for dpi in IMAGE_DPIS {
-                ui.selectable_value(resolution, Some(dpi), format!("{dpi} dpi"));
-            }
-        });
 }
