@@ -32,15 +32,15 @@ Python klasörü yalnızca **okunur**.
 
 | # | Kalem | Python ölçütü | Slint'te bakılacak | Durum |
 |---|---|---|---|---|
-| Y1 | Renk paleti (açık tema) | pencere `#f0f0f0`, sayfa alanı `#a0a0a0`, ayraç `#c8c8c8`/`#d4d4d4`, vurgu `#3399ff`, hover `#e5f1fb`, basılı/işaretli `#cce4f7` | `Colors` global | boş |
-| Y2 | Başlık/sekme şeridi | şerit `#dde3ea` alt çizgi `#c4ccd6`; sekme `#cdd5de` kenar `#b9c2cd`, dolgu 5/8 px, min 90 max 220 px, seçili `#f0f0f0` + üst 2 px `#3399ff`, hover `#e5f1fb` | `TabCell`, `tab_strip` | boş |
+| Y1 | Renk paleti (açık tema) | pencere `#f0f0f0`, sayfa alanı `#a0a0a0`, ayraç `#c8c8c8`/`#d4d4d4`, vurgu `#3399ff`, hover `#e5f1fb`, basılı/işaretli `#cce4f7` | `Colors` global | bitti (palet zaten Python değerleri; tab/liste renkleri Y2/Y9) |
+| Y2 | Başlık/sekme şeridi | şerit `#dde3ea` alt çizgi `#c4ccd6`; sekme `#cdd5de` kenar `#b9c2cd`, dolgu 5/8 px, min 90 max 220 px, seçili `#f0f0f0` + üst 2 px `#3399ff`, hover `#e5f1fb` | `TabCell`, `tab_strip` | bitti (elle görüldü) |
 | Y3 | Pencere düğmeleri (küçült/büyüt/kapat) | şeffaf, hover `#c3ccd7`, kapat hover `#e81123` beyaz yazı | başlık çubuğu | boş |
 | Y4 | Menü çubuğu | `#f0f0f0`, Foxit sırası, `&` kısayol alt çizgisi | `slintmenu.rs`, menü bileşeni | boş |
 | Y5 | Araç çubukları | iki satır, 24 px ikon, çubuk altı 1 px `#d4d4d4`, aralık 1 px, iç boşluk 2 px, ayırıcı 1 px `#c8c8c8` kenar 4 px | `ToolRow`, `ToolSeparator` | boş |
 | Y6 | Araç düğmesi durumları | normal: kenar şeffaf, yarıçap 2; hover `#e5f1fb`+`#3399ff` kenar; basılı/işaretli `#cce4f7`+`#3399ff` | `ToolButton` | boş |
 | Y7 | Aç-kapa menülü düğme | sağda 11 px ok alanı, hover'da sol çizgi | `ToolItem` menülü | boş |
 | Y8 | View/Edit kip düğmesi | kalın yazı; View yeşil `#2e9e4f` beyaz yazı; Edit turuncu `#f5a300` siyah yazı; hover kenar `#3399ff` | araç çubuğu başı | boş |
-| Y9 | Sol belge listesi / panel zemini | `#e9edf2`, sağ çizgi `#c4ccd6`, öğe 6 px, seçili beyaz + sol 3 px `#3399ff` | panel kabuğu (S4 ile çakışabilir → yalnızca renk) | boş |
+| Y9 | Sol belge listesi / panel zemini | `#e9edf2`, sağ çizgi `#c4ccd6`, öğe 6 px, seçili beyaz + sol 3 px `#3399ff` | panel kabuğu (S4 ile çakışabilir → yalnızca renk) | bitti (yalnız renk, dikey liste zemini) |
 | Y10 | Durum çubuğu | `#f0f0f0`, üst çizgi `#d4d4d4`, öğeler kenarsız | `status_bar`, `BarButton` | boş |
 | Y11 | Bul çubuğu | `#f7f3d8`, üst çizgi `#d6cf9c` | yok (Slint'te bul çubuğu S4+) → yalnızca not | not |
 | Y12 | Ağaç/tablo (özellik listesi) | beyaz, dönüşümlü `#f6f6f6`, seçili `#cce4f7`, başlık `#ececec` | S4 | ertelendi |

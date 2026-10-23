@@ -165,6 +165,13 @@ export global Colors {
     in property <color> text-disabled: #9a9a9a;
     in property <color> accent: #0078d7;
     in property <color> error: #aa3c3c;
+    // the strip of tabs and the list of documents (Python's `#titleBar` and `#docList`)
+    out property <color> tab-strip: dark ? #232323 : #dde3ea;
+    out property <color> tab-strip-line: dark ? #3c3c3c : #c4ccd6;
+    out property <color> tab-face: dark ? #333333 : #cdd5de;
+    out property <color> tab-edge: dark ? #4a4a4a : #b9c2cd;
+    out property <color> tab-mark: #3399ff;
+    out property <color> doc-list: dark ? #262626 : #e9edf2;
 }
 
 /// The small note that appears when the mouse rests on something (drawn by `MainWindow`).
@@ -361,9 +368,12 @@ component TabCell inherits Rectangle {
     in property <bool> vertical;
     callback picked();
     callback closed();
-    height: vertical ? 34px : 28px;
-    border-radius: 3px;
-    background: entry.current ? (vertical ? Colors.selected : Colors.input) : cell.has-hover ? Colors.hover : transparent;
+    height: vertical ? 34px : (entry.current ? 29px : 28px);
+    y: vertical || entry.current ? 0px : 1px;
+    border-radius: 0px;
+    border-width: vertical ? 0px : 1px;
+    border-color: Colors.tab-edge;
+    background: entry.current ? (vertical ? Colors.input : Colors.window) : cell.has-hover ? Colors.hover : vertical ? transparent : Colors.tab-face;
     cell := TouchArea {
         clicked => {
             root.picked();
@@ -387,7 +397,7 @@ component TabCell inherits Rectangle {
         y: 0px;
         width: root.vertical ? 3px : parent.width;
         height: root.vertical ? parent.height : 2px;
-        background: Colors.accent;
+        background: Colors.tab-mark;
         visible: root.entry.current;
     }
 
@@ -2056,13 +2066,20 @@ export component MainWindow inherits Window {
 
             // the tabs along the top
             Rectangle {
-                background: Colors.window;
-                height: root.tabs.length > 0 && !root.tabs-vertical ? 32px : 0px;
+                background: Colors.tab-strip;
+                height: root.tabs.length > 0 && !root.tabs-vertical ? 34px : 0px;
                 clip: true;
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Colors.tab-strip-line;
+                }
+
                 Flickable {
                     content-width: root.tabs.length * (root.tab-width + 1px) + 4px;
                     HorizontalLayout {
-                        padding: 2px;
+                        padding-left: 2px;
+                        padding-top: 4px;
                         spacing: 1px;
                         alignment: start;
                         for tab[index] in root.tabs: TabCell {
@@ -2083,7 +2100,7 @@ export component MainWindow inherits Window {
             // the page, with the list of tabs beside it when they are a list
             HorizontalLayout {
                 Rectangle {
-                    background: Colors.window;
+                    background: Colors.doc-list;
                     width: root.tabs.length > 0 && root.tabs-vertical ? 190px : 0px;
                     clip: true;
                     Flickable {
