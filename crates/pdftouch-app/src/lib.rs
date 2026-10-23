@@ -17,12 +17,15 @@
 //! * [`view`] — the page view's arithmetic: boxes on screen, hit-tests, handles, resizing.
 //! * [`thumbs`] — the page thumbnails' arithmetic; [`panels`] draws them and the property
 //!   list, whose rows [`shell`] decides.
+//! * [`controller`] — the commands and the windows that wait for an answer, with what each does
+//!   to [`shell`]; what only the interface can do comes out as an `Effect`. No window library.
 //! * [`app`] — the `egui` half: it draws [`menu`], carries out [`action`] and shows
 //!   [`shell`]. With [`theme`], [`pageview`] and [`panels`] it is where `egui` is known.
 
 pub mod action;
 pub mod app;
 pub mod colour;
+pub mod controller;
 pub mod dialogs;
 pub mod icons;
 mod icons_data;

@@ -12,6 +12,15 @@ use std::collections::BTreeSet;
 use pdftouch_core::kinds::Kind;
 use pdftouch_core::matrix::Matrix;
 
+/// What a Fit command asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fit {
+    /// The page as wide as the window.
+    Width,
+    /// The whole page inside the window.
+    Page,
+}
+
 /// Half the size of a selection handle, in pixels.
 pub const HANDLE: f64 = 3.0;
 /// How far from a handle's centre it can still be grabbed, in pixels.

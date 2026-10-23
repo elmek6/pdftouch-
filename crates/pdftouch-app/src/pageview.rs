@@ -31,14 +31,7 @@ const MIN_DRAW: f64 = 3.0;
 /// The accent colour of selection boxes and handles.
 const ACCENT: Color32 = Color32::from_rgb(0, 120, 215);
 
-/// What a Fit command asks for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Fit {
-    /// The page as wide as the window.
-    Width,
-    /// The whole page inside the window.
-    Page,
-}
+pub use crate::view::Fit;
 
 /// What the pointer is doing with the page.
 #[derive(Debug, Clone, PartialEq)]
