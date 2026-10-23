@@ -35,6 +35,7 @@ pub mod menu;
 pub mod pagedialog;
 pub mod pageview;
 pub mod panels;
+pub mod panelstate;
 pub mod password;
 pub mod printdialog;
 pub mod printdialog_ui;

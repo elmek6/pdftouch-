@@ -146,3 +146,89 @@ fn the_title_is_given_again_only_when_it_changes() {
     assert!(title.contains("Untitled"));
     assert_eq!(ctl.new_title(), None);
 }
+
+#[test]
+fn the_page_box_goes_to_the_page_typed_or_says_what_is_allowed() {
+    let mut ctl = controller();
+    ctl.perform(Action::New);
+    ctl.page_box = "7".to_owned();
+    ctl.submit_page_box();
+    assert!(
+        ctl.shell.status().contains("between 1 and 1"),
+        "{}",
+        ctl.shell.status()
+    );
+    ctl.page_box = " 1 ".to_owned();
+    ctl.submit_page_box();
+    assert_eq!(ctl.shell.current().map(|open| open.page), Some(0));
+    ctl.page_box = "x".to_owned();
+    ctl.sync_page_box();
+    assert_eq!(ctl.page_box, "1");
+}
+
+#[test]
+fn the_zoom_list_sets_the_zoom_and_names_it() {
+    let mut ctl = controller();
+    ctl.perform(Action::New);
+    ctl.zoom_percent(200);
+    assert_eq!(ctl.zoom_label(), "200%");
+}
+
+#[test]
+fn a_held_paste_chord_pastes_once_and_a_text_box_keeps_the_keys() {
+    let mut ctl = controller();
+    ctl.perform(Action::New);
+    ctl.perform(Action::EditMode);
+    let _ = ctl.take_effects();
+    // nothing on the clipboard to paste is the controller's own business: only what is asked
+    // for and ready comes back
+    let first = ctl.clipboard_actions(false, false, true, false);
+    let held = ctl.clipboard_actions(false, false, true, false);
+    assert!(!held.contains(&Action::Paste), "a held key pastes once");
+    assert_eq!(first.contains(&Action::Paste), ctl.enabled(Action::Paste));
+    ctl.clipboard_actions(false, false, false, false);
+    assert!(
+        ctl.clipboard_actions(true, true, true, true).is_empty(),
+        "a text box has the keyboard"
+    );
+}
+
+#[test]
+fn selection_keys_stay_out_of_a_text_box_and_every_key_waits_for_a_window() {
+    let mut ctl = controller();
+    ctl.perform(Action::New);
+    assert!(ctl.shortcut_wanted(Action::Save, true));
+    assert!(!ctl.shortcut_wanted(Action::SelectAll, true) || !ctl.enabled(Action::SelectAll));
+    ctl.perform(Action::About);
+    assert!(
+        !ctl.shortcut_wanted(Action::Save, false),
+        "a window is open"
+    );
+}
+
+#[test]
+fn a_tab_switched_to_is_noticed_once_and_closing_an_unsaved_one_asks() {
+    let mut ctl = controller();
+    ctl.perform(Action::New);
+    assert!(ctl.tab_changed());
+    assert!(!ctl.tab_changed());
+    ctl.close_tab(5); // no such tab: nothing happens
+    assert_eq!(ctl.shell.docs().len(), 1);
+    ctl.close_tab(0);
+    assert!(
+        matches!(ctl.dialog, Some(Dialog::Unsaved(CloseTarget::Document(0)))),
+        "a new document is not saved yet"
+    );
+    assert_eq!(ctl.shell.docs().len(), 1);
+}
+
+#[test]
+fn the_search_box_searches_and_then_steps() {
+    let mut ctl = controller();
+    ctl.perform(Action::New);
+    ctl.find_text = "nothing here".to_owned();
+    ctl.submit_find(false);
+    assert_eq!(ctl.shell.find_query(), "nothing here");
+    ctl.submit_find(true); // the same text again steps instead of searching anew
+    assert_eq!(ctl.shell.find_query(), "nothing here");
+}

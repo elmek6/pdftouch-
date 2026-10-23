@@ -1,0 +1,302 @@
+//! What the two side panels keep and decide, with no window library: which thumbnails are
+//! drawn and when, where the strip scrolls to, what a property row offers and how an edit in
+//! progress ends. `panels` draws it.
+//!
+//! The strip is generic over the picture type, so that every interface keeps its own kind
+//! (`egui` a texture, another a bitmap) and shares the bookkeeping.
+
+use std::collections::HashMap;
+
+use pdftouch_core::clipboard::DocumentId;
+use pdftouch_doc::PageVersion;
+
+use crate::printjob::Raster;
+use crate::shell::{Edit, Prop, Row, Shell, TEXT_MODES, Value};
+use crate::thumbs;
+
+/// How many thumbnails are drawn in one frame, so scrolling a long document stays smooth.
+pub const PER_FRAME: usize = 3;
+
+/// What a thumbnail was drawn for.
+type Key = (DocumentId, PageVersion);
+
+/// The thumbnail of a page, and what it was drawn for.
+#[derive(Debug)]
+pub struct Thumb<T> {
+    key: Key,
+    /// The picture, in the interface's own kind.
+    pub image: T,
+    /// The size it was drawn at, in pixels.
+    pub size: (usize, usize),
+}
+
+/// The thumbnail strip's state between frames.
+#[derive(Debug)]
+pub struct StripState<T> {
+    drawn: HashMap<usize, Thumb<T>>,
+    /// The document the thumbnails belong to.
+    document: Option<usize>,
+    /// The page last scrolled to.
+    shown: Option<usize>,
+    /// Where to scroll next frame.
+    scroll_to: Option<f32>,
+}
+
+impl<T> Default for StripState<T> {
+    fn default() -> Self {
+        Self {
+            drawn: HashMap::new(),
+            document: None,
+            shown: None,
+            scroll_to: None,
+        }
+    }
+}
+
+impl<T> StripState<T> {
+    /// An empty strip.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Start of a frame: the page count and the current page, or `None` when nothing is open.
+    /// Pictures of another document, or of pages that are gone, are dropped.
+    pub fn begin(&mut self, shell: &Shell) -> Option<(usize, usize)> {
+        let count = shell.page_count();
+        let current = shell.current().map(|open| open.page)?;
+        if self.document != shell.current_index() {
+            self.document = shell.current_index();
+            self.drawn.clear();
+            self.shown = None;
+        }
+        self.drawn.retain(|&page, _| page < count);
+        Some((count, current))
+    }
+
+    /// Where to scroll this frame, once.
+    pub fn take_scroll(&mut self) -> Option<f32> {
+        self.scroll_to.take()
+    }
+
+    /// Draw the page again if what it was drawn for is gone and the frame still has budget.
+    /// `make` turns the pixels into the interface's picture.
+    pub fn refresh(
+        &mut self,
+        shell: &mut Shell,
+        page: usize,
+        budget: &mut usize,
+        make: impl FnOnce(&Raster) -> T,
+    ) {
+        let Some(key) = shell.thumbnail_key(page) else {
+            return;
+        };
+        if self.drawn.get(&page).is_some_and(|thumb| thumb.key == key) || *budget == 0 {
+            return;
+        }
+        let Some(bitmap) = shell.thumbnail(page) else {
+            return;
+        };
+        *budget -= 1;
+        let raster = Raster::of(&bitmap);
+        let size = (raster.width, raster.height);
+        self.drawn.insert(
+            page,
+            Thumb {
+                key,
+                image: make(&raster),
+                size,
+            },
+        );
+    }
+
+    /// The thumbnail of a page, once drawn.
+    pub fn get(&self, page: usize) -> Option<&Thumb<T>> {
+        self.drawn.get(&page)
+    }
+
+    /// The size a page is shown at: a page not drawn yet is a blank sheet of the usual
+    /// proportion.
+    pub fn size_of(&self, page: usize) -> (usize, usize) {
+        self.get(page).map_or((68, 96), |thumb| thumb.size)
+    }
+
+    /// End of a frame: the current page changed, so scroll to it. `true` when a scroll is
+    /// waiting and another frame is wanted.
+    pub fn arrived(&mut self, current: usize, row: f32, offset: f32, height: f32) -> bool {
+        if self.shown == Some(current) {
+            return false;
+        }
+        self.shown = Some(current);
+        self.scroll_to = thumbs::offset_to_show(current, row, offset, height);
+        self.scroll_to.is_some()
+    }
+}
+
+/// What a row is being edited with.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Editing {
+    /// The property edited.
+    pub prop: Prop,
+    /// What has been typed.
+    pub text: String,
+    focused: bool,
+}
+
+/// What the property list was last showing, so an edit in progress is dropped when the
+/// selection or the page changes under it.
+#[derive(Debug, Clone, PartialEq)]
+struct Context {
+    document: Option<usize>,
+    page: usize,
+    selection: Vec<usize>,
+}
+
+/// One entry of a drop-down row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Choice {
+    /// What it is called.
+    pub label: String,
+    /// It is the row's value now.
+    pub on: bool,
+    /// What choosing it sets.
+    pub value: Value,
+}
+
+/// The property list's state between frames.
+#[derive(Debug, Default)]
+pub struct PropertyState {
+    /// The row being typed in, if any.
+    pub editing: Option<Editing>,
+    context: Option<Context>,
+}
+
+impl PropertyState {
+    /// An empty list.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Start of a frame: an edit in progress is dropped when the document, the page or the
+    /// selection is not the one it began in.
+    pub fn begin(&mut self, shell: &Shell) {
+        let context = Context {
+            document: shell.current_index(),
+            page: shell.current().map_or(0, |open| open.page),
+            selection: shell.selection().to_vec(),
+        };
+        if self.context.as_ref() != Some(&context) {
+            self.editing = None;
+            self.context = Some(context);
+        }
+    }
+
+    /// Whether this property is being typed in.
+    pub fn is_editing(&self, prop: Prop) -> bool {
+        self.editing
+            .as_ref()
+            .is_some_and(|editing| editing.prop == prop)
+    }
+
+    /// Double click on a text or number row: start typing in it.
+    pub fn begin_edit(&mut self, prop: Prop, row: &Row) {
+        self.editing = Some(Editing {
+            prop,
+            text: match &row.value {
+                Some(Value::Text(text)) => text.clone(),
+                Some(Value::Number(_)) | None => row.shown.clone(),
+            },
+            focused: false,
+        });
+    }
+
+    /// `true` once, the first frame of an edit: the box should take the keyboard.
+    pub fn take_focus(&mut self) -> bool {
+        self.editing
+            .as_mut()
+            .is_some_and(|editing| !std::mem::replace(&mut editing.focused, true))
+    }
+
+    /// The box was drawn: Escape drops the edit, leaving the box applies it. Gives what to
+    /// apply, if anything.
+    pub fn settle(
+        &mut self,
+        escape: bool,
+        lost_focus: bool,
+        numeric: bool,
+    ) -> Option<(Prop, Value)> {
+        if escape {
+            self.editing = None;
+            return None;
+        }
+        if !lost_focus {
+            return None;
+        }
+        let editing = self.editing.take()?;
+        let value = if numeric {
+            Value::Number(parse_number(&editing.text))
+        } else {
+            Value::Text(editing.text)
+        };
+        Some((editing.prop, value))
+    }
+}
+
+/// A typed number. A comma is a decimal point to many people; an unreadable number is let
+/// through as not-a-number, which the shell turns into a message.
+pub fn parse_number(text: &str) -> f64 {
+    text.trim()
+        .replace(',', ".")
+        .parse::<f64>()
+        .unwrap_or(f64::NAN)
+}
+
+/// What a drop-down row offers, with the entry that is on marked. Rows that are not
+/// drop-downs offer nothing.
+pub fn choices(row: &Row, edit: &Edit) -> Vec<Choice> {
+    let number = match row.value {
+        Some(Value::Number(number)) => number,
+        _ => 0.0,
+    };
+    match edit {
+        Edit::Rotation => [0, 90, 180, 270]
+            .into_iter()
+            .map(|degrees| Choice {
+                label: format!("{degrees}°"),
+                on: (number - f64::from(degrees)).abs() < 0.5,
+                value: Value::Number(f64::from(degrees)),
+            })
+            .collect(),
+        Edit::Mode => TEXT_MODES
+            .iter()
+            .enumerate()
+            .map(|(at, name)| Choice {
+                label: format!("{at} - {name}"),
+                on: (number - at as f64).abs() < 0.5,
+                value: Value::Number(at as f64),
+            })
+            .collect(),
+        Edit::Choice(pairs) => {
+            let current = match &row.value {
+                Some(Value::Text(text)) => text.as_str(),
+                _ => "",
+            };
+            pairs
+                .iter()
+                .map(|(value, label)| Choice {
+                    label: label.clone(),
+                    on: value == current,
+                    value: Value::Text(value.clone()),
+                })
+                .collect()
+        }
+        Edit::Text | Edit::Number | Edit::Color => Vec::new(),
+    }
+}
+
+/// Apply what the panel collected this frame, saying what happened.
+pub fn apply(shell: &mut Shell, applied: Vec<(Prop, Value)>) {
+    for (prop, value) in applied {
+        let outcome = shell.set_property(prop, value);
+        shell.report(outcome);
+    }
+}

@@ -17,7 +17,7 @@ use pdftouch_core::editor::Rgb;
 use crate::action::{Action, Availability, Chord, Key};
 use crate::colour;
 use crate::controller::{
-    AddTextAnswer, Answer, CloseTarget, Controller, Dialog, Effect, ICON_LICENSE, SHORTCUT_NOTES,
+    AddTextAnswer, Answer, Controller, Dialog, Effect, ICON_LICENSE, SHORTCUT_NOTES, ZOOM_STEPS,
 };
 use crate::icons::{self, IconSize};
 use crate::menu::{CONTEXT_MENU, EDIT_BAR, Entry, Menu, STANDARD_BAR, Submenu, VIEW_BAR};
@@ -85,10 +85,6 @@ enum TabAct {
 pub struct PdfTouch {
     /// The state and the commands, which no window library is known to.
     ctl: Controller,
-    /// What is typed in the page box of the status bar.
-    page_box: String,
-    /// Whether a paste chord was down in the last frame, so a held key pastes once.
-    paste_was_down: bool,
     /// The page on screen.
     view: PageView,
     /// The icon textures made so far; `None` for a command that has no icon file. Made for
@@ -100,13 +96,6 @@ pub struct PdfTouch {
     thumbs: Thumbnails,
     /// The property list beside them.
     props: Properties,
-    /// What is typed in the search box of the toolbar.
-    find_text: String,
-    /// Whether the search box holds a regular expression.
-    find_regex: bool,
-    /// The document whose tab was current in the last frame, so a tab that is switched to
-    /// from elsewhere is scrolled into view.
-    last_tab: Option<usize>,
 }
 
 impl PdfTouch {
@@ -117,16 +106,11 @@ impl PdfTouch {
         ctl.open_files(files);
         Self {
             ctl,
-            page_box: String::new(),
-            paste_was_down: false,
             view: PageView::new(),
             icons: HashMap::new(),
             blank: None,
             thumbs: Thumbnails::new(),
             props: Properties::new(),
-            find_text: String::new(),
-            find_regex: false,
-            last_tab: None,
         }
     }
 
@@ -490,7 +474,7 @@ impl PdfTouch {
         ui.label("Find:");
         let field = ui.add_enabled(
             has_document,
-            egui::TextEdit::singleline(&mut self.find_text)
+            egui::TextEdit::singleline(&mut self.ctl.find_text)
                 .id(Id::new("find-box"))
                 .hint_text("Search text")
                 .desired_width(170.0),
@@ -501,20 +485,12 @@ impl PdfTouch {
         }
         if field.lost_focus() && ui.input(|input| input.key_pressed(GuiKey::Enter)) {
             let backwards = ui.input(|input| input.modifiers.shift);
-            let same = self.find_text.trim() == self.ctl.shell.find_query()
-                && self.find_regex == self.ctl.shell.find_is_regex()
-                && self.ctl.shell.find_progress().is_some();
-            if same {
-                self.ctl.shell.find_step(if backwards { -1 } else { 1 });
-            } else {
-                let text = self.find_text.clone();
-                self.ctl.shell.find(&text, self.find_regex);
-            }
+            self.ctl.submit_find(backwards);
             field.request_focus();
         }
         ui.add_enabled(
             has_document,
-            egui::Checkbox::new(&mut self.find_regex, "Regex"),
+            egui::Checkbox::new(&mut self.ctl.find_regex, "Regex"),
         )
         .on_hover_text("Treat the text as a regular expression (letter case is ignored)");
         for (action, glyph) in [(Action::FindPrevious, "<"), (Action::FindNext, ">")] {
@@ -535,8 +511,7 @@ impl PdfTouch {
     fn tab_strip(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let current = self.ctl.shell.current_index();
-        let scroll_to = current != self.last_tab;
-        self.last_tab = current;
+        let scroll_to = self.ctl.tab_changed();
         // a PDF and a picture each have their own small icon in front of the name
         let pdf_icon = self.icon(&ctx, Action::ImportPages, IconSize::Menu);
         let picture_icon = self.icon(&ctx, Action::AddImageFile, IconSize::Menu);
@@ -601,7 +576,7 @@ impl PdfTouch {
         }
         match act {
             Some(TabAct::Switch(index)) => self.ctl.shell.switch_to(index),
-            Some(TabAct::Close(index)) => self.close_tab(index),
+            Some(TabAct::Close(index)) => self.ctl.close_tab(index),
             None => {}
         }
     }
@@ -824,17 +799,6 @@ impl PdfTouch {
         response
     }
 
-    /// Close one document from its tab, asking first when it has unsaved changes.
-    fn close_tab(&mut self, index: usize) {
-        match self.ctl.shell.docs().get(index) {
-            Some(open) if open.document.dirty() => {
-                self.ctl.dialog = Some(Dialog::Unsaved(CloseTarget::Document(index)));
-            }
-            Some(_) => self.ctl.shell.close(index),
-            None => {}
-        }
-    }
-
     /// The thin line between two groups of toolbar buttons.
     fn tool_separator(&self, ui: &mut egui::Ui) {
         let (metrics, colors) = (self.ctl.theme.metrics, self.ctl.theme.colors);
@@ -968,12 +932,12 @@ impl PdfTouch {
     /// The zoom button of the status bar: the zoom, and a list of others to pick.
     fn zoom_box(&mut self, ui: &mut egui::Ui) {
         let has_document = self.ctl.shell.current().is_some();
-        let label = format!("{:.0}%", self.ctl.shell.zoom() * 100.0);
+        let label = self.ctl.zoom_label();
         ui.add_enabled_ui(has_document, |ui| {
             ui.menu_button(label, |ui| {
-                for percent in [25, 50, 75, 100, 125, 150, 200, 300, 400] {
+                for percent in ZOOM_STEPS {
                     if ui.button(format!("{percent}%")).clicked() {
-                        self.ctl.shell.set_zoom(f64::from(percent) / 100.0);
+                        self.ctl.zoom_percent(percent);
                         ui.close();
                     }
                 }
@@ -993,7 +957,6 @@ impl PdfTouch {
     /// The page buttons and the page box of the status bar.
     fn page_navigation(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let count = self.ctl.shell.page_count();
-        let page = self.ctl.shell.current().map_or(0, |open| open.page);
         // right to left: the last button is drawn first
         for action in [Action::LastPage, Action::NextPage] {
             if ui
@@ -1008,11 +971,11 @@ impl PdfTouch {
         // the box shows the page we are on, except while it is being typed in
         let box_id = Id::new("page-box");
         if !ui.memory(|memory| memory.has_focus(box_id)) {
-            self.page_box = format!("{}", page + 1);
+            self.ctl.sync_page_box();
         }
         let field = ui.add_enabled(
             count > 0,
-            egui::TextEdit::singleline(&mut self.page_box)
+            egui::TextEdit::singleline(&mut self.ctl.page_box)
                 .id(box_id)
                 .desired_width(40.0)
                 .horizontal_align(Align::Center),
@@ -1022,13 +985,7 @@ impl PdfTouch {
             self.ctl.focus_page_box = false;
         }
         if field.lost_focus() && ui.input(|input| input.key_pressed(GuiKey::Enter)) {
-            match self.page_box.trim().parse::<usize>() {
-                Ok(number) if number >= 1 && number <= count => self.ctl.shell.go_page(number - 1),
-                _ => self
-                    .ctl
-                    .shell
-                    .say(format!("Type a page number between 1 and {count}.")),
-            }
+            self.ctl.submit_page_box();
         }
         for action in [Action::PreviousPage, Action::FirstPage] {
             if ui
@@ -1451,19 +1408,9 @@ impl PdfTouch {
             )
         });
         let down = focused && crate::keys::paste_chord_down();
-        let pressed = down && !self.paste_was_down;
-        self.paste_was_down = down;
-        if self.ctl.dialog.is_some() || ctx.wants_keyboard_input() {
-            return;
-        }
-        for (wanted, action) in [
-            (copy, Action::Copy),
-            (cut, Action::Cut),
-            (pressed, Action::Paste),
-        ] {
-            if wanted && self.ctl.enabled(action) {
-                self.perform(action, ctx);
-            }
+        let typing = ctx.wants_keyboard_input();
+        for action in self.ctl.clipboard_actions(copy, cut, down, typing) {
+            self.perform(action, ctx);
         }
     }
 
@@ -1484,22 +1431,9 @@ impl PdfTouch {
 
     /// Carry out the command whose keys were pressed, if any.
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        if self.ctl.dialog.is_some() {
-            return;
-        }
+        let typing = ctx.wants_keyboard_input();
         for action in Action::all() {
-            if !self.ctl.enabled(action) {
-                continue;
-            }
-            let selecting = matches!(
-                action,
-                Action::SelectAll
-                    | Action::NextObject
-                    | Action::PreviousObject
-                    | Action::Deselect
-                    | Action::DeleteObject
-            );
-            if selecting && ctx.wants_keyboard_input() {
+            if !self.ctl.shortcut_wanted(action, typing) {
                 continue;
             }
             for chord in action.shortcuts() {

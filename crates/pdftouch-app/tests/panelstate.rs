@@ -1,0 +1,151 @@
+//! The side panels' bookkeeping without a window: the thumbnail strip and the property list.
+
+use pdftouch_app::panelstate::{PER_FRAME, PropertyState, StripState, choices, parse_number};
+use pdftouch_app::shell::{Edit, Position, Prop, Row, Shell, Value};
+use pdftouch_core::pagerange::PageSize;
+
+fn row(edit: Edit, value: Value, shown: &str) -> Row {
+    Row {
+        prop: Some(Prop::PageRotation),
+        label: "x".to_owned(),
+        shown: shown.to_owned(),
+        value: Some(value),
+        edit: Some(edit),
+        swatch: None,
+        tip: String::new(),
+    }
+}
+
+#[test]
+fn a_strip_with_no_document_has_nothing_to_draw() {
+    let shell = Shell::new();
+    let mut strip = StripState::<u8>::new();
+    assert!(strip.begin(&shell).is_none());
+}
+
+#[test]
+fn the_strip_draws_a_few_thumbnails_a_frame_and_keeps_them() {
+    let mut shell = Shell::new();
+    shell.new_document(PageSize::A4).expect("a new document");
+    let mut strip = StripState::<(usize, usize)>::new();
+    assert_eq!(strip.begin(&shell), Some((1, 0)));
+    assert_eq!(
+        strip.size_of(0),
+        (68, 96),
+        "a blank sheet until it is drawn"
+    );
+
+    let mut budget = PER_FRAME;
+    strip.refresh(&mut shell, 0, &mut budget, |raster| {
+        (raster.width, raster.height)
+    });
+    if shell.editable() {
+        // with a renderer the page is drawn once, and not again while it is unchanged
+        assert_eq!(budget, PER_FRAME - 1);
+        let drawn = strip.get(0).expect("the page is drawn");
+        assert_eq!(drawn.size, drawn.image);
+        strip.refresh(&mut shell, 0, &mut budget, |_| panic!("drawn twice"));
+        assert_eq!(budget, PER_FRAME - 1);
+    }
+    // no budget, no drawing
+    let mut none = 0;
+    let mut other = StripState::<u8>::new();
+    other.begin(&shell);
+    other.refresh(&mut shell, 0, &mut none, |_| panic!("over budget"));
+}
+
+#[test]
+fn the_strip_scrolls_once_to_a_page_that_is_out_of_sight() {
+    let mut strip = StripState::<u8>::new();
+    // page 10 of a strip of 100-high rows, seen through a 300-high window at the top
+    assert!(strip.arrived(10, 100.0, 0.0, 300.0));
+    assert_eq!(strip.take_scroll(), Some(800.0));
+    assert_eq!(strip.take_scroll(), None, "only once");
+    assert!(!strip.arrived(10, 100.0, 0.0, 300.0), "the same page again");
+    assert!(!strip.arrived(1, 100.0, 0.0, 300.0), "already in sight");
+    assert_eq!(strip.take_scroll(), None);
+}
+
+#[test]
+fn a_drop_down_marks_the_entry_that_is_on() {
+    let rotation = choices(
+        &row(Edit::Rotation, Value::Number(90.0), "90°"),
+        &Edit::Rotation,
+    );
+    let on: Vec<_> = rotation.iter().filter(|choice| choice.on).collect();
+    assert_eq!(rotation.len(), 4);
+    assert_eq!(on.len(), 1);
+    assert_eq!(on[0].value, Value::Number(90.0));
+
+    let pairs = Edit::Choice(vec![
+        ("a".to_owned(), "Alpha".to_owned()),
+        ("b".to_owned(), "Beta".to_owned()),
+    ]);
+    let named = choices(
+        &row(pairs.clone(), Value::Text("b".to_owned()), "Beta"),
+        &pairs,
+    );
+    assert_eq!(named[1].label, "Beta");
+    assert!(named[1].on && !named[0].on);
+    assert_eq!(named[0].value, Value::Text("a".to_owned()));
+
+    let modes = choices(&row(Edit::Mode, Value::Number(2.0), "2"), &Edit::Mode);
+    assert!(modes[2].on);
+    assert!(
+        choices(
+            &row(Edit::Text, Value::Text(String::new()), ""),
+            &Edit::Text
+        )
+        .is_empty(),
+        "a text row has no list"
+    );
+}
+
+#[test]
+fn a_typed_number_may_use_a_comma_and_a_bad_one_becomes_not_a_number() {
+    assert_eq!(parse_number(" 12,5 "), 12.5);
+    assert_eq!(parse_number("3"), 3.0);
+    assert!(parse_number("abc").is_nan());
+    assert!(parse_number("").is_nan());
+}
+
+#[test]
+fn an_edit_ends_with_enter_or_escape_and_is_dropped_when_the_selection_changes() {
+    let mut shell = Shell::new();
+    shell.new_document(PageSize::A4).expect("a new document");
+    let mut state = PropertyState::new();
+    state.begin(&shell);
+    let text_row = row(Edit::Number, Value::Number(5.0), "5 mm");
+
+    state.begin_edit(Prop::PageRotation, &text_row);
+    assert!(state.is_editing(Prop::PageRotation));
+    assert_eq!(
+        state.editing.as_ref().map(|e| e.text.as_str()),
+        Some("5 mm")
+    );
+    assert!(state.take_focus());
+    assert!(!state.take_focus(), "the box takes the keyboard once");
+
+    assert_eq!(state.settle(false, false, true), None, "still typing");
+    state.editing.as_mut().expect("editing").text = "7,5".to_owned();
+    assert_eq!(
+        state.settle(false, true, true),
+        Some((Prop::PageRotation, Value::Number(7.5)))
+    );
+    assert!(state.editing.is_none());
+
+    state.begin_edit(Prop::PageRotation, &text_row);
+    assert_eq!(state.settle(true, true, true), None, "Escape drops it");
+    assert!(state.editing.is_none());
+
+    state.begin_edit(Prop::PageRotation, &text_row);
+    shell.go_page(0);
+    state.begin(&shell);
+    assert!(state.is_editing(Prop::PageRotation), "nothing changed");
+    shell
+        .insert_blank_page(Position::After, [0.0, 0.0, 595.28, 841.89], None)
+        .expect("a page");
+    shell.go_page(1);
+    state.begin(&shell);
+    assert!(state.editing.is_none(), "another page ends the edit");
+}

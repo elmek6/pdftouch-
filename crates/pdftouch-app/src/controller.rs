@@ -253,9 +253,22 @@ pub struct Controller {
     pub focus_page_box: bool,
     /// Whether the search box is to take the keyboard (Ctrl+F).
     pub focus_find: bool,
+    /// What is typed in the page box of the status bar.
+    pub page_box: String,
+    /// What is typed in the search box of the toolbar.
+    pub find_text: String,
+    /// Whether the search box holds a regular expression.
+    pub find_regex: bool,
+    /// Whether a paste chord was down in the last frame, so a held key pastes once.
+    paste_was_down: bool,
+    /// The document whose tab was current in the last frame.
+    last_tab: Option<usize>,
     /// What the interface is still to do.
     effects: Vec<Effect>,
 }
+
+/// The zoom percentages the status bar's zoom list offers.
+pub const ZOOM_STEPS: [u32; 9] = [25, 50, 75, 100, 125, 150, 200, 300, 400];
 
 impl Controller {
     /// A window with nothing open yet, set up from what the store remembers.
@@ -286,8 +299,118 @@ impl Controller {
             tabs_layout,
             focus_page_box: false,
             focus_find: false,
+            page_box: String::new(),
+            find_text: String::new(),
+            find_regex: false,
+            paste_was_down: false,
+            last_tab: None,
             effects: Vec::new(),
         }
+    }
+
+    // ------------------------------------------------------------------ boxes and keys
+
+    /// The zoom button's text.
+    pub fn zoom_label(&self) -> String {
+        format!("{:.0}%", self.shell.zoom() * 100.0)
+    }
+
+    /// Pick a zoom from the list.
+    pub fn zoom_percent(&mut self, percent: u32) {
+        self.shell.set_zoom(f64::from(percent) / 100.0);
+    }
+
+    /// The page box shows the page we are on (called while it is not being typed in).
+    pub fn sync_page_box(&mut self) {
+        let page = self.shell.current().map_or(0, |open| open.page);
+        self.page_box = format!("{}", page + 1);
+    }
+
+    /// Enter in the page box: go to the page typed, or say what is allowed.
+    pub fn submit_page_box(&mut self) {
+        let count = self.shell.page_count();
+        match self.page_box.trim().parse::<usize>() {
+            Ok(number) if number >= 1 && number <= count => self.shell.go_page(number - 1),
+            _ => self
+                .shell
+                .say(format!("Type a page number between 1 and {count}.")),
+        }
+    }
+
+    /// Enter in the search box: search for what is typed, or when that is what was searched
+    /// for already, step to the next hit (the previous one when `backwards`).
+    pub fn submit_find(&mut self, backwards: bool) {
+        let same = self.find_text.trim() == self.shell.find_query()
+            && self.find_regex == self.shell.find_is_regex()
+            && self.shell.find_progress().is_some();
+        if same {
+            self.shell.find_step(if backwards { -1 } else { 1 });
+        } else {
+            let text = self.find_text.clone();
+            self.shell.find(&text, self.find_regex);
+        }
+    }
+
+    /// Whether the document list's current tab is a different one from last frame, so that
+    /// it is scrolled into view.
+    pub fn tab_changed(&mut self) -> bool {
+        let current = self.shell.current_index();
+        std::mem::replace(&mut self.last_tab, current) != current
+    }
+
+    /// Close one document from its tab, asking first when it has unsaved changes.
+    pub fn close_tab(&mut self, index: usize) {
+        match self.shell.docs().get(index) {
+            Some(open) if open.document.dirty() => {
+                self.dialog = Some(Dialog::Unsaved(CloseTarget::Document(index)));
+            }
+            Some(_) => self.shell.close(index),
+            None => {}
+        }
+    }
+
+    /// The clipboard commands the keys asked for this frame. The window library reports
+    /// Ctrl+C and Ctrl+X as events and Ctrl+V not at all for copied objects (see
+    /// [`crate::keys`]), so `paste_down` is whether the chord is held: a held key pastes once.
+    /// `typing` is a text box holding the keyboard, which keeps them for itself.
+    pub fn clipboard_actions(
+        &mut self,
+        copy: bool,
+        cut: bool,
+        paste_down: bool,
+        typing: bool,
+    ) -> Vec<Action> {
+        let pressed = paste_down && !self.paste_was_down;
+        self.paste_was_down = paste_down;
+        if self.dialog.is_some() || typing {
+            return Vec::new();
+        }
+        [
+            (copy, Action::Copy),
+            (cut, Action::Cut),
+            (pressed, Action::Paste),
+        ]
+        .into_iter()
+        .filter(|(wanted, action)| *wanted && self.enabled(*action))
+        .map(|(_, action)| action)
+        .collect()
+    }
+
+    /// Whether a command's keys are to be looked at: no window is waiting, the command is
+    /// available, and the selection commands stay out of a text box that has the keyboard.
+    pub fn shortcut_wanted(&mut self, action: Action, typing: bool) -> bool {
+        if self.dialog.is_some() || !self.enabled(action) {
+            return false;
+        }
+        let selecting = matches!(
+            action,
+            Action::SelectAll
+                | Action::NextObject
+                | Action::PreviousObject
+                | Action::Deselect
+                | Action::DeleteObject
+        );
+        !(selecting && typing)
     }
 
     /// What the interface is to do now; the list is emptied.

@@ -1,43 +1,25 @@
 //! The two side panels, drawn: the page thumbnails and the property list.
 //!
-//! What they show is decided without a window — [`crate::thumbs`] for the thumbnails'
-//! arithmetic, [`crate::shell`] for the rows of the property list and for what an edit does.
-//! This module only draws it and passes what the person did back.
-
-use std::collections::HashMap;
+//! What they show and keep is decided without a window — [`crate::panelstate`] for the strip's
+//! bookkeeping and the list's edits, [`crate::thumbs`] for the thumbnails' arithmetic,
+//! [`crate::shell`] for the rows of the property list and for what an edit does. This module
+//! only draws it and passes what the person did back.
 
 use eframe::egui::{
     self, Align2, Color32, ColorImage, CornerRadius, FontId, Key, RichText, ScrollArea, Sense,
     Stroke, StrokeKind, TextureHandle, TextureOptions, pos2, vec2,
 };
 use pdftouch_core::editor::Rgb as DocColor;
-use pdftouch_doc::PageVersion;
 
-use crate::shell::{Edit, Group, Prop, Row, Shell, TEXT_MODES, Value};
+use crate::panelstate::{self, PER_FRAME, PropertyState, StripState, choices};
+use crate::shell::{Edit, Group, Prop, Row, Shell, Value};
 use crate::theme::{self, Palette};
 use crate::thumbs;
-
-/// How many thumbnails are drawn in one frame, so scrolling a long document stays smooth.
-const PER_FRAME: usize = 3;
-
-/// The thumbnail of a page, and what it was drawn for.
-struct Thumb {
-    key: (pdftouch_core::clipboard::DocumentId, PageVersion),
-    texture: TextureHandle,
-    /// The size it was drawn at, in pixels.
-    size: (usize, usize),
-}
 
 /// The page thumbnails.
 #[derive(Default)]
 pub struct Thumbnails {
-    drawn: HashMap<usize, Thumb>,
-    /// The document the thumbnails belong to.
-    document: Option<usize>,
-    /// The page last scrolled to.
-    shown: Option<usize>,
-    /// Where to scroll next frame.
-    scroll_to: Option<f32>,
+    state: StripState<TextureHandle>,
 }
 
 impl Thumbnails {
@@ -48,20 +30,13 @@ impl Thumbnails {
 
     /// Draw the strip; a click on a page goes there.
     pub fn show(&mut self, ui: &mut egui::Ui, shell: &mut Shell, colors: &Palette) {
-        let count = shell.page_count();
-        let Some(current) = shell.current().map(|open| open.page) else {
+        let Some((count, current)) = self.state.begin(shell) else {
             return;
         };
-        if self.document != shell.current_index() {
-            self.document = shell.current_index();
-            self.drawn.clear();
-            self.shown = None;
-        }
-        self.drawn.retain(|&page, _| page < count);
         let row = thumbs::row_height();
         ui.spacing_mut().item_spacing.y = 0.0;
         let mut area = ScrollArea::vertical().auto_shrink([false, false]);
-        if let Some(offset) = self.scroll_to.take() {
+        if let Some(offset) = self.state.take_scroll() {
             area = area.vertical_scroll_offset(offset);
         }
         let mut budget = PER_FRAME;
@@ -73,7 +48,11 @@ impl Thumbnails {
                 if !ui.is_rect_visible(rect) {
                     continue;
                 }
-                self.refresh(ui.ctx(), shell, page, &mut budget);
+                let ctx = ui.ctx().clone();
+                self.state.refresh(shell, page, &mut budget, |raster| {
+                    let image = ColorImage::from_rgb([raster.width, raster.height], &raster.rgb);
+                    ctx.load_texture("thumb", image, TextureOptions::LINEAR)
+                });
                 self.paint(ui, rect, &response, page, page == current, colors);
                 if response.clicked() {
                     clicked = Some(page);
@@ -86,49 +65,10 @@ impl Thumbnails {
         if budget == 0 {
             ui.ctx().request_repaint();
         }
-        if self.shown != Some(current) {
-            self.shown = Some(current);
-            let offset = output.state.offset.y;
-            let height = output.inner_rect.height();
-            self.scroll_to = thumbs::offset_to_show(current, row, offset, height);
-            if self.scroll_to.is_some() {
-                ui.ctx().request_repaint();
-            }
+        let (offset, height) = (output.state.offset.y, output.inner_rect.height());
+        if self.state.arrived(current, row, offset, height) {
+            ui.ctx().request_repaint();
         }
-    }
-
-    /// Draw the page again if what it was drawn for is gone.
-    fn refresh(&mut self, ctx: &egui::Context, shell: &mut Shell, page: usize, budget: &mut usize) {
-        let Some(key) = shell.thumbnail_key(page) else {
-            return;
-        };
-        if self.drawn.get(&page).is_some_and(|thumb| thumb.key == key) || *budget == 0 {
-            return;
-        }
-        let Some(bitmap) = shell.thumbnail(page) else {
-            return;
-        };
-        *budget -= 1;
-        let mut rgb = Vec::with_capacity(bitmap.width * bitmap.height * 3);
-        for line in 0..bitmap.height {
-            let start = line * bitmap.stride;
-            if let Some(pixels) = bitmap.data.get(start..start + bitmap.width * 3) {
-                rgb.extend_from_slice(pixels);
-            }
-        }
-        if rgb.len() != bitmap.width * bitmap.height * 3 {
-            return;
-        }
-        let image = ColorImage::from_rgb([bitmap.width, bitmap.height], &rgb);
-        let texture = ctx.load_texture("thumb", image, TextureOptions::LINEAR);
-        self.drawn.insert(
-            page,
-            Thumb {
-                key,
-                texture,
-                size: (bitmap.width, bitmap.height),
-            },
-        );
     }
 
     /// One cell: the page, its frame and its number.
@@ -156,8 +96,7 @@ impl Thumbnails {
             ),
             vec2(side, side),
         );
-        // a page not drawn yet is a blank sheet of the usual proportion
-        let (width, height) = self.drawn.get(&page).map_or((68, 96), |thumb| thumb.size);
+        let (width, height) = self.state.size_of(page);
         let page_rect =
             egui::Rect::from_center_size(area.center(), vec2(width as f32, height as f32));
         painter.rect_filled(
@@ -165,9 +104,9 @@ impl Thumbnails {
             0.0,
             Color32::from_black_alpha(60),
         );
-        match self.drawn.get(&page) {
+        match self.state.get(page) {
             Some(thumb) => painter.image(
-                thumb.texture.id(),
+                thumb.image.id(),
                 page_rect,
                 egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
                 Color32::WHITE,
@@ -190,27 +129,10 @@ impl Thumbnails {
     }
 }
 
-/// What a row is being edited with.
-struct Editing {
-    prop: Prop,
-    text: String,
-    focused: bool,
-}
-
-/// What the property list was last showing, so an edit in progress is dropped when the
-/// selection or the page changes under it.
-#[derive(Debug, Clone, PartialEq)]
-struct Context {
-    document: Option<usize>,
-    page: usize,
-    selection: Vec<usize>,
-}
-
 /// The property list.
 #[derive(Default)]
 pub struct Properties {
-    editing: Option<Editing>,
-    context: Option<Context>,
+    state: PropertyState,
 }
 
 impl Properties {
@@ -221,15 +143,7 @@ impl Properties {
 
     /// Draw the list. A colour row asks for the colour window: which colour is returned.
     pub fn show(&mut self, ui: &mut egui::Ui, shell: &mut Shell, colors: &Palette) -> Option<Prop> {
-        let context = Context {
-            document: shell.current_index(),
-            page: shell.current().map_or(0, |open| open.page),
-            selection: shell.selection().to_vec(),
-        };
-        if self.context.as_ref() != Some(&context) {
-            self.editing = None;
-            self.context = Some(context);
-        }
+        self.state.begin(shell);
         let groups = shell.properties();
         let mut colour_asked = None;
         let mut applied: Vec<(Prop, Value)> = Vec::new();
@@ -240,10 +154,7 @@ impl Properties {
                     self.group(ui, group, colors, &mut colour_asked, &mut applied);
                 }
             });
-        for (prop, value) in applied {
-            let outcome = shell.set_property(prop, value);
-            shell.report(outcome);
-        }
+        panelstate::apply(shell, applied);
         colour_asked
     }
 
@@ -291,46 +202,15 @@ impl Properties {
             return;
         };
         match edit {
-            Edit::Rotation => {
-                let current = number_of(row);
-                let mut chosen = None;
-                egui::ComboBox::from_id_salt(("rotation", prop))
-                    .selected_text(&row.shown)
-                    .show_ui(ui, |ui| {
-                        for degrees in [0, 90, 180, 270] {
-                            let on = (current - f64::from(degrees)).abs() < 0.5;
-                            if ui.selectable_label(on, format!("{degrees}°")).clicked() && !on {
-                                chosen = Some(Value::Number(f64::from(degrees)));
-                            }
-                        }
-                    });
-                applied.extend(chosen.map(|value| (prop, value)));
-            }
-            Edit::Mode => {
-                let current = number_of(row);
-                let mut chosen = None;
-                egui::ComboBox::from_id_salt(("mode", prop))
-                    .selected_text(&row.shown)
-                    .show_ui(ui, |ui| {
-                        for (at, name) in TEXT_MODES.iter().enumerate() {
-                            let on = (current - at as f64).abs() < 0.5;
-                            if ui.selectable_label(on, format!("{at} - {name}")).clicked() && !on {
-                                chosen = Some(Value::Number(at as f64));
-                            }
-                        }
-                    });
-                applied.extend(chosen.map(|value| (prop, value)));
-            }
-            Edit::Choice(choices) => {
-                let current = text_of(row);
+            Edit::Rotation | Edit::Mode | Edit::Choice(_) => {
                 let mut chosen = None;
                 egui::ComboBox::from_id_salt(("choice", prop))
                     .selected_text(&row.shown)
                     .show_ui(ui, |ui| {
-                        for (value, label) in choices {
-                            let on = *value == current;
-                            if ui.selectable_label(on, label).clicked() && !on {
-                                chosen = Some(Value::Text(value.clone()));
+                        for choice in choices(row, edit) {
+                            if ui.selectable_label(choice.on, &choice.label).clicked() && !choice.on
+                            {
+                                chosen = Some(choice.value);
                             }
                         }
                     });
@@ -345,25 +225,14 @@ impl Properties {
                 }
             }
             Edit::Text | Edit::Number => {
-                if self
-                    .editing
-                    .as_ref()
-                    .is_some_and(|editing| editing.prop == prop)
-                {
-                    self.editor(ui, prop, matches!(edit, Edit::Number), applied);
+                if self.state.is_editing(prop) {
+                    self.editor(ui, matches!(edit, Edit::Number), applied);
                 } else {
                     let response = self
                         .plain(ui, row, colors)
                         .on_hover_text("Double-click to edit");
                     if response.double_clicked() {
-                        self.editing = Some(Editing {
-                            prop,
-                            text: match &row.value {
-                                Some(Value::Text(text)) => text.clone(),
-                                Some(Value::Number(_)) | None => row.shown.clone(),
-                            },
-                            focused: false,
-                        });
+                        self.state.begin_edit(prop, row);
                     }
                 }
             }
@@ -387,57 +256,17 @@ impl Properties {
     }
 
     /// The box a value is typed in. Enter or leaving the box applies it, Escape drops it.
-    fn editor(
-        &mut self,
-        ui: &mut egui::Ui,
-        prop: Prop,
-        numeric: bool,
-        applied: &mut Vec<(Prop, Value)>,
-    ) {
-        let Some(editing) = self.editing.as_mut() else {
+    fn editor(&mut self, ui: &mut egui::Ui, numeric: bool, applied: &mut Vec<(Prop, Value)>) {
+        let Some(editing) = self.state.editing.as_mut() else {
             return;
         };
         let response =
             ui.add(egui::TextEdit::singleline(&mut editing.text).desired_width(f32::INFINITY));
-        if !editing.focused {
+        if self.state.take_focus() {
             response.request_focus();
-            editing.focused = true;
         }
         let escape = ui.input(|input| input.key_pressed(Key::Escape));
-        if escape {
-            self.editing = None;
-        } else if response.lost_focus() {
-            let text = std::mem::take(&mut editing.text);
-            self.editing = None;
-            if numeric {
-                // a comma is a decimal point to many people; an unreadable number is let through
-                // as not-a-number, which the shell turns into a message
-                let value = text
-                    .trim()
-                    .replace(',', ".")
-                    .parse::<f64>()
-                    .unwrap_or(f64::NAN);
-                applied.push((prop, Value::Number(value)));
-            } else {
-                applied.push((prop, Value::Text(text)));
-            }
-        }
-    }
-}
-
-/// The number a row holds.
-fn number_of(row: &Row) -> f64 {
-    match row.value {
-        Some(Value::Number(number)) => number,
-        _ => 0.0,
-    }
-}
-
-/// The text a row holds.
-fn text_of(row: &Row) -> String {
-    match &row.value {
-        Some(Value::Text(text)) => text.clone(),
-        _ => String::new(),
+        applied.extend(self.state.settle(escape, response.lost_focus(), numeric));
     }
 }
 
