@@ -41,7 +41,7 @@ Davranış kararı veren kod zaten `shell`/`view`/`thumbs` içinde ve pencere-si
 
 ## Aşamalar
 
-### S0 — Dene-karar (go/no-go) · Durum: yok
+### S0 — Dene-karar (go/no-go) · Durum: yapıldı (kısmen, aşağıdaki not)
 Amaç: büyük yatırımdan önce Slint'in bu uygulamaya yettiğini **küçük, atılabilir** bir
 denemeyle kanıtlamak. Çıktı `docs/` altında 10 satırlık bir karar notu (bu dosyanın sonuna).
 Yapılacak (scratchpad'de ya da branch'te `spike/` dışında bir şey bırakmadan):
@@ -142,6 +142,28 @@ pencere boyutunun saklanması · exe ikonu · Help > About/Shortcuts.
 2. **Lisans**: Slint'in GPLv3 / royalty-free masaüstü lisansı arasında seçim (S0 sonunda).
 3. S0 sonunda go/no-go onayı.
 
-## S0 karar notu
+## S0 karar notu (2026-10-23)
 
-_(S0 bitince buraya yazılır.)_
+Deneme scratchpad'de (projeye girmedi): Slint 1.18.1, yerel başlık çubuğu, `MenuBar`, sekme
+şeridi, `ScrollView` içinde 1240×1754 `Image`, üstünde sürüklenen seçim kutusu, `LineEdit`.
+
+| Ölçü | software | femtovg (GPU) |
+|---|---|---|
+| exe (release) | 13,5 MB | 13,0 MB |
+| pencere kurulumu (Rust tarafı) | 27 ms | 187 ms |
+| boş pencere RAM | ~33 MB | — |
+| soğuk derleme (bağımlılıklarla) | 8 dk 46 sn | 8 dk 22 sn |
+
+Karşılaştırma: egui exe'si 11,0 MB. **Renderer önerisi: software** — PDFium zaten bitmap
+veriyor, GPU gerekmiyor, açılış hızlı, GPU sürücü sorunu yok.
+
+Doğrulananlar: derleniyor ve açılıyor; yerel Windows başlığı + yerel görünümlü menü çubuğu
+(File, View); `MenuBar` içinde `for` ile **dinamik** öğeler (Recent) ve `enabled:` derleniyor;
+sekme şeridi ve kaydırılabilir `Image` çiziliyor; seçim kutusu üst katman olarak çiziliyor.
+
+**Doğrulanmadı (elle denenmeli, S2/S3'te ilk iş):** fare sürükleme ve Ctrl+tekerlek hissi,
+kaydırma akıcılığı, Türkçe klavye/IME, menü öğesinde simge ve kısayol yazısı, `PopupWindow`/
+modal diyalog odağı, yüksek DPI, koyu tema. Bunlardan biri olmazsa kendi bileşenimiz yazılır
+(veri yine `menu.rs`'te); geçişi durduracak sert engel şimdilik görülmedi.
+
+**Karar önerisi: GO**, renderer = software. Lisans seçimi kullanıcıda.
