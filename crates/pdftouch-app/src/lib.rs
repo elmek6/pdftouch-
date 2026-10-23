@@ -48,6 +48,7 @@ pub mod shellreg;
 pub mod slintapp;
 pub mod slintmenu;
 pub mod store;
+pub mod strip;
 pub mod sysclip;
 pub mod tabs;
 pub mod theme;

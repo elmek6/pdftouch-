@@ -49,6 +49,15 @@ Bu dosya geçiş bitince `DURUM.md`'ye tek satıra özetlenip silinir.
 - **Elle denendi (pencere görüntüsüyle, debug exe):** Ctrl+N, Edit kipi, dikdörtgen çizme, seçme/taşıma/tutamaçla boyutlandırma (hayalet sürüklerken görünüyor), ok tuşu itmesi, Ctrl+tekerlek zoom, iki sekme arası geçiş, sekme × ile kapatma + Unsaved sorusu, pencere kapatırken Unsaved, File menüsü (simge + kısayol sütunu), sağ tık menüsü. Bulunan ve düzeltilen hatalar: açılışta klavye odağı yoktu (Ctrl+N çalışmıyordu → `FocusScope` `init`'te odak alır, sayfaya basınca geri alır); menü satırında `&` kısayol işareti sayılıp siliniyordu ("Print Setup & Preview") → `&&`.
 - **Kalanlar (S3'ü bitirmek için):** sürekli kaydırma (tek sayfa egui ile eşdeğer; Flickable ile ayrı iş), seçili nesne çizgisi kesikli değil (Slint `Rectangle` kesik kenar bilmez; düz çizgi), sekme ipuçları: **yapıldı, gözle doğrulanamadı** (2026-10-24: `HoverTip` + `Tip` global'i; araç/durum düğmelerine de bağlı; sahte fare girdisi hover'ı tetiklemedi, gerçek fareyle bakılmalı), dikey sekme şeridi elle denenmedi (Settings diyaloğu S5'te), sekme sürükle-sırala yok (egui'de de yoktu), Text aracı/Edit Object tıklaması `Dialog::AddText`/`EditObject`'e gider ama o pencereler S5'te ("henüz yok" der).
 
+### Sürekli kaydırma kararı (2026-10-24, internet araştırması + Python `PageStrip`)
+Genel kanı (pdf.js, Python sürümümüz): her sayfanın boyutu baştan bilinir, şerit sabit uzunlukta
+kurulur; yalnızca görünür alanın yakınındaki sayfalar çizilir (pdf.js 10 sayfa önbelleği; bizde
+`KEEP = 1.5` görünüm yüksekliği), uzaktakiler boş yer tutucu kalır. Slint'te `ListView` yalnızca
+görünür öğeleri kurar; satır yüksekliği değişken sayfalarda davranışı **denenecek** (belgede yazmıyor).
+Adımlar: (1) **bitti** `strip.rs` + `tests/strip.rs` (saf aritmetik); (2) `gesture`'ı çok sayfaya
+genişlet (hangi sayfa); (3) Slint: sayfa başına `Image`, doku anahtarı `(belge, page_version, sayfa, zoom, ölçek)`;
+(4) zoom'da `Place` koruma, geçerli sayfa ↔ küçük resim senkronu; (5) `Continuous` ayarı (varsayılan açık).
+
 ## Kapsam: ne değişir, ne değişmez
 
 Yalnızca **L4** (`pdftouch-app`). L0–L3 (çekirdek, pdf, doc, pdfium) ve yedi değişmez
