@@ -98,6 +98,8 @@ export struct Mark {
 /// One open document in the strip of tabs.
 export struct TabItem {
     title: string,
+    // the whole path of the file, shown as a note
+    tip: string,
     current: bool,
     icon: image,
 }
@@ -122,6 +124,34 @@ export global Colors {
     in property <color> text-disabled: #9a9a9a;
     in property <color> accent: #0078d7;
     in property <color> error: #aa3c3c;
+}
+
+/// The small note that appears when the mouse rests on something (drawn by `MainWindow`).
+global Tip {
+    in-out property <string> text;
+    in-out property <length> x;
+    in-out property <length> y;
+}
+
+/// Fills the thing it is put in; shows `text` as a note below it once the mouse has rested there.
+component HoverTip inherits Rectangle {
+    in property <bool> hovered;
+    in property <string> text;
+    Timer {
+        interval: 600ms;
+        running: root.hovered && root.text != "";
+        triggered => {
+            Tip.x = root.absolute-position.x;
+            Tip.y = root.absolute-position.y + root.height + 4px;
+            Tip.text = root.text;
+        }
+    }
+
+    changed hovered => {
+        if (!root.hovered) {
+            Tip.text = "";
+        }
+    }
 }
 
 /// A flat toolbar icon that lights up under the mouse.
@@ -153,6 +183,13 @@ component ToolButton inherits Rectangle {
         clicked => {
             root.clicked();
         }
+    }
+
+    HoverTip {
+        width: parent.width;
+        height: parent.height;
+        hovered: touch.has-hover && !touch.pressed;
+        text: item.tip;
     }
 
     accessible-role: button;
@@ -226,6 +263,13 @@ component BarButton inherits Rectangle {
         }
     }
 
+    HoverTip {
+        width: parent.width;
+        height: parent.height;
+        hovered: touch.has-hover && !touch.pressed;
+        text: root.tip;
+    }
+
     accessible-role: button;
     accessible-label: root.tip;
     accessible-enabled: root.enabled;
@@ -288,6 +332,13 @@ component TabCell inherits Rectangle {
                 root.closed();
             }
         }
+    }
+
+    HoverTip {
+        width: parent.width;
+        height: parent.height;
+        hovered: cell.has-hover && !cell.pressed;
+        text: root.entry.tip;
     }
 
     Rectangle {
@@ -1512,6 +1563,21 @@ export component MainWindow inherits Window {
                     }
                 }
             }
+        }
+    }
+
+    if Tip.text != "": Rectangle {
+        x: max(2px, min(Tip.x, root.width - self.width - 2px));
+        y: min(Tip.y, root.height - self.height - 2px);
+        width: tip-text.preferred-width + 12px;
+        height: tip-text.preferred-height + 8px;
+        background: Colors.menu;
+        border-color: Colors.button-edge;
+        border-width: 1px;
+        tip-text := Text {
+            text: Tip.text;
+            color: Colors.text;
+            font-size: 12px;
         }
     }
 

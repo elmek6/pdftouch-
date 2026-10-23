@@ -761,7 +761,12 @@ fn tab_strip(window: &MainWindow, state: &mut State) {
         .enumerate()
         .map(|(index, open)| {
             let name = open.name();
+            let tip = match open.document.path() {
+                Some(path) => path.display().to_string(),
+                None => name.clone(),
+            };
             TabItem {
+                tip: tip.into(),
                 title: if open.document.dirty() {
                     format!("● {name}")
                 } else {
