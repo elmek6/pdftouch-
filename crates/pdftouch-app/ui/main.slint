@@ -104,6 +104,17 @@ export struct TabItem {
     icon: image,
 }
 
+/// One page of the strip in the page area: where it lies and its picture (empty while the page
+/// is far from view).
+export struct PageSlot {
+    page: int,
+    y: length,
+    w: length,
+    h: length,
+    image: image,
+    current: bool,
+}
+
 /// The colours of the look, set by Rust from `theme::Palette`.
 export global Colors {
     in property <bool> dark: false;
@@ -544,17 +555,27 @@ export component MainWindow inherits Window {
     callback find-step(int);
 
     // the page
-    in property <image> page-image;
-    in property <length> page-width;
-    in property <length> page-height;
+    in property <[PageSlot]> pages;
+    // the strip's whole size, round the pages
+    in property <length> strip-width;
+    in property <length> strip-height;
     in property <string> page-error;
+    // how far down the strip the view is; `scroll-to` moves it
+    out property <length> scroll-y: -page-view.content-y;
+    callback scrolled();
+    changed scroll-y => {
+        root.scrolled();
+    }
+    public function scroll-to(y: length) {
+        page-view.content-y = -y;
+    }
     in property <string> welcome;
     out property <length> area-width: page-view.visible-width;
     out property <length> area-height: page-view.visible-height;
     in property <[Mark]> marks;
     in property <PageCursor> page-cursor;
-    // what the pointer did, where on the page (from its corner), and shift, control, alt
-    callback page-event(PageEvent, length, length, bool, bool, bool) -> bool;
+    // which page, what the pointer did, where on that page (from its corner), and shift, control, alt
+    callback page-event(int, PageEvent, length, length, bool, bool, bool) -> bool;
     // Ctrl + wheel, by how much the wheel turned
     callback page-zoom(length);
     // the window or the page area changed size: what depends on it is made again
@@ -1267,51 +1288,11 @@ export component MainWindow inherits Window {
                 Rectangle {
                     background: Colors.page-area;
                     page-view := ScrollView {
-                        content-width: max(self.visible-width, root.page-width + 48px);
-                        content-height: max(self.visible-height, root.page-height + 48px);
+                        content-width: max(self.visible-width, root.strip-width);
+                        content-height: max(self.visible-height, root.strip-height);
                         Rectangle {
                             width: parent.content-width;
                             height: parent.content-height;
-                            sheet := Rectangle {
-                                x: max(24px, (parent.width - root.page-width) / 2);
-                                y: 24px;
-                                width: root.page-width;
-                                height: root.page-height;
-                                background: white;
-                                visible: root.has-document;
-                                Image {
-                                    source: root.page-image;
-                                    width: parent.width;
-                                    height: parent.height;
-                                    image-fit: fill;
-                                }
-
-                                Text {
-                                    text: root.page-error;
-                                    color: Colors.error;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                    wrap: word-wrap;
-                                    width: parent.width - 24px;
-                                }
-
-                                for mark in root.marks: MarkView {
-                                    mark: mark;
-                                    page: root.page-image;
-                                    page-width: root.page-width;
-                                    page-height: root.page-height;
-                                }
-                            }
-
-                            Text {
-                                visible: !root.has-document;
-                                text: root.welcome;
-                                color: Colors.text-weak;
-                                horizontal-alignment: center;
-                                y: 80px;
-                                width: parent.width;
-                            }
-
                             // <contextmenu>
                             context-area := ContextMenuArea {
                                 Menu {
@@ -1408,40 +1389,82 @@ export component MainWindow inherits Window {
                             }
                             // </contextmenu>
 
-                            page-touch := TouchArea {
-                                width: parent.width;
-                                height: parent.height;
-                                enabled: root.has-document;
-                                mouse-cursor: root.page-cursor == PageCursor.move ? MouseCursor.move : root.page-cursor == PageCursor.grabbing ? MouseCursor.grabbing : root.page-cursor == PageCursor.hand ? MouseCursor.pointer : root.page-cursor == PageCursor.cross ? MouseCursor.crosshair : root.page-cursor == PageCursor.vertical ? MouseCursor.ns-resize : root.page-cursor == PageCursor.horizontal ? MouseCursor.ew-resize : root.page-cursor == PageCursor.diagonal-down ? MouseCursor.nwse-resize : root.page-cursor == PageCursor.diagonal-up ? MouseCursor.nesw-resize : MouseCursor.default;
-                                pointer-event(event) => {
-                                    if (event.kind == PointerEventKind.move) {
-                                        root.page-event(PageEvent.hover, self.mouse-x - sheet.x, self.mouse-y - sheet.y, event.modifiers.shift, event.modifiers.control, event.modifiers.alt);
-                                    } else if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
-                                        key-scope.focus();
-                                        root.page-event(PageEvent.press, self.mouse-x - sheet.x, self.mouse-y - sheet.y, event.modifiers.shift, event.modifiers.control, event.modifiers.alt);
-                                    } else if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left) {
-                                        root.page-event(PageEvent.release, self.mouse-x - sheet.x, self.mouse-y - sheet.y, event.modifiers.shift, event.modifiers.control, event.modifiers.alt);
-                                    } else if (event.kind == PointerEventKind.up && event.button == PointerEventButton.right) {
-                                        if (root.page-event(PageEvent.secondary, self.mouse-x - sheet.x, self.mouse-y - sheet.y, event.modifiers.shift, event.modifiers.control, event.modifiers.alt)) {
-                                            context-area.show({ x: self.mouse-x, y: self.mouse-y });
+                            for slot in root.pages: sheet := Rectangle {
+                                x: max(24px, (parent.width - self.width) / 2);
+                                y: slot.y;
+                                width: slot.w;
+                                height: slot.h;
+                                background: white;
+                                Image {
+                                    source: slot.image;
+                                    width: parent.width;
+                                    height: parent.height;
+                                    image-fit: fill;
+                                }
+
+                                if slot.current: Text {
+                                    text: root.page-error;
+                                    color: Colors.error;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    wrap: word-wrap;
+                                    width: parent.width - 24px;
+                                }
+
+                                if slot.current: Rectangle {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    for mark in root.marks: MarkView {
+                                        mark: mark;
+                                        page: slot.image;
+                                        page-width: slot.w;
+                                        page-height: slot.h;
+                                    }
+                                }
+
+                                sheet-touch := TouchArea {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    mouse-cursor: slot.current ? (root.page-cursor == PageCursor.move ? MouseCursor.move : root.page-cursor == PageCursor.grabbing ? MouseCursor.grabbing : root.page-cursor == PageCursor.hand ? MouseCursor.pointer : root.page-cursor == PageCursor.cross ? MouseCursor.crosshair : root.page-cursor == PageCursor.vertical ? MouseCursor.ns-resize : root.page-cursor == PageCursor.horizontal ? MouseCursor.ew-resize : root.page-cursor == PageCursor.diagonal-down ? MouseCursor.nwse-resize : root.page-cursor == PageCursor.diagonal-up ? MouseCursor.nesw-resize : MouseCursor.default) : MouseCursor.default;
+                                    pointer-event(event) => {
+                                        if (event.kind == PointerEventKind.move) {
+                                            root.page-event(slot.page, PageEvent.hover, self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control, event.modifiers.alt);
+                                        } else if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                            key-scope.focus();
+                                            root.page-event(slot.page, PageEvent.press, self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control, event.modifiers.alt);
+                                        } else if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left) {
+                                            root.page-event(slot.page, PageEvent.release, self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control, event.modifiers.alt);
+                                        } else if (event.kind == PointerEventKind.up && event.button == PointerEventButton.right) {
+                                            if (root.page-event(slot.page, PageEvent.secondary, self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control, event.modifiers.alt)) {
+                                                context-area.show({ x: sheet.x + self.mouse-x, y: sheet.y + self.mouse-y });
+                                            }
+                                        }
+                                    }
+                                    double-clicked => {
+                                        root.page-event(slot.page, PageEvent.double, self.mouse-x, self.mouse-y, false, false, false);
+                                    }
+                                    scroll-event(event) => {
+                                        if (event.modifiers.control) {
+                                            root.page-zoom(event.delta-y);
+                                            return accept;
+                                        }
+                                        return reject;
+                                    }
+                                    changed has-hover => {
+                                        if (!self.has-hover) {
+                                            root.page-event(slot.page, PageEvent.leave, 0px, 0px, false, false, false);
                                         }
                                     }
                                 }
-                                double-clicked => {
-                                    root.page-event(PageEvent.double, self.mouse-x - sheet.x, self.mouse-y - sheet.y, false, false, false);
-                                }
-                                scroll-event(event) => {
-                                    if (event.modifiers.control) {
-                                        root.page-zoom(event.delta-y);
-                                        return accept;
-                                    }
-                                    return reject;
-                                }
-                                changed has-hover => {
-                                    if (!self.has-hover) {
-                                        root.page-event(PageEvent.leave, 0px, 0px, false, false, false);
-                                    }
-                                }
+                            }
+
+                            Text {
+                                visible: !root.has-document;
+                                text: root.welcome;
+                                color: Colors.text-weak;
+                                horizontal-alignment: center;
+                                y: 80px;
+                                width: parent.width;
                             }
                         }
                     }

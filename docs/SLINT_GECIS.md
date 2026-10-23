@@ -47,7 +47,7 @@ Bu dosya geçiş bitince `DURUM.md`'ye tek satıra özetlenip silinir.
 - `marks.rs` (egui'siz, `tests/marks.rs`): `gesture::Overlay` → düz `Mark` listesi (arama, hover, seçim kutusu, tutamaç, bant, çizim, hayalet). `slintapp.rs`: `pointer_event` (fare olayı → `Pointer`), `overlay` (hafif yazım: fare hareketinde yalnız kaplama + imleç, menü modelleri değişmedikçe yeniden yazılmaz), `tab_strip`, ok tuşlarıyla kaydırma/itme (`Pointer::nudge`), Ctrl+tekerlek zoom.
 - `ui/main.slint`: `TabCell`, `MarkView`, sayfa `TouchArea`'sı (`page-event`), bağlam menüsü `ContextMenuArea` (**üretilmiş blok**, `slintmenu::context_skeleton()`; menü değişirse `UPDATE_SLINT_MENU=1 cargo test -p pdftouch-app --test slintmenu -- --test-threads=1`).
 - **Elle denendi (pencere görüntüsüyle, debug exe):** Ctrl+N, Edit kipi, dikdörtgen çizme, seçme/taşıma/tutamaçla boyutlandırma (hayalet sürüklerken görünüyor), ok tuşu itmesi, Ctrl+tekerlek zoom, iki sekme arası geçiş, sekme × ile kapatma + Unsaved sorusu, pencere kapatırken Unsaved, File menüsü (simge + kısayol sütunu), sağ tık menüsü. Bulunan ve düzeltilen hatalar: açılışta klavye odağı yoktu (Ctrl+N çalışmıyordu → `FocusScope` `init`'te odak alır, sayfaya basınca geri alır); menü satırında `&` kısayol işareti sayılıp siliniyordu ("Print Setup & Preview") → `&&`.
-- **Kalanlar (S3'ü bitirmek için):** sürekli kaydırma (tek sayfa egui ile eşdeğer; Flickable ile ayrı iş), seçili nesne çizgisi kesikli değil (Slint `Rectangle` kesik kenar bilmez; düz çizgi), sekme ipuçları: **yapıldı, gözle doğrulanamadı** (2026-10-24: `HoverTip` + `Tip` global'i; araç/durum düğmelerine de bağlı; sahte fare girdisi hover'ı tetiklemedi, gerçek fareyle bakılmalı), dikey sekme şeridi elle denenmedi (Settings diyaloğu S5'te), sekme sürükle-sırala yok (egui'de de yoktu), Text aracı/Edit Object tıklaması `Dialog::AddText`/`EditObject`'e gider ama o pencereler S5'te ("henüz yok" der).
+- **Kalanlar (S3'ü bitirmek için):** sürekli kaydırma **yapıldı** (aşağıdaki karar notuna bakın; küçük resim paneliyle eşleşme S4'te), seçili nesne çizgisi kesikli değil (Slint `Rectangle` kesik kenar bilmez; düz çizgi), sekme ipuçları: **yapıldı, gözle doğrulanamadı** (2026-10-24: `HoverTip` + `Tip` global'i; araç/durum düğmelerine de bağlı; sahte fare girdisi hover'ı tetiklemedi, gerçek fareyle bakılmalı), dikey sekme şeridi elle denenmedi (Settings diyaloğu S5'te), sekme sürükle-sırala yok (egui'de de yoktu), Text aracı/Edit Object tıklaması `Dialog::AddText`/`EditObject`'e gider ama o pencereler S5'te ("henüz yok" der).
 
 ### Sürekli kaydırma kararı (2026-10-24, internet araştırması + Python `PageStrip`)
 Genel kanı (pdf.js, Python sürümümüz): her sayfanın boyutu baştan bilinir, şerit sabit uzunlukta
@@ -57,6 +57,12 @@ görünür öğeleri kurar; satır yüksekliği değişken sayfalarda davranış
 Adımlar: (1) **bitti** `strip.rs` + `tests/strip.rs` (saf aritmetik); (2) `gesture`'ı çok sayfaya
 genişlet (hangi sayfa); (3) Slint: sayfa başına `Image`, doku anahtarı `(belge, page_version, sayfa, zoom, ölçek)`;
 (4) zoom'da `Place` koruma, geçerli sayfa ↔ küçük resim senkronu; (5) `Continuous` ayarı (varsayılan açık).
+**Uygulama (2026-10-24, elle denendi):** `gesture.rs` değişmedi: yalnızca **geçerli sayfa etkileşimli**, öteki sayfalar resimdir;
+başka sayfaya tıklamak onu geçerli yapar (seçim temizlenir — Python'da her sayfanın kendi seçimi vardı, bilinçli sapma). Kaydırma
+nesne seçiliyken ya da fare meşgulken geçerli sayfayı değiştirmez. Sayfa boyutları sayfa sözlüklerinden (`fallback_layout`,
+PDFium açmadan), geçerli sayfanınki PDFium'dan. Satırlar yerinde güncellenir (fare tutulan satır yeniden kurulmaz).
+Görünür alanın dışına resim önceden çizilmez (prefetch yok; `KEEP` yalnızca bırakma ölçütü). **Dikkat:** Python'dan devralınan
+`continuous=false` ayarı varsa sürekli kaydırma kapalı açılır (View > Continuous Scrolling).
 
 ## Kapsam: ne değişir, ne değişmez
 

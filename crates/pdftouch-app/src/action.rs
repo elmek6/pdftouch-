@@ -673,8 +673,7 @@ impl Action {
 
     /// Which stage brings the command, or that it is here.
     pub fn availability(self) -> Availability {
-        use Availability::{Ready, Stage as Later};
-        use Stage::PageView;
+        use Availability::Ready;
         match self {
             Self::New
             | Self::Open
@@ -735,6 +734,7 @@ impl Action {
             | Self::SetToForeground
             | Self::PropertyList
             | Self::PageThumbnails
+            | Self::ContinuousScrolling
             | Self::EditMode
             | Self::Find
             | Self::FindNext
@@ -742,7 +742,6 @@ impl Action {
             | Self::PrintSetup
             | Self::Print
             | Self::MakeAllSelectable => Ready,
-            Self::ContinuousScrolling => Later(PageView),
         }
     }
 

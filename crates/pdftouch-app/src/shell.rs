@@ -481,6 +481,21 @@ impl Shell {
         Some(viewer.render(page, fit.scale, true, file))
     }
 
+    /// The size of every page of the current document in points, as the page is shown (turned,
+    /// cropped), read from the page dictionaries so that no page has to be opened for it. The
+    /// current page's own size (`facts`) is the exact one; this one may differ from it by what
+    /// PDFium does with a broken box.
+    pub fn page_sizes(&mut self) -> Vec<(f64, f64)> {
+        let Some(open) = self.current_mut() else {
+            return Vec::new();
+        };
+        let count = open.document.page_count();
+        let file = open.document.file();
+        (0..count)
+            .map(|page| fallback_layout(file, page).size)
+            .collect()
+    }
+
     /// The zoom of the current document.
     pub fn zoom(&self) -> f64 {
         self.current().map_or(1.0, |open| open.zoom)

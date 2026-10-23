@@ -232,3 +232,13 @@ fn the_search_box_searches_and_then_steps() {
     ctl.submit_find(true); // the same text again steps instead of searching anew
     assert_eq!(ctl.shell.find_query(), "nothing here");
 }
+
+#[test]
+fn continuous_scrolling_is_on_at_first_and_a_switch_that_is_remembered() {
+    let mut ctl = controller();
+    assert_eq!(ctl.checked(Action::ContinuousScrolling), Some(true));
+    assert!(ctl.enabled(Action::ContinuousScrolling));
+    ctl.perform(Action::ContinuousScrolling);
+    assert!(!ctl.continuous);
+    assert_eq!(ctl.checked(Action::ContinuousScrolling), Some(false));
+}

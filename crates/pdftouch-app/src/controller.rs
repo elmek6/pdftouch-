@@ -13,7 +13,7 @@ use pdftouch_core::insert::Point as PagePoint;
 use pdftouch_core::pagerange::PageSize;
 use pdftouch_settings::Setting;
 
-use crate::action::{Action, Availability};
+use crate::action::Action;
 use crate::pagedialog::{PageDialog, PageKind};
 use crate::password::{PasswordDialog, Purpose};
 use crate::printdialog::PrintDialog;
@@ -243,6 +243,8 @@ pub struct Controller {
     pub theme: Theme,
     /// Whether the thumbnails show (View > Page Thumbnails).
     pub show_thumbs: bool,
+    /// Whether the pages follow each other in one scroll (View > Continuous Scrolling).
+    pub continuous: bool,
     /// Whether the property list shows (View > Property List).
     pub show_props: bool,
     /// The print job under way and how many sheets of how many are done.
@@ -278,6 +280,7 @@ impl Controller {
             .find(|kind| Some(kind.label()) == store.text(Setting::Theme).as_deref())
             .unwrap_or(ThemeKind::Light);
         let show_thumbs = store.flag(Setting::Thumbnails, true);
+        let continuous = store.flag(Setting::Continuous, true);
         let tabs_layout = TabsLayout::from_label(store.text(Setting::Tabs).as_deref());
         let mut shell = Shell::with_store(store);
         // the window always opens for reading; the Edit button switches
@@ -294,6 +297,7 @@ impl Controller {
             title: WINDOW_TITLE.to_owned(),
             theme: kind.theme(),
             show_thumbs,
+            continuous,
             show_props: true,
             printing: None,
             tabs_layout,
@@ -410,6 +414,7 @@ impl Controller {
             Action::Theme(kind) => Some(self.theme.kind == kind),
             Action::PropertyList => Some(self.show_props),
             Action::PageThumbnails => Some(self.show_thumbs),
+            Action::ContinuousScrolling => Some(self.continuous),
             Action::EditMode => Some(self.shell.mode() == Mode::Edit),
             _ => None,
         }
@@ -621,7 +626,7 @@ impl Controller {
         match action {
             Action::New | Action::Open | Action::Shortcuts | Action::About | Action::Exit => true,
             Action::PropertyList => self.shell.mode() == Mode::Edit,
-            Action::Theme(_) | Action::PageThumbnails => true,
+            Action::Theme(_) | Action::PageThumbnails | Action::ContinuousScrolling => true,
             Action::EditMode => true,
             Action::FindNext | Action::FindPrevious => {
                 open.is_some()
@@ -824,6 +829,11 @@ impl Controller {
                 let on = self.show_thumbs;
                 self.shell.store_mut().put_flag(Setting::Thumbnails, on);
             }
+            Action::ContinuousScrolling => {
+                self.continuous = !self.continuous;
+                let on = self.continuous;
+                self.shell.store_mut().put_flag(Setting::Continuous, on);
+            }
             Action::Settings => self.open_settings(),
             Action::ClearRecent => self.shell.clear_recent(),
             Action::OpenRecent(slot) => {
@@ -835,16 +845,6 @@ impl Controller {
             Action::Print => self.open_print(false),
             Action::Shortcuts => self.dialog = Some(Dialog::Shortcuts),
             Action::About => self.dialog = Some(Dialog::About),
-            other => {
-                if let Availability::Stage(stage) = other.availability() {
-                    self.shell.say(format!(
-                        "{}: {} comes with stage {}.",
-                        other.label(),
-                        stage.what(),
-                        stage.name()
-                    ));
-                }
-            }
         }
     }
 

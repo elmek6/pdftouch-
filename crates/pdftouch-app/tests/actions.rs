@@ -154,6 +154,7 @@ fn what_this_stage_carries_out_is_what_it_says_it_does() {
             Action::ActualSize,
             Action::FitWidth,
             Action::FitPage,
+            Action::ContinuousScrolling,
             Action::PropertyList,
             Action::PageThumbnails,
             Action::EditMode,

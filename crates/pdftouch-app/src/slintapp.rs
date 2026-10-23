@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use slint::{
-    CloseRequestResponse, ComponentHandle, Image, ModelRc, Rgb8Pixel, Rgba8Pixel,
+    CloseRequestResponse, ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, Rgba8Pixel,
     SharedPixelBuffer, SharedString, VecModel,
 };
 
@@ -30,6 +30,7 @@ use crate::render::library_error;
 use crate::shell::{Mode, Tool};
 use crate::slintmenu;
 use crate::store::Store;
+use crate::strip::Strip;
 use crate::tabs;
 use crate::theme::{Palette, Rgb};
 use crate::view::{self, Fit, Modifiers, Point, ResizeCursor};
@@ -48,8 +49,8 @@ mod ui {
 }
 
 use ui::{
-    Colors, ListItem, MainWindow, MenuSlot, PageCursor, PageEvent, TabItem, ToolItem, ToolKind,
-    UnsavedAnswer,
+    Colors, ListItem, MainWindow, MenuSlot, PageCursor, PageEvent, PageSlot, TabItem, ToolItem,
+    ToolKind, UnsavedAnswer,
 };
 
 /// The room round the page in the page area, in pixels (see `ui/main.slint`).
@@ -57,9 +58,30 @@ const PAGE_MARGIN: f64 = 24.0;
 /// What the page area keeps for its scroll bar.
 const SCROLL_BAR: f64 = 16.0;
 
+/// The space between two pages of the strip, in pixels.
+const PAGE_GAP: f64 = 12.0;
+
 /// What a page picture was drawn for: the document, the page's version, the page, the zoom and
 /// the screen's scale (the fourth invariant's key, as the `egui` view keeps it).
 type PageKey = (u64, pdftouch_doc::PageVersion, usize, u64, u32);
+
+/// What the page sizes were read for: the document, its epoch and its page count.
+type SizesKey = (u64, u64, usize);
+
+/// What a row of the strip says, to write only the rows that changed.
+type RowSig = (usize, [u64; 3], bool, Option<PageKey>);
+
+/// How the pages lie one under the other, and what that was made from.
+struct Laid {
+    /// The document, its epoch, its page count and whether the pages follow each other.
+    shape: (u64, u64, usize, bool),
+    /// The zoom, as bits.
+    zoom: u64,
+    /// The first page of the strip: 0, or the current page when only that one shows.
+    first: usize,
+    /// Where each page lies.
+    strip: Strip,
+}
 
 /// What the window keeps between callbacks.
 struct State {
@@ -70,8 +92,19 @@ struct State {
     tools: [Vec<Action>; 2],
     /// The icons made so far, for the colours of the look they were made in.
     icons: HashMap<(Action, IconSize), Option<Image>>,
-    /// The page picture and what it was drawn for.
-    page: Option<(PageKey, Image)>,
+    /// The pictures of the pages near the view and what each was drawn for.
+    images: HashMap<usize, (PageKey, Image)>,
+    /// The size of each page in points, and what that was read for.
+    sizes: Option<(SizesKey, Vec<(f64, f64)>)>,
+    /// How the pages lie, as of the last time they were written.
+    laid: Option<Laid>,
+    /// The rows of the strip as the window has them.
+    rows: Rc<VecModel<PageSlot>>,
+    /// What each of those rows was written from.
+    row_sigs: Vec<RowSig>,
+    /// The page the view and the shell last agreed on; when the shell is on another one a
+    /// command went there, and the view scrolls to it.
+    seen_page: Option<usize>,
     /// A Fit command waiting for the page area's size.
     fit: Option<Fit>,
     /// What the pointer is doing with the page.
@@ -104,7 +137,12 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
         slots: slintmenu::slots(),
         tools: [Vec::new(), Vec::new()],
         icons: HashMap::new(),
-        page: None,
+        images: HashMap::new(),
+        sizes: None,
+        laid: None,
+        rows: Rc::new(VecModel::default()),
+        row_sigs: Vec::new(),
+        seen_page: None,
         fit: None,
         pointer: Pointer::new(),
         cursor: None,
@@ -112,6 +150,9 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
         pointer_page: None,
         menu_sig: None,
     }));
+    if let Ok(state) = state.try_borrow() {
+        window.set_pages(ModelRc::from(Rc::clone(&state.rows)));
+    }
     wire(&window, &state);
     if let Ok(mut state) = state.try_borrow_mut() {
         sync(&window, &mut state);
@@ -289,20 +330,29 @@ fn wire(window: &MainWindow, state: &Rc<RefCell<State>>) {
     });
 
     let (state_for, weak) = (Rc::clone(state), window.as_weak());
-    window.on_page_event(move |event, x, y, shift, ctrl, alt| {
+    window.on_page_event(move |page, event, x, y, shift, ctrl, alt| {
         let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
             return false;
         };
         let at = Point::new(f64::from(x), f64::from(y));
         let modifiers = Modifiers { shift, ctrl, alt };
         state.modifiers = modifiers;
-        let (changed, menu) = pointer_event(&mut state, event, at, modifiers);
+        let (changed, menu) =
+            pointer_event(&mut state, usize::try_from(page).ok(), event, at, modifiers);
         if changed {
             sync(&window, &mut state);
         } else {
             overlay(&window, &mut state);
         }
         menu
+    });
+
+    let (state_for, weak) = (Rc::clone(state), window.as_weak());
+    window.on_scrolled(move || {
+        let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
+            return;
+        };
+        follow_scroll(&window, &mut state);
     });
 
     let (state_for, weak) = (Rc::clone(state), window.as_weak());
@@ -409,6 +459,7 @@ fn arrow(text: &str) -> Option<(f64, f64)> {
 /// and whether the right-click menu is to open.
 fn pointer_event(
     state: &mut State,
+    page: Option<usize>,
     event: PageEvent,
     at: Point,
     modifiers: Modifiers,
@@ -417,9 +468,35 @@ fn pointer_event(
         ctl,
         pointer,
         cursor,
+        seen_page,
+        pointer_page,
         ..
     } = state;
     let shell = &mut ctl.shell;
+    // a page that is not the current one only takes the pointer when nothing is going on: a
+    // click on it makes it the current one, and the click goes on there
+    if let (Some(page), Some(current)) = (page, shell.current().map(|open| open.page))
+        && page != current
+    {
+        let starts = matches!(
+            event,
+            PageEvent::Press | PageEvent::Secondary | PageEvent::Double
+        );
+        if !starts || pointer.gesture != Gesture::Idle {
+            if pointer.gesture == Gesture::Idle {
+                pointer.leave();
+                *cursor = None;
+            }
+            return (false, false);
+        }
+        shell.go_page(page);
+        pointer.cancel();
+        pointer.leave();
+        *seen_page = Some(page);
+        *pointer_page = shell
+            .current()
+            .map(|open| (open.document.id().0, open.page));
+    }
     let Some(frame) = PageFrame::of(shell) else {
         return (false, false);
     };
@@ -911,7 +988,8 @@ fn status_bar(window: &MainWindow, state: &mut State) {
     window.set_zoom_fits(ModelRc::new(VecModel::from(fits)));
 }
 
-/// The page: its picture, drawn again only when what it was drawn from changed.
+/// The pages: where each lies in the strip, and the pictures of those near the view. A picture
+/// is drawn again only when what it was drawn from changed (the fourth invariant's key).
 fn page(window: &MainWindow, state: &mut State) {
     let welcome = format!(
         "{WINDOW_TITLE}\nPDF object editor.\n\nNo document is open. File > Open (Ctrl+O), or \
@@ -920,28 +998,37 @@ fn page(window: &MainWindow, state: &mut State) {
     );
     window.set_welcome(welcome.into());
     let Some(facts) = state.ctl.shell.facts() else {
-        window.set_page_width(0.0);
-        window.set_page_height(0.0);
+        window.set_strip_width(0.0);
+        window.set_strip_height(0.0);
         window.set_page_error(SharedString::default());
+        state.rows.set_vec(Vec::new());
+        state.row_sigs.clear();
+        state.images.clear();
+        state.sizes = None;
+        state.laid = None;
+        state.seen_page = None;
         state.pointer.cancel();
         state.pointer.leave();
         return;
     };
+    let Some((doc, epoch, count)) = state.ctl.shell.current().map(|open| {
+        (
+            open.document.id().0,
+            open.document.epoch(),
+            open.document.page_count(),
+        )
+    }) else {
+        return;
+    };
+    let current = facts.index;
     // another document or page: what the pointer was doing does not carry over
-    let shown = state
-        .ctl
-        .shell
-        .current()
-        .map(|open| (open.document.id().0, facts.index));
-    if state.pointer_page != shown {
-        state.pointer_page = shown;
+    if state.pointer_page != Some((doc, current)) {
+        state.pointer_page = Some((doc, current));
         state.pointer.cancel();
         state.pointer.leave();
     }
     let zoom = state.ctl.shell.zoom();
     let scale = window.window().scale_factor();
-    window.set_page_width((facts.size.0 * zoom).ceil() as f32);
-    window.set_page_height((facts.size.1 * zoom).ceil() as f32);
     window.set_page_error(
         facts
             .error
@@ -951,30 +1038,182 @@ fn page(window: &MainWindow, state: &mut State) {
             })
             .into(),
     );
-    let key = state.ctl.shell.current().map(|open| {
-        (
-            open.document.id().0,
-            open.document.page_version(facts.index),
-            facts.index,
-            zoom.to_bits(),
-            scale.to_bits(),
-        )
+
+    // the pages' sizes: read once per document state, the current page's own size being exact
+    let sizes_key = (doc, epoch, count);
+    if state.sizes.as_ref().map(|(key, _)| *key) != Some(sizes_key) {
+        let sizes = state.ctl.shell.page_sizes();
+        state.sizes = Some((sizes_key, sizes));
+    }
+    let continuous = state.ctl.continuous;
+    let (first, end) = if continuous {
+        (0, count)
+    } else {
+        (current, current + 1)
+    };
+    let dims: Vec<(f64, f64)> = (first..end)
+        .map(|page| {
+            let points = state
+                .sizes
+                .as_ref()
+                .filter(|_| page != current)
+                .and_then(|(_, sizes)| sizes.get(page).copied())
+                .unwrap_or(facts.size);
+            ((points.0 * zoom).ceil(), (points.1 * zoom).ceil())
+        })
+        .collect();
+    let heights: Vec<f64> = dims.iter().map(|dim| dim.1).collect();
+    let strip = Strip::new(&heights, PAGE_GAP);
+    let widest = dims.iter().fold(0.0_f64, |most, dim| most.max(dim.0));
+    let strip_height = strip.total() + 2.0 * PAGE_MARGIN;
+    window.set_strip_width((widest + 2.0 * PAGE_MARGIN) as f32);
+    window.set_strip_height(strip_height as f32);
+
+    // where the view is: kept across a zoom, sent to the current page when a command went there
+    let view = f64::from(window.get_area_height()).max(1.0);
+    let mut scroll = f64::from(window.get_scroll_y());
+    let shape = (doc, epoch, count, continuous);
+    let to_current = || strip.top(current - first).unwrap_or(0.0);
+    let goto = match &state.laid {
+        Some(old) if old.shape == shape && old.zoom != zoom.to_bits() => old
+            .strip
+            .place(scroll - PAGE_MARGIN)
+            .map(|place| strip.scroll_for(place, view) + PAGE_MARGIN),
+        Some(old) if old.shape == shape && state.seen_page == Some(current) => None,
+        _ => Some(to_current()),
+    };
+    if let Some(goto) = goto {
+        scroll = goto.clamp(0.0, (strip_height - view).max(0.0));
+        window.invoke_scroll_to(scroll as f32);
+    }
+    state.seen_page = Some(current);
+
+    // pictures: drawn for the pages in view, kept for those near it, let go of the rest
+    let place = scroll - PAGE_MARGIN;
+    let keep = strip.keep(place, view);
+    let in_view: Vec<usize> = strip
+        .visible(place, view)
+        .iter()
+        .map(|seen| first + seen.page)
+        .collect();
+    let wanted = |state: &State, page: usize| -> Option<PageKey> {
+        state.ctl.shell.current().map(|open| {
+            (
+                doc,
+                open.document.page_version(page),
+                page,
+                zoom.to_bits(),
+                scale.to_bits(),
+            )
+        })
+    };
+    for &page in &in_view {
+        let Some(key) = wanted(state, page) else {
+            continue;
+        };
+        if state.images.get(&page).map(|(drawn, _)| *drawn) == Some(key) {
+            continue;
+        }
+        if let Some(bitmap) = state
+            .ctl
+            .shell
+            .render_page(page, zoom * f64::from(scale), true)
+        {
+            let raster = Raster::of(&bitmap);
+            let buffer = SharedPixelBuffer::<Rgb8Pixel>::clone_from_slice(
+                &raster.rgb,
+                u32::try_from(raster.width).unwrap_or(1),
+                u32::try_from(raster.height).unwrap_or(1),
+            );
+            state.images.insert(page, (key, Image::from_rgb8(buffer)));
+        }
+    }
+    let kept = first + keep.start..first + keep.end;
+    let stale: Vec<usize> = state
+        .images
+        .iter()
+        .filter(|(page, (drawn, _))| !kept.contains(page) || wanted(state, **page) != Some(*drawn))
+        .map(|(page, _)| *page)
+        .collect();
+    for page in stale {
+        state.images.remove(&page);
+    }
+
+    // the rows: only the ones that changed are written, so that a row the pointer holds stays
+    let mut rows = Vec::new();
+    let mut sigs = Vec::new();
+    for index in keep {
+        let (Some(top), Some(&(width, height))) = (strip.top(index), dims.get(index)) else {
+            continue;
+        };
+        let page = first + index;
+        let drawn = state.images.get(&page);
+        let y = PAGE_MARGIN + top;
+        sigs.push((
+            page,
+            [y.to_bits(), width.to_bits(), height.to_bits()],
+            page == current,
+            drawn.map(|(key, _)| *key),
+        ));
+        rows.push(PageSlot {
+            page: i32::try_from(page).unwrap_or(i32::MAX),
+            y: y as f32,
+            w: width as f32,
+            h: height as f32,
+            image: drawn.map(|(_, image)| image.clone()).unwrap_or_default(),
+            current: page == current,
+        });
+    }
+    let same_pages = state.row_sigs.len() == sigs.len()
+        && state
+            .row_sigs
+            .iter()
+            .zip(&sigs)
+            .all(|(old, new)| old.0 == new.0);
+    if same_pages {
+        for (index, row) in rows.into_iter().enumerate() {
+            if state.row_sigs.get(index) != sigs.get(index) {
+                state.rows.set_row_data(index, row);
+            }
+        }
+    } else {
+        state.rows.set_vec(rows);
+    }
+    state.row_sigs = sigs;
+    state.laid = Some(Laid {
+        shape,
+        zoom: zoom.to_bits(),
+        first,
+        strip,
     });
-    let Some(key) = key else { return };
-    if state.page.as_ref().map(|(drawn, _)| *drawn) != Some(key)
-        && let Some(bitmap) = state.ctl.shell.render(zoom * f64::from(scale))
+}
+
+/// The view was scrolled: the page with most in view becomes the current one (unless an object
+/// is selected or the pointer is busy, which a page change would lose), and the pictures of the
+/// pages now in view are drawn.
+fn follow_scroll(window: &MainWindow, state: &mut State) {
+    let Some(laid) = &state.laid else { return };
+    let view = f64::from(window.get_area_height()).max(1.0);
+    let scroll = f64::from(window.get_scroll_y());
+    let most = laid
+        .strip
+        .most_visible(scroll - PAGE_MARGIN, view)
+        .map(|index| laid.first + index);
+    let current = state.ctl.shell.current().map(|open| open.page);
+    let follows = state.ctl.continuous
+        && state.pointer.gesture == Gesture::Idle
+        && state.ctl.shell.selection().is_empty();
+    if follows
+        && let (Some(most), Some(current)) = (most, current)
+        && most != current
     {
-        let raster = Raster::of(&bitmap);
-        let buffer = SharedPixelBuffer::<Rgb8Pixel>::clone_from_slice(
-            &raster.rgb,
-            u32::try_from(raster.width).unwrap_or(1),
-            u32::try_from(raster.height).unwrap_or(1),
-        );
-        state.page = Some((key, Image::from_rgb8(buffer)));
+        state.ctl.shell.go_page(most);
+        state.seen_page = Some(most);
+        sync(window, state);
+        return;
     }
-    if let Some((_, image)) = &state.page {
-        window.set_page_image(image.clone());
-    }
+    page(window, state);
+    overlay(window, state);
 }
 
 /// The pointer shape of the page for the window.
@@ -1006,9 +1245,12 @@ fn overlay(window: &MainWindow, state: &mut State) {
     );
     let what = state.pointer.overlay(&frame, state.modifiers);
     // a ghost cuts its part out of the page picture, whose pixels are not the window's
-    let ratio = state.page.as_ref().map_or(1.0, |(_, image)| {
-        f64::from(image.size().width) / page.0.max(1.0)
-    });
+    let ratio = state
+        .images
+        .get(&frame.facts.index)
+        .map_or(1.0, |(_, image)| {
+            f64::from(image.size().width) / page.0.max(1.0)
+        });
     let marks: Vec<ui::Mark> = marks::marks(&what, page)
         .into_iter()
         .map(|mark| {
