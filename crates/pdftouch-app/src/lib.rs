@@ -27,6 +27,7 @@ pub mod app;
 pub mod colour;
 pub mod controller;
 pub mod dialogs;
+pub mod gesture;
 pub mod icons;
 mod icons_data;
 pub mod keys;

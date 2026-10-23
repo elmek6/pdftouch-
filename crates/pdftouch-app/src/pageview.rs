@@ -6,55 +6,22 @@
 //! pixels* — the page's top-left corner is the origin — so a screen position is converted
 //! once, on the way in.
 
-use std::collections::BTreeSet;
-
 use eframe::egui::{
     self, Color32, ColorImage, CornerRadius, CursorIcon, Pos2, Rect as ScreenRect, Sense, Shape,
     Stroke, StrokeKind, TextureHandle, TextureOptions, Vec2, pos2, vec2,
 };
-use pdftouch_core::insert::Point as PagePoint;
-use pdftouch_core::kinds::Kind;
-use pdftouch_core::matrix::Matrix;
 use pdftouch_doc::PageVersion;
 
-use crate::shell::{PageFacts, Shell, Tool};
-use crate::view::{
-    self, DRAG_THRESHOLD, HANDLE, Handle, Modifiers, Objects, Point, Rect, ResizeCursor,
-};
+use crate::gesture::{Cursor, Overlay, PageFrame, Pointer};
+use crate::shell::{Shell, Tool};
+use crate::view::{self, HANDLE, Modifiers, Point, Rect, ResizeCursor};
 
 /// The space around the page, in points.
 const MARGIN: f32 = 24.0;
-/// How far the keyboard nudges a selected object, in points; Shift makes it ten times that.
-const NUDGE: f64 = 1.0;
-/// The shortest drag that draws a line or a rectangle, in pixels.
-const MIN_DRAW: f64 = 3.0;
 /// The accent colour of selection boxes and handles.
 const ACCENT: Color32 = Color32::from_rgb(0, 120, 215);
 
 pub use crate::view::Fit;
-
-/// What the pointer is doing with the page.
-#[derive(Debug, Clone, PartialEq)]
-enum Gesture {
-    /// Nothing.
-    Idle,
-    /// Dragging the selected object(s).
-    Move { start: Point, to: Option<Point> },
-    /// Dragging a handle of the selected object.
-    Resize {
-        handle: Handle,
-        start: Point,
-        to: Option<Point>,
-    },
-    /// Dragging a rubber band over empty page.
-    Band {
-        start: Point,
-        to: Option<Point>,
-        add: Vec<usize>,
-    },
-    /// Dragging out a new line or rectangle.
-    Draw { start: Point, to: Option<Point> },
-}
 
 /// The texture of the page, with what it was drawn from.
 struct Drawn {
@@ -65,8 +32,7 @@ struct Drawn {
 /// The page view's state between frames.
 pub struct PageView {
     drawn: Option<Drawn>,
-    gesture: Gesture,
-    hover: Option<usize>,
+    pointer: Pointer,
     /// Where the page's top-left corner was on screen in the last frame.
     origin: Pos2,
     /// A Fit command waiting for the window's size.
@@ -79,43 +45,12 @@ impl Default for PageView {
     }
 }
 
-/// Everything the painting and the pointer need to know about the page, for one frame.
-struct Frame {
-    facts: PageFacts,
-    kinds: Vec<Kind>,
-    bounds: Vec<[f64; 4]>,
-    hidden: BTreeSet<Kind>,
-    view: Matrix,
-    zoom: f64,
-    selection: Vec<usize>,
-    tool: Tool,
-    /// The search hits on this page: whether it is the current one, and its boxes.
-    finds: Vec<(bool, Vec<[f64; 4]>)>,
-}
-
-impl Frame {
-    fn objects(&self) -> Objects<'_> {
-        Objects {
-            kinds: &self.kinds,
-            bounds: &self.bounds,
-            hidden: &self.hidden,
-        }
-    }
-
-    fn rect_of(&self, index: usize) -> Option<Rect> {
-        self.bounds
-            .get(index)
-            .map(|bounds| view::object_rect(self.view, *bounds))
-    }
-}
-
 impl PageView {
     /// A view with nothing drawn yet.
     pub fn new() -> Self {
         Self {
             drawn: None,
-            gesture: Gesture::Idle,
-            hover: None,
+            pointer: Pointer::new(),
             origin: Pos2::ZERO,
             fit: None,
         }
@@ -128,7 +63,7 @@ impl PageView {
 
     /// Give up what the pointer was doing (Escape, a page change).
     pub fn cancel(&mut self) {
-        self.gesture = Gesture::Idle;
+        self.pointer.cancel();
     }
 
     /// Draw the current page and handle the pointer on it.
@@ -137,7 +72,6 @@ impl PageView {
     /// menu on it.
     pub fn show(&mut self, ui: &mut egui::Ui, shell: &mut Shell) -> Option<egui::Response> {
         let facts = shell.facts()?;
-        let layout = shell.layout()?;
         let open_id = shell.current().map(|open| open.document.id());
         let room = ui.available_size();
         if let Some(fit) = self.fit.take()
@@ -152,18 +86,8 @@ impl PageView {
         {
             shell.set_zoom(zoom);
         }
-        let zoom = shell.zoom();
-        let frame = Frame {
-            view: view::view_matrix(layout.to_device, zoom),
-            kinds: layout.kinds,
-            bounds: layout.bounds,
-            hidden: shell.hidden().clone(),
-            selection: shell.selection().to_vec(),
-            zoom,
-            tool: shell.tool(),
-            finds: shell.find_marks(),
-            facts,
-        };
+        let frame = PageFrame::of(shell)?;
+        let zoom = frame.zoom;
 
         let page_size = vec2(
             (frame.facts.size.0 * zoom).ceil() as f32,
@@ -224,8 +148,14 @@ impl PageView {
         self.wheel(ui, shell, &response);
 
         let painter = ui.painter_at(response.rect);
-        self.paint(&painter, &frame, page_rect, origin, modifiers);
+        let overlay = self.pointer_state().overlay(&frame, modifiers);
+        self.paint(&painter, &frame, &overlay, page_rect, origin);
         Some(response)
+    }
+
+    /// The pointer's state, for the tests and the painting.
+    pub fn pointer_state(&self) -> &Pointer {
+        &self.pointer
     }
 
     /// Render the page and put it in a texture.
@@ -238,7 +168,9 @@ impl PageView {
         let bitmap = shell.render(scale)?;
         let mut rgb = Vec::with_capacity(bitmap.width * bitmap.height * 3);
         for row in 0..bitmap.height {
-            let line = &bitmap.data[row * bitmap.stride..row * bitmap.stride + bitmap.width * 3];
+            let line = bitmap
+                .data
+                .get(row * bitmap.stride..row * bitmap.stride + bitmap.width * 3)?;
             // the renderer already gives red, green, blue (see the viewer's own test)
             rgb.extend_from_slice(line);
         }
@@ -249,302 +181,90 @@ impl PageView {
 
     // ------------------------------------------------------------------ the pointer
 
+    /// Turn what the mouse did this frame into pointer events.
     fn pointer(
         &mut self,
         ui: &egui::Ui,
         shell: &mut Shell,
-        frame: &Frame,
+        frame: &PageFrame,
         response: &egui::Response,
         modifiers: Modifiers,
         to_view: &dyn Fn(Pos2) -> Point,
     ) {
         let editable = frame.facts.editable;
         if let Some(at) = response.hover_pos() {
-            self.hover_at(
-                ui,
-                frame,
-                to_view(at),
-                editable && self.gesture == Gesture::Idle && frame.tool == Tool::Select,
-            );
+            let active = self.pointer.hover_wanted(frame);
+            if let Some(shape) = self.pointer.hover_at(frame, to_view(at), active) {
+                ui.ctx().set_cursor_icon(cursor(shape));
+            }
         } else {
-            self.hover = None;
+            self.pointer.leave();
         }
         if !editable {
-            self.gesture = Gesture::Idle;
-            return;
-        }
-        if frame.tool != Tool::Select {
-            self.tool_pointer(ui, shell, frame, response, to_view);
+            self.pointer.cancel();
             return;
         }
         let here = response.interact_pointer_pos().map(to_view);
-
-        if response.drag_started_by(egui::PointerButton::Primary) {
-            let start = ui
-                .input(|input| input.pointer.press_origin())
+        let started = response.drag_started_by(egui::PointerButton::Primary);
+        let press_origin = || {
+            ui.input(|input| input.pointer.press_origin())
                 .map(to_view)
-                .or(here);
-            if let Some(start) = start {
-                self.press(shell, frame, start, modifiers);
+                .or(here)
+        };
+        if frame.tool != Tool::Select {
+            if response.hover_pos().is_some() {
+                ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
+            }
+            if response.clicked_by(egui::PointerButton::Primary)
+                && let Some(at) = here
+            {
+                Pointer::tool_click(shell, frame, at);
+            }
+            if started && let Some(start) = press_origin() {
+                self.pointer.draw_start(frame, start);
+            }
+            if response.dragged_by(egui::PointerButton::Primary)
+                && let Some(at) = here
+            {
+                self.pointer.drag_to(at);
+            }
+            if response.drag_stopped_by(egui::PointerButton::Primary) {
+                self.pointer.release(shell, frame, Modifiers::default());
+            }
+            return;
+        }
+
+        if started {
+            if let Some(start) = press_origin() {
+                self.pointer.press(shell, frame, start, modifiers);
             }
         } else if response.clicked_by(egui::PointerButton::Primary) {
             if let Some(at) = here {
-                self.press(shell, frame, at, modifiers);
-                self.release(shell, frame, modifiers);
+                self.pointer.click(shell, frame, at, modifiers);
             }
         } else if response.secondary_clicked()
-            && let Some(at) = response.interact_pointer_pos().map(to_view)
+            && let Some(at) = here
         {
-            // a right click selects what is under it, like Foxit
-            let found = view::hits(frame.view, frame.zoom, at, frame.objects());
-            if let Some(&first) = found.first()
-                && !frame.selection.contains(&first)
-            {
-                shell.select(&[first]);
-            }
+            Pointer::secondary_click(shell, frame, at);
         }
 
-        if response.double_clicked_by(egui::PointerButton::Primary) && !frame.selection.is_empty() {
-            shell.want_object_edit();
+        if response.double_clicked_by(egui::PointerButton::Primary) {
+            Pointer::double_click(shell, frame);
         }
 
         if response.dragged_by(egui::PointerButton::Primary)
             && let Some(at) = here
+            && let Some(shape) = self.pointer.drag_to(at)
         {
-            match &mut self.gesture {
-                Gesture::Move { to, .. }
-                | Gesture::Resize { to, .. }
-                | Gesture::Band { to, .. }
-                | Gesture::Draw { to, .. } => {
-                    *to = Some(at);
-                }
-                Gesture::Idle => {}
-            }
-            if let Gesture::Resize { handle, .. } = &self.gesture {
-                ui.ctx().set_cursor_icon(cursor(handle.cursor()));
-            } else if matches!(self.gesture, Gesture::Move { .. }) {
-                ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
-            }
+            ui.ctx().set_cursor_icon(cursor(shape));
         }
         if response.drag_stopped_by(egui::PointerButton::Primary) {
-            self.release(shell, frame, modifiers);
-        }
-    }
-
-    /// The pointer with an adding tool in hand: a click for Text, a drag for Line and Rectangle.
-    fn tool_pointer(
-        &mut self,
-        ui: &egui::Ui,
-        shell: &mut Shell,
-        frame: &Frame,
-        response: &egui::Response,
-        to_view: &dyn Fn(Pos2) -> Point,
-    ) {
-        if response.hover_pos().is_some() {
-            ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
-        }
-        let here = response.interact_pointer_pos().map(to_view);
-        match frame.tool {
-            Tool::Select => {}
-            Tool::Text => {
-                if response.clicked_by(egui::PointerButton::Primary)
-                    && let Some(at) = here
-                    && let Some((x, y)) = view::to_page(frame.view, at)
-                {
-                    shell.want_text(PagePoint::new(x, y));
-                }
-            }
-            Tool::Line | Tool::Rectangle => {
-                if response.drag_started_by(egui::PointerButton::Primary) {
-                    let start = ui
-                        .input(|input| input.pointer.press_origin())
-                        .map(to_view)
-                        .or(here);
-                    if let Some(start) = start {
-                        self.gesture = Gesture::Draw { start, to: None };
-                    }
-                }
-                if response.dragged_by(egui::PointerButton::Primary)
-                    && let (Some(at), Gesture::Draw { to, .. }) = (here, &mut self.gesture)
-                {
-                    *to = Some(at);
-                }
-                if response.drag_stopped_by(egui::PointerButton::Primary) {
-                    self.release(shell, frame, Modifiers::default());
-                }
-            }
-        }
-    }
-
-    /// What is under the pointer when no button is held: the hover box and the cursor.
-    fn hover_at(&mut self, ui: &egui::Ui, frame: &Frame, at: Point, active: bool) {
-        self.hover = None;
-        if !active {
-            return;
-        }
-        if let Some(handle) = self.handle_under(frame, at) {
-            ui.ctx().set_cursor_icon(cursor(handle.cursor()));
-            return;
-        }
-        let found = view::hits(frame.view, frame.zoom, at, frame.objects());
-        self.hover = found.first().copied();
-        if let Some(hover) = self.hover {
-            ui.ctx()
-                .set_cursor_icon(if frame.selection.contains(&hover) {
-                    CursorIcon::Move
-                } else {
-                    CursorIcon::PointingHand
-                });
-        }
-    }
-
-    /// The handle of the selected object under a point, if exactly one object is selected.
-    fn handle_under(&self, frame: &Frame, at: Point) -> Option<Handle> {
-        let [only] = frame.selection[..] else {
-            return None;
-        };
-        let object = frame.rect_of(only)?;
-        view::handle_at(&view::selection_rect(object), at)
-    }
-
-    /// The button went down at `at`: start whatever it starts.
-    fn press(&mut self, shell: &mut Shell, frame: &Frame, at: Point, modifiers: Modifiers) {
-        if let Some(handle) = self.handle_under(frame, at) {
-            self.gesture = Gesture::Resize {
-                handle,
-                start: at,
-                to: None,
-            };
-            return;
-        }
-        let found = view::hits(frame.view, frame.zoom, at, frame.objects());
-        let adding = modifiers.adds();
-        let Some(&top) = found.first() else {
-            // an empty spot: a rubber band selects what lies inside it
-            let add = if adding {
-                frame.selection.clone()
-            } else {
-                shell.deselect();
-                Vec::new()
-            };
-            self.gesture = Gesture::Band {
-                start: at,
-                to: None,
-                add,
-            };
-            return;
-        };
-        if adding {
-            // Ctrl / Shift + click puts the object in the selection, or takes it out
-            let picked = found
-                .iter()
-                .copied()
-                .find(|hit| frame.selection.contains(hit))
-                .unwrap_or(top);
-            let mut now = frame.selection.clone();
-            if now.contains(&picked) {
-                now.retain(|&index| index != picked);
-            } else {
-                now.push(picked);
-            }
-            shell.select(&now);
-            self.gesture = Gesture::Idle;
-            return;
-        }
-        if frame.selection.len() > 1 && found.iter().any(|hit| frame.selection.contains(hit)) {
-            self.gesture = Gesture::Move {
-                start: at,
-                to: None,
-            };
-            return;
-        }
-        let next = match frame.selection[..] {
-            // Alt + click on a stack: step to the next object underneath
-            [only] if modifiers.alt && found.contains(&only) => {
-                let at_index = found.iter().position(|&hit| hit == only).unwrap_or(0);
-                found[(at_index + 1) % found.len()]
-            }
-            // keep what is selected, so that it can be dragged
-            [only] if found.contains(&only) => only,
-            _ => top,
-        };
-        shell.select(&[next]);
-        self.gesture = Gesture::Move {
-            start: at,
-            to: None,
-        };
-    }
-
-    /// The button went up: carry the gesture out.
-    fn release(&mut self, shell: &mut Shell, frame: &Frame, modifiers: Modifiers) {
-        let gesture = std::mem::replace(&mut self.gesture, Gesture::Idle);
-        match gesture {
-            Gesture::Idle => {}
-            Gesture::Draw { start, to } => {
-                let Some(to) = to else { return };
-                if (to.x - start.x).hypot(to.y - start.y) < MIN_DRAW {
-                    shell.say("Drag to draw.");
-                    return;
-                }
-                if let (Some((x0, y0)), Some((x1, y1))) = (
-                    view::to_page(frame.view, start),
-                    view::to_page(frame.view, to),
-                ) {
-                    let (a, b) = (PagePoint::new(x0, y0), PagePoint::new(x1, y1));
-                    let outcome = match frame.tool {
-                        Tool::Line => shell.add_line(a, b),
-                        _ => shell.add_rectangle(a, b),
-                    };
-                    shell.report(outcome);
-                }
-            }
-            Gesture::Band { start, to, add } => {
-                if let Some(to) = to
-                    && (to.x - start.x).abs() + (to.y - start.y).abs() >= DRAG_THRESHOLD
-                {
-                    let band = Rect::from_corners(start, to);
-                    let mut now = add;
-                    now.extend(view::band_hits(frame.view, band, frame.objects()));
-                    shell.select(&now);
-                }
-            }
-            Gesture::Move { start, to } => {
-                let Some(to) = to else { return };
-                let drag = Point::new(to.x - start.x, to.y - start.y);
-                let offset = view::drag_offset(drag, modifiers);
-                if offset.x == 0.0 && offset.y == 0.0 {
-                    return;
-                }
-                let end = Point::new(start.x + offset.x, start.y + offset.y);
-                if let Some((dx, dy)) = view::page_delta(frame.view, start, end) {
-                    let outcome = shell.move_selection(dx, dy);
-                    shell.report(outcome);
-                }
-            }
-            Gesture::Resize { handle, start, to } => {
-                let (Some(to), [only]) = (to, &frame.selection[..]) else {
-                    return;
-                };
-                let Some(object) = frame.rect_of(*only) else {
-                    return;
-                };
-                let drag = Point::new(to.x - start.x, to.y - start.y);
-                let scale = view::resize_scale(handle, &object, drag, modifiers);
-                if scale.is_change()
-                    && let Some(matrix) = view::resize_matrix(frame.view, scale)
-                {
-                    let outcome = shell.resize_object(*only, matrix);
-                    shell.report(outcome);
-                }
-            }
+            self.pointer.release(shell, frame, modifiers);
         }
     }
 
     /// The arrow keys move the selection by a point (ten with Shift).
-    fn nudge(&mut self, ui: &egui::Ui, shell: &mut Shell, frame: &Frame) {
-        if frame.selection.is_empty() || !frame.facts.editable || ui.ctx().wants_keyboard_input() {
-            return;
-        }
+    fn nudge(&mut self, ui: &egui::Ui, shell: &mut Shell, frame: &PageFrame) {
         let (step, shift) = ui.input(|input| {
             let mut step = (0.0, 0.0);
             if input.key_pressed(egui::Key::ArrowLeft) {
@@ -561,25 +281,13 @@ impl PageView {
             }
             (step, input.modifiers.shift)
         });
-        if step == (0.0, 0.0) {
-            return;
-        }
-        let n = if shift { 10.0 * NUDGE } else { NUDGE };
-        let by = Point::new(step.0 * n * frame.zoom, step.1 * n * frame.zoom);
-        if let Some((dx, dy)) = view::page_delta(frame.view, Point::new(0.0, 0.0), by) {
-            let outcome = shell.move_selection(dx, dy);
-            shell.report(outcome);
-        }
+        Pointer::nudge(shell, frame, step, shift, ui.ctx().wants_keyboard_input());
     }
 
     /// Ctrl + wheel (or a pinch) zooms.
     fn wheel(&mut self, ui: &egui::Ui, shell: &mut Shell, response: &egui::Response) {
-        if !response.hovered() {
-            return;
-        }
-        let delta = ui.input(|input| input.zoom_delta());
-        if (delta - 1.0).abs() > f32::EPSILON {
-            shell.set_zoom(shell.zoom() * f64::from(delta));
+        if response.hovered() {
+            Pointer::zoom_by(shell, f64::from(ui.input(|input| input.zoom_delta())));
         }
     }
 
@@ -588,10 +296,10 @@ impl PageView {
     fn paint(
         &self,
         painter: &egui::Painter,
-        frame: &Frame,
+        frame: &PageFrame,
+        overlay: &Overlay,
         page_rect: ScreenRect,
         origin: Pos2,
-        modifiers: Modifiers,
     ) {
         painter.rect_filled(
             page_rect.translate(vec2(2.0, 3.0)),
@@ -620,33 +328,24 @@ impl PageView {
                 Color32::from_rgb(160, 40, 40),
             );
         }
-        for (current, rects) in &frame.finds {
-            let fill = if *current {
-                Color32::from_rgba_unmultiplied(255, 150, 0, 120)
-            } else {
-                Color32::from_rgba_unmultiplied(255, 230, 0, 90)
-            };
-            for bounds in rects {
-                let rect = view::object_rect(frame.view, *bounds);
-                painter.rect_filled(
-                    ScreenRect::from_min_max(
-                        pos2(rect.left as f32 + origin.x, rect.top as f32 + origin.y),
-                        pos2(rect.right as f32 + origin.x, rect.bottom as f32 + origin.y),
-                    ),
-                    CornerRadius::ZERO,
-                    fill,
-                );
-            }
-        }
-        if !frame.facts.editable {
-            return;
-        }
         let on_screen = |rect: Rect| {
             ScreenRect::from_min_max(
                 pos2(rect.left as f32 + origin.x, rect.top as f32 + origin.y),
                 pos2(rect.right as f32 + origin.x, rect.bottom as f32 + origin.y),
             )
         };
+        let at = |point: Point| pos2(point.x as f32 + origin.x, point.y as f32 + origin.y);
+        for (current, rect) in &overlay.finds {
+            let fill = if *current {
+                Color32::from_rgba_unmultiplied(255, 150, 0, 120)
+            } else {
+                Color32::from_rgba_unmultiplied(255, 230, 0, 90)
+            };
+            painter.rect_filled(on_screen(*rect), CornerRadius::ZERO, fill);
+        }
+        if !frame.facts.editable {
+            return;
+        }
         let dashed = Stroke::new(1.0_f32, ACCENT);
         let outline = |rect: ScreenRect, stroke: Stroke| {
             let corners = [
@@ -659,27 +358,13 @@ impl PageView {
             Shape::dashed_line(&corners, stroke, 4.0, 3.0)
         };
 
-        if let Some(hover) = self.hover
-            && !frame.selection.contains(&hover)
-            && let Some(rect) = frame.rect_of(hover)
-        {
+        if let Some(rect) = overlay.hover {
             painter.extend(outline(
-                on_screen(rect.grown(1.0)),
+                on_screen(rect),
                 Stroke::new(1.0_f32, ACCENT.gamma_multiply(0.6)),
             ));
         }
 
-        // where the selection is while it is dragged
-        let moved = match &self.gesture {
-            Gesture::Move {
-                start,
-                to: Some(to),
-            } => Some(view::drag_offset(
-                Point::new(to.x - start.x, to.y - start.y),
-                modifiers,
-            )),
-            _ => None,
-        };
         let uv_of = |rect: ScreenRect| {
             let size = page_rect.size();
             ScreenRect::from_min_max(
@@ -704,63 +389,31 @@ impl PageView {
             }
         };
 
-        let many = frame.selection.len() > 1;
-        let mut all: Option<ScreenRect> = None;
-        for &index in &frame.selection {
-            let Some(rect) = frame.rect_of(index) else {
-                continue;
-            };
-            let mut shown = on_screen(rect.grown(if many { 1.0 } else { 2.0 }));
-            if let Some(offset) = moved {
-                let target = shown.translate(vec2(offset.x as f32, offset.y as f32));
-                ghost(shown, target);
-                shown = target;
-            }
-            if many {
-                painter.rect_filled(shown, CornerRadius::ZERO, ACCENT.gamma_multiply(0.08));
-                painter.extend(outline(shown, Stroke::new(1.0_f32, ACCENT)));
-                all = Some(all.map_or(shown, |sofar| sofar.union(shown)));
-            }
+        if let Some((from, to)) = overlay.dragged {
+            ghost(on_screen(from), on_screen(to));
         }
-        if let Some(all) = all {
-            painter.extend(outline(all.expand(2.0), dashed));
+        for shown in &overlay.many {
+            if let Some(from) = shown.ghost_from {
+                ghost(on_screen(from), on_screen(shown.rect));
+            }
+            let screen = on_screen(shown.rect);
+            painter.rect_filled(screen, CornerRadius::ZERO, ACCENT.gamma_multiply(0.08));
+            painter.extend(outline(screen, Stroke::new(1.0_f32, ACCENT)));
+        }
+        if let Some(all) = overlay.all {
+            painter.extend(outline(on_screen(all), dashed));
         }
 
-        if let [only] = frame.selection[..]
-            && let Some(object) = frame.rect_of(only)
-        {
-            let mut selection = view::selection_rect(object);
-            if let Some(offset) = moved {
-                selection = selection.moved(offset);
-            }
-            if let Gesture::Resize {
-                handle,
-                start,
-                to: Some(to),
-            } = &self.gesture
-            {
-                let drag = Point::new(to.x - start.x, to.y - start.y);
-                let scale = view::resize_scale(*handle, &object, drag, modifiers);
-                let resized = view::resized_rect(&object, scale);
+        if let Some(single) = &overlay.single {
+            if let Some((object, resized)) = single.ghost {
                 ghost(on_screen(object), on_screen(resized));
-                selection = view::selection_rect(resized);
             }
-            let screen = on_screen(selection);
+            let screen = on_screen(single.rect);
             painter.rect_filled(screen, CornerRadius::ZERO, ACCENT.gamma_multiply(0.11));
             painter.extend(outline(screen, dashed));
-            for handle in Handle::ALL {
-                let (hx, hy) = handle.direction();
-                // the edge handles of a flat box would sit on top of its corners
-                if (hx == 0 && selection.width() < 4.0 * view::HANDLE_HIT)
-                    || (hy == 0 && selection.height() < 4.0 * view::HANDLE_HIT)
-                {
-                    continue;
-                }
-                let place = handle.position(&selection);
-                let square = ScreenRect::from_center_size(
-                    pos2(place.x as f32 + origin.x, place.y as f32 + origin.y),
-                    Vec2::splat(2.0 * HANDLE as f32),
-                );
+            for place in &single.handles {
+                let square =
+                    ScreenRect::from_center_size(at(*place), Vec2::splat(2.0 * HANDLE as f32));
                 painter.rect_filled(square, CornerRadius::ZERO, ACCENT);
                 painter.rect_stroke(
                     square,
@@ -771,23 +424,13 @@ impl PageView {
             }
         }
 
-        if let Gesture::Draw {
-            start,
-            to: Some(to),
-        } = &self.gesture
-        {
+        if let Some((start, to, tool)) = overlay.drawing {
             let stroke = Stroke::new(1.0_f32, Color32::BLACK);
-            if frame.tool == Tool::Line {
-                painter.line_segment(
-                    [
-                        pos2(start.x as f32 + origin.x, start.y as f32 + origin.y),
-                        pos2(to.x as f32 + origin.x, to.y as f32 + origin.y),
-                    ],
-                    stroke,
-                );
+            if tool == Tool::Line {
+                painter.line_segment([at(start), at(to)], stroke);
             } else {
                 painter.rect_stroke(
-                    on_screen(Rect::from_corners(*start, *to)),
+                    on_screen(Rect::from_corners(start, to)),
                     CornerRadius::ZERO,
                     stroke,
                     StrokeKind::Middle,
@@ -795,13 +438,8 @@ impl PageView {
             }
         }
 
-        if let Gesture::Band {
-            start,
-            to: Some(to),
-            ..
-        } = &self.gesture
-        {
-            let band = on_screen(Rect::from_corners(*start, *to));
+        if let Some(band) = overlay.band {
+            let band = on_screen(band);
             painter.rect_filled(band, CornerRadius::ZERO, ACCENT.gamma_multiply(0.08));
             painter.rect_stroke(
                 band,
@@ -813,12 +451,16 @@ impl PageView {
     }
 }
 
-/// The `egui` cursor of a resize.
-fn cursor(shape: ResizeCursor) -> CursorIcon {
+/// The `egui` cursor of the page's pointer shape.
+fn cursor(shape: Cursor) -> CursorIcon {
     match shape {
-        ResizeCursor::Vertical => CursorIcon::ResizeVertical,
-        ResizeCursor::Horizontal => CursorIcon::ResizeHorizontal,
-        ResizeCursor::DiagonalDown => CursorIcon::ResizeNwSe,
-        ResizeCursor::DiagonalUp => CursorIcon::ResizeNeSw,
+        Cursor::Move => CursorIcon::Move,
+        Cursor::Grabbing => CursorIcon::Grabbing,
+        Cursor::PointingHand => CursorIcon::PointingHand,
+        Cursor::Crosshair => CursorIcon::Crosshair,
+        Cursor::Resize(ResizeCursor::Vertical) => CursorIcon::ResizeVertical,
+        Cursor::Resize(ResizeCursor::Horizontal) => CursorIcon::ResizeHorizontal,
+        Cursor::Resize(ResizeCursor::DiagonalDown) => CursorIcon::ResizeNwSe,
+        Cursor::Resize(ResizeCursor::DiagonalUp) => CursorIcon::ResizeNeSw,
     }
 }
