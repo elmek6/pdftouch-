@@ -115,6 +115,36 @@ export struct PageSlot {
     current: bool,
 }
 
+/// One cell of the thumbnail strip: where it lies and the page's picture (empty until drawn).
+export struct ThumbSlot {
+    page: int,
+    y: length,
+    w: length,
+    h: length,
+    image: image,
+    current: bool,
+}
+
+/// What a line of the property list is (`panelstate::LineKind`).
+export enum PropKind {
+    header,
+    info,
+    choice,
+    color,
+    typed,
+}
+
+/// One line of the property list: a group's heading or a row.
+export struct PropLine {
+    kind: PropKind,
+    label: string,
+    tip: string,
+    shown: string,
+    has-swatch: bool,
+    swatch: color,
+    editing: bool,
+}
+
 /// The colours of the look, set by Rust from `theme::Palette`.
 export global Colors {
     in property <bool> dark: false;
@@ -408,6 +438,268 @@ component TabCell inherits Rectangle {
     accessible-label: root.entry.title;
 }
 
+/// The bar between two areas: dragging it changes `size`, the width of the panel it belongs to.
+component Splitter inherits Rectangle {
+    in-out property <length> size;
+    in property <length> min-size;
+    in property <length> max-size;
+    // the panel lies to the left of the bar (dragging right widens it) or to the right
+    in property <bool> panel-left;
+    width: 5px;
+    background: touch.has-hover || touch.pressed ? Colors.accent.with-alpha(0.45) : Colors.bar-line;
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.ew-resize;
+        moved => {
+            root.size = clamp(root.size + (root.panel-left ? 1 : -1) * (self.mouse-x - self.pressed-x), root.min-size, root.max-size);
+        }
+    }
+}
+
+/// The page thumbnails: a column of cells, the one of the current page lit.
+component ThumbPanel inherits Rectangle {
+    in property <[ThumbSlot]> slots;
+    in property <length> strip-height;
+    out property <length> scroll-y: -view.content-y;
+    out property <length> view-height: view.visible-height;
+    callback picked(int);
+    callback scrolled();
+    public function scroll-to(y: length) {
+        view.content-y = -y;
+    }
+    changed scroll-y => {
+        root.scrolled();
+    }
+    changed view-height => {
+        root.scrolled();
+    }
+    background: Colors.window;
+    view := ScrollView {
+        content-width: self.visible-width;
+        content-height: max(self.visible-height, root.strip-height);
+        Rectangle {
+            width: parent.content-width;
+            height: parent.content-height;
+            for slot in root.slots: Rectangle {
+                y: slot.y;
+                height: 120px;
+                width: parent.width;
+                Rectangle {
+                    x: 2px;
+                    y: 2px;
+                    width: parent.width - 4px;
+                    height: parent.height - 4px;
+                    border-radius: 2px;
+                    background: slot.current ? Colors.selected : cell.has-hover ? Colors.hover : transparent;
+                }
+
+                // a faint shadow, then the page with a thin frame
+                Rectangle {
+                    x: (parent.width - slot.w) / 2 + 1px;
+                    y: 4px + (96px - slot.h) / 2 + 1px;
+                    width: slot.w;
+                    height: slot.h;
+                    background: #0000003c;
+                }
+
+                Rectangle {
+                    x: (parent.width - slot.w) / 2;
+                    y: 4px + (96px - slot.h) / 2;
+                    width: slot.w;
+                    height: slot.h;
+                    background: white;
+                    border-width: 1px;
+                    border-color: #969696;
+                    Image {
+                        source: slot.image;
+                        width: parent.width;
+                        height: parent.height;
+                        image-fit: fill;
+                    }
+                }
+
+                Text {
+                    x: 0px;
+                    y: 4px + 96px + 2px;
+                    width: parent.width;
+                    height: 16px;
+                    text: slot.page + 1;
+                    horizontal-alignment: center;
+                    color: Colors.text;
+                    font-size: 12px;
+                }
+
+                cell := TouchArea {
+                    clicked => {
+                        root.picked(slot.page);
+                    }
+                }
+
+                accessible-role: list-item;
+                accessible-label: "Page " + (slot.page + 1);
+            }
+        }
+    }
+}
+
+/// The property list: headings and rows; a text or number row is typed in after a double click,
+/// a drop-down row opens its choices with one click, a colour row asks for the colour window.
+component PropPanel inherits Rectangle {
+    in property <[PropLine]> lines;
+    // what the drop-down that is open offers
+    in property <[ListItem]> choices;
+    // the text of the box being typed in
+    in-out property <string> edit-text;
+    // where the drop-down opens
+    property <length> popup-x;
+    property <length> popup-y;
+    callback clicked(int) -> bool;
+    callback double-clicked(int);
+    callback chosen(int);
+    // the box was left (true: apply what was typed)
+    callback finished(bool);
+    background: Colors.window;
+    ScrollView {
+        VerticalLayout {
+            alignment: start;
+            for line[index] in root.lines: Rectangle {
+                height: 24px;
+                background: line.kind == PropKind.header ? Colors.button : row-touch.has-hover ? Colors.hover : transparent;
+                if line.kind == PropKind.header: Text {
+                    x: 8px;
+                    text: line.label;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                    color: Colors.text;
+                    font-size: 13px;
+                }
+                if line.kind != PropKind.header: HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 6px;
+                    spacing: 8px;
+                    Text {
+                        width: parent.width * 0.42;
+                        text: line.label;
+                        overflow: elide;
+                        vertical-alignment: center;
+                        color: Colors.text;
+                        font-size: 13px;
+                    }
+
+                    value := Rectangle {
+                        horizontal-stretch: 1;
+                        if line.has-swatch: Rectangle {
+                            x: 0px;
+                            y: (parent.height - 14px) / 2;
+                            width: 14px;
+                            height: 14px;
+                            background: line.swatch;
+                            border-width: 1px;
+                            border-color: #808080;
+                        }
+                        if !line.editing: Text {
+                            x: line.has-swatch ? 20px : 0px;
+                            width: parent.width - self.x - (line.kind == PropKind.choice ? 14px : 0px);
+                            text: line.shown;
+                            overflow: elide;
+                            vertical-alignment: center;
+                            color: line.kind == PropKind.info ? Colors.text-weak : Colors.text;
+                            font-size: 13px;
+                        }
+                        if line.kind == PropKind.choice: Text {
+                            x: parent.width - 12px;
+                            width: 12px;
+                            height: parent.height;
+                            text: "▾";
+                            vertical-alignment: center;
+                            color: Colors.text-weak;
+                        }
+                        if line.editing: Rectangle {
+                            y: 2px;
+                            height: parent.height - 4px;
+                            background: Colors.input;
+                            border-width: 1px;
+                            border-color: Colors.accent;
+                            box := TextInput {
+                                x: 3px;
+                                width: parent.width - 6px;
+                                text <=> root.edit-text;
+                                vertical-alignment: center;
+                                single-line: true;
+                                color: Colors.text;
+                                font-size: 13px;
+                                accepted => {
+                                    root.finished(true);
+                                }
+                                changed has-focus => {
+                                    if (!self.has-focus) {
+                                        root.finished(true);
+                                    }
+                                }
+                                init => {
+                                    self.focus();
+                                    self.select-all();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                row-touch := TouchArea {
+                    enabled: !line.editing && line.kind != PropKind.header;
+                    mouse-cursor: line.kind == PropKind.choice || line.kind == PropKind.color ? MouseCursor.pointer : MouseCursor.default;
+                    clicked => {
+                        if (root.clicked(index)) {
+                            root.popup-x = self.absolute-position.x + parent.width * 0.42 - root.absolute-position.x;
+                            root.popup-y = self.absolute-position.y + parent.height - root.absolute-position.y;
+                            popup.show();
+                        }
+                    }
+                    double-clicked => {
+                        root.double-clicked(index);
+                    }
+                }
+
+                HoverTip {
+                    width: parent.width;
+                    height: parent.height;
+                    hovered: row-touch.has-hover && !row-touch.pressed;
+                    text: line.tip;
+                }
+            }
+        }
+    }
+
+    popup := PopupWindow {
+        x: root.popup-x;
+        y: root.popup-y;
+        width: 150px;
+        Rectangle {
+            background: Colors.menu;
+            border-color: Colors.button-edge;
+            border-width: 1px;
+            VerticalLayout {
+                padding: 2px;
+                for choice[at] in root.choices: Rectangle {
+                    height: 24px;
+                    background: pick.has-hover ? Colors.hover : transparent;
+                    Text {
+                        text: choice.title;
+                        color: Colors.text;
+                        x: 10px;
+                        horizontal-alignment: left;
+                    }
+
+                    pick := TouchArea {
+                        clicked => {
+                            root.chosen(at);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// A question with three answers, over everything.
 component UnsavedDialog inherits Rectangle {
     in property <string> text;
@@ -620,7 +912,35 @@ export component MainWindow inherits Window {
     callback notice-closed();
     // key text, control, shift, alt, a text box has the keyboard -> handled
     callback key(string, bool, bool, bool, bool) -> bool;
-    out property <bool> typing: find-edit.has-focus || page-edit.has-focus;
+    out property <bool> typing: find-edit.has-focus || page-edit.has-focus || root.prop-typing;
+    // the keyboard goes back to the window's own keys (after a box was left)
+    public function focus-keys() {
+        key-scope.focus();
+    }
+
+    // the side panels
+    in property <bool> props-shown;
+    in property <bool> thumbs-shown;
+    in-out property <length> props-width: 280px;
+    in-out property <length> thumbs-width: 124px;
+    in property <[ThumbSlot]> thumb-slots;
+    in property <length> thumbs-strip-height;
+    out property <length> thumbs-scroll-y: thumb-panel.scroll-y;
+    out property <length> thumbs-view-height: thumb-panel.view-height;
+    callback thumb-picked(int);
+    callback thumbs-scrolled();
+    public function thumbs-scroll-to(y: length) {
+        thumb-panel.scroll-to(y);
+    }
+    in property <[PropLine]> prop-lines;
+    in property <[ListItem]> prop-choices;
+    in-out property <string> prop-edit-text;
+    // a row of the property list is being typed in
+    in property <bool> prop-typing;
+    callback prop-clicked(int) -> bool;
+    callback prop-double(int);
+    callback prop-chosen(int);
+    callback prop-finished(bool);
 
     // <menubar>
     MenuBar {
@@ -1285,6 +1605,35 @@ export component MainWindow inherits Window {
                     }
                 }
 
+                prop-panel := PropPanel {
+                    width: root.props-shown ? root.props-width : 0px;
+                    visible: root.props-shown;
+                    lines: root.prop-lines;
+                    choices: root.prop-choices;
+                    edit-text <=> root.prop-edit-text;
+                    clicked(index) => {
+                        return root.prop-clicked(index);
+                    }
+                    double-clicked(index) => {
+                        root.prop-double(index);
+                    }
+                    chosen(at) => {
+                        root.prop-chosen(at);
+                    }
+                    finished(commit) => {
+                        root.prop-finished(commit);
+                    }
+                }
+
+                Splitter {
+                    visible: root.props-shown;
+                    width: root.props-shown ? 5px : 0px;
+                    size <=> root.props-width;
+                    min-size: 180px;
+                    max-size: 640px;
+                    panel-left: true;
+                }
+
                 Rectangle {
                     background: Colors.page-area;
                     page-view := ScrollView {
@@ -1467,6 +1816,28 @@ export component MainWindow inherits Window {
                                 width: parent.width;
                             }
                         }
+                    }
+                }
+
+                Splitter {
+                    visible: root.thumbs-shown;
+                    width: root.thumbs-shown ? 5px : 0px;
+                    size <=> root.thumbs-width;
+                    min-size: 124px;
+                    max-size: 310px;
+                    panel-left: false;
+                }
+
+                thumb-panel := ThumbPanel {
+                    width: root.thumbs-shown ? root.thumbs-width : 0px;
+                    visible: root.thumbs-shown;
+                    slots: root.thumb-slots;
+                    strip-height: root.thumbs-strip-height;
+                    picked(page) => {
+                        root.thumb-picked(page);
+                    }
+                    scrolled => {
+                        root.thumbs-scrolled();
                     }
                 }
             }

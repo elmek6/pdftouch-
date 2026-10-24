@@ -1,7 +1,9 @@
 //! The side panels' bookkeeping without a window: the thumbnail strip and the property list.
 
-use pdftouch_app::panelstate::{PER_FRAME, PropertyState, StripState, choices, parse_number};
-use pdftouch_app::shell::{Edit, Position, Prop, Row, Shell, Value};
+use pdftouch_app::panelstate::{
+    LineKind, PER_FRAME, PropertyState, StripState, choices, parse_number, row_at,
+};
+use pdftouch_app::shell::{Edit, Group, Position, Prop, Row, Shell, Value};
 use pdftouch_core::pagerange::PageSize;
 
 fn row(edit: Edit, value: Value, shown: &str) -> Row {
@@ -148,4 +150,55 @@ fn an_edit_ends_with_enter_or_escape_and_is_dropped_when_the_selection_changes()
     shell.go_page(1);
     state.begin(&shell);
     assert!(state.editing.is_none(), "another page ends the edit");
+}
+
+#[test]
+fn the_groups_become_a_flat_list_with_the_row_being_typed_in_marked() {
+    let typed = row(Edit::Number, Value::Number(5.0), "5 mm");
+    let mut picked = row(Edit::Rotation, Value::Number(90.0), "90°");
+    picked.prop = Some(Prop::PageWidth);
+    let mut colour = row(Edit::Color, Value::Number(0.0), "");
+    colour.prop = Some(Prop::Fill);
+    let mut info = typed.clone();
+    info.prop = None;
+    info.edit = None;
+    let groups = vec![
+        Group {
+            title: "Page",
+            rows: vec![typed.clone(), picked],
+        },
+        Group {
+            title: "Look",
+            rows: vec![colour, info],
+        },
+    ];
+    assert!(row_at(&groups, 0).is_none(), "a heading is no row");
+    assert_eq!(row_at(&groups, 1), groups[0].rows.first());
+    assert_eq!(row_at(&groups, 2), groups[0].rows.get(1));
+    assert!(row_at(&groups, 3).is_none());
+    assert_eq!(row_at(&groups, 5), groups[1].rows.get(1));
+    assert!(row_at(&groups, 6).is_none());
+    let mut state = PropertyState::new();
+    let kinds = |state: &PropertyState| -> Vec<LineKind> {
+        state.lines(&groups).iter().map(|line| line.kind).collect()
+    };
+    assert_eq!(
+        kinds(&state),
+        [
+            LineKind::Header,
+            LineKind::Typed,
+            LineKind::Choice,
+            LineKind::Header,
+            LineKind::Color,
+            LineKind::Info
+        ]
+    );
+    assert!(state.lines(&groups).iter().all(|line| !line.editing));
+    assert!(state.lines(&groups).get(1).is_some_and(|line| line.numeric));
+    state.begin_edit(Prop::PageRotation, &typed);
+    let lines = state.lines(&groups);
+    assert_eq!(
+        lines.iter().map(|line| line.editing).collect::<Vec<_>>(),
+        [false, true, false, false, false, false]
+    );
 }

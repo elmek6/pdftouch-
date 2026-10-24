@@ -27,6 +27,7 @@ Bu dosya geçiş bitince `DURUM.md`'ye tek satıra özetlenip silinir.
   `panelstate.rs` ve `controller.rs` eklemeleri. egui programı açılıp denendi.
 - **S2** (bitti, 2026-10-23): kabuk + elle deneme; bkz. "S2 durumu".
 - **S3** (yarı, 2026-10-23): sekme şeridi, sayfa fare etkileşimi, kaplamalar, bağlam menüsü; bkz. "S3 durumu".
+- **S4** (bitti, 2026-10-24): küçük resim paneli (sağ) + özellik listesi (sol, yalnız Edit kipi) + sürüklenebilir ayırıcılar; bkz. "S4 durumu".
 
 ### S2 durumu
 - `Cargo.toml`: `slint` (software renderer, winit, accessibility) + `slint-build`; ikinci `[[bin]]`
@@ -48,6 +49,13 @@ Bu dosya geçiş bitince `DURUM.md`'ye tek satıra özetlenip silinir.
 - `ui/main.slint`: `TabCell`, `MarkView`, sayfa `TouchArea`'sı (`page-event`), bağlam menüsü `ContextMenuArea` (**üretilmiş blok**, `slintmenu::context_skeleton()`; menü değişirse `UPDATE_SLINT_MENU=1 cargo test -p pdftouch-app --test slintmenu -- --test-threads=1`).
 - **Elle denendi (pencere görüntüsüyle, debug exe):** Ctrl+N, Edit kipi, dikdörtgen çizme, seçme/taşıma/tutamaçla boyutlandırma (hayalet sürüklerken görünüyor), ok tuşu itmesi, Ctrl+tekerlek zoom, iki sekme arası geçiş, sekme × ile kapatma + Unsaved sorusu, pencere kapatırken Unsaved, File menüsü (simge + kısayol sütunu), sağ tık menüsü. Bulunan ve düzeltilen hatalar: açılışta klavye odağı yoktu (Ctrl+N çalışmıyordu → `FocusScope` `init`'te odak alır, sayfaya basınca geri alır); menü satırında `&` kısayol işareti sayılıp siliniyordu ("Print Setup & Preview") → `&&`.
 - **Kalanlar (S3'ü bitirmek için):** sürekli kaydırma **yapıldı** (aşağıdaki karar notuna bakın; küçük resim paneliyle eşleşme S4'te), seçili nesne çizgisi kesikli değil (Slint `Rectangle` kesik kenar bilmez; düz çizgi), sekme ipuçları: **yapıldı, gözle doğrulanamadı** (2026-10-24: `HoverTip` + `Tip` global'i; araç/durum düğmelerine de bağlı; sahte fare girdisi hover'ı tetiklemedi, gerçek fareyle bakılmalı), dikey sekme şeridi elle denenmedi (Settings diyaloğu S5'te), sekme sürükle-sırala yok (egui'de de yoktu), Text aracı/Edit Object tıklaması `Dialog::AddText`/`EditObject`'e gider ama o pencereler S5'te ("henüz yok" der).
+
+### S4 durumu
+- `panelstate.rs` (egui'siz): `PropertyState::lines` (gruplar → düz satır listesi: başlık/bilgi/seçenek/renk/yazılan), `row_at` (satır no → `Row`); `tests/panelstate.rs`'e 1 test.
+- `ui/main.slint`: `ThumbPanel` (yalnız görünür ±1 hücre kurulur, sayfa numarası, geçerli sayfa vurgulu, tıkla → o sayfa), `PropPanel` (çift tık → yazma kutusu, Enter/odak kaybı uygular, Escape bırakır; seçenek satırı tek tıkla `PopupWindow`; renk satırı çift tık → `FillColor`/`StrokeColor`), `Splitter` (sürükle; özellik 180–640, küçük resim 124–310 px; saklanmaz).
+- `slintapp.rs`: `side_panels` (`thumbnails`: `StripState<Image>` + `thumbs::visible_rows`, geçerli sayfaya kayma `arrived`; `properties`: satırlar yalnız değişince yazılır, yazılırken kutu yeniden kurulmaz).
+- **Elle denendi (pencere görüntüsüyle, debug exe):** Edit kipinde özellik listesi, Width çift tık → 200 Enter, Rotation seçeneği 90°, Escape, ayırıcı sürükleme, 40 sayfalık belgede küçük resimlerin kaydırılması ve Ctrl+End'de geçerli sayfaya kayması, F3 ile gizleme.
+- **Kalanlar:** özellik gruplarını daralt/aç (egui'de vardı; Slint'te yok), küçük resim çizimi bütçesiz (görünür hücrelerin hepsi bir seferde), renk penceresi S5'te.
 
 ### Sürekli kaydırma kararı (2026-10-24, internet araştırması + Python `PageStrip`)
 Genel kanı (pdf.js, Python sürümümüz): her sayfanın boyutu baştan bilinir, şerit sabit uzunlukta
@@ -147,7 +155,7 @@ kütüphane yok" diye ertelenmişti; Slint `Flickable` ile mümkün olabilir —
 Çıkış: `tests/pageview.rs` karşılığı (gerçek PDFium ile fare akışı) Slint modelinde geçer; 1. ve 2.
 değişmez (nesne sırası, tek noktalı yol) yeniden doğrulanır.
 
-### S4 — Paneller · Durum: yok
+### S4 — Paneller · Durum: bitti (bkz. "S4 durumu")
 Küçük resimler (F3) ve özellik ağacı (F4): sürüklenebilir ayırıcı, satır düzenleme, seçim.
 Çıkış: `tests/panels.rs` karşılığı.
 

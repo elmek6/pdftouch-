@@ -25,14 +25,16 @@ use crate::icons::{self, IconSize};
 use crate::keymap;
 use crate::marks::{self, MarkKind};
 use crate::menu::{EDIT_BAR, Entry, STANDARD_BAR, VIEW_BAR};
+use crate::panelstate::{self, Choice, Line, LineKind, PropertyState, StripState};
 use crate::printjob::Raster;
 use crate::render::library_error;
-use crate::shell::{Mode, Tool};
+use crate::shell::{Edit, Mode, Prop, Tool};
 use crate::slintmenu;
 use crate::store::Store;
 use crate::strip::Strip;
 use crate::tabs;
 use crate::theme::{Palette, Rgb};
+use crate::thumbs;
 use crate::view::{self, Fit, Modifiers, Point, ResizeCursor};
 
 #[allow(
@@ -49,8 +51,8 @@ mod ui {
 }
 
 use ui::{
-    Colors, ListItem, MainWindow, MenuSlot, PageCursor, PageEvent, PageSlot, TabItem, ToolItem,
-    ToolKind, UnsavedAnswer,
+    Colors, ListItem, MainWindow, MenuSlot, PageCursor, PageEvent, PageSlot, PropKind, PropLine,
+    TabItem, ThumbSlot, ToolItem, ToolKind, UnsavedAnswer,
 };
 
 /// The room round the page in the page area, in pixels (see `ui/main.slint`).
@@ -118,7 +120,21 @@ struct State {
     /// What the menu models were last written from, so that they are written again only when
     /// that changed (a model written on every pointer move makes a menu flicker).
     menu_sig: Option<Vec<(String, bool)>>,
+    /// The thumbnails drawn so far.
+    thumbs: StripState<Image>,
+    /// The cells of the thumbnail strip as the window has them, and what each was written from.
+    thumb_rows: Rc<VecModel<ThumbSlot>>,
+    thumb_sigs: Vec<ThumbSig>,
+    /// The property list's editing state, and the lines the window has.
+    props: PropertyState,
+    prop_lines: Vec<Line>,
+    /// What the open drop-down of the property list offers, and for which property.
+    choice: Option<(Prop, Vec<Choice>)>,
 }
+
+/// What a cell of the thumbnail strip says: the page, whether it is the current one, whether it
+/// is drawn and at what size.
+type ThumbSig = (usize, bool, bool, (usize, usize));
 
 /// Open the window and run until it is closed. `files` are opened first ("Open with" and a file
 /// dragged on the program's icon hand them over as arguments).
@@ -149,9 +165,16 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
         modifiers: Modifiers::default(),
         pointer_page: None,
         menu_sig: None,
+        thumbs: StripState::new(),
+        thumb_rows: Rc::new(VecModel::default()),
+        thumb_sigs: Vec::new(),
+        props: PropertyState::new(),
+        prop_lines: Vec::new(),
+        choice: None,
     }));
     if let Ok(state) = state.try_borrow() {
         window.set_pages(ModelRc::from(Rc::clone(&state.rows)));
+        window.set_thumb_slots(ModelRc::from(Rc::clone(&state.thumb_rows)));
     }
     wire(&window, &state);
     if let Ok(mut state) = state.try_borrow_mut() {
@@ -367,6 +390,65 @@ fn wire(window: &MainWindow, state: &Rc<RefCell<State>>) {
     });
 
     let (state_for, weak) = (Rc::clone(state), window.as_weak());
+    window.on_thumb_picked(move |page| {
+        let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
+            return;
+        };
+        if let Ok(page) = usize::try_from(page) {
+            state.ctl.shell.go_page(page);
+        }
+        sync(&window, &mut state);
+    });
+
+    let (state_for, weak) = (Rc::clone(state), window.as_weak());
+    window.on_thumbs_scrolled(move || {
+        let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
+            return;
+        };
+        thumbnails(&window, &mut state);
+    });
+
+    let (state_for, weak) = (Rc::clone(state), window.as_weak());
+    window.on_prop_clicked(move |line| {
+        let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
+            return false;
+        };
+        prop_clicked(&window, &mut state, line)
+    });
+
+    let (state_for, weak) = (Rc::clone(state), window.as_weak());
+    window.on_prop_double(move |line| {
+        let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
+            return;
+        };
+        prop_double(&window, &mut state, line);
+        sync(&window, &mut state);
+    });
+
+    let (state_for, weak) = (Rc::clone(state), window.as_weak());
+    window.on_prop_chosen(move |at| {
+        let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
+            return;
+        };
+        let chosen = state.choice.take().and_then(|(prop, choices)| {
+            let choice = choices.into_iter().nth(usize::try_from(at).ok()?)?;
+            Some((prop, choice.value))
+        });
+        if let Some(chosen) = chosen {
+            panelstate::apply(&mut state.ctl.shell, vec![chosen]);
+        }
+        sync(&window, &mut state);
+    });
+
+    let (state_for, weak) = (Rc::clone(state), window.as_weak());
+    window.on_prop_finished(move |commit| {
+        let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
+            return;
+        };
+        finish_prop_edit(&window, &mut state, !commit);
+    });
+
+    let (state_for, weak) = (Rc::clone(state), window.as_weak());
     window.on_unsaved_answered(move |answer| {
         let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
             return;
@@ -396,6 +478,10 @@ fn wire(window: &MainWindow, state: &Rc<RefCell<State>>) {
         let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
             return false;
         };
+        if text == "\u{1b}" && state.props.editing.is_some() {
+            finish_prop_edit(&window, &mut state, true);
+            return true;
+        }
         if let Some(step) = arrow(&text)
             && !ctrl
             && !alt
@@ -604,6 +690,7 @@ fn sync(window: &MainWindow, state: &mut State) {
     status_bar(window, state);
     page(window, state);
     overlay(window, state);
+    side_panels(window, state);
     carry_out(window, state);
 }
 
@@ -1186,6 +1273,197 @@ fn page(window: &MainWindow, state: &mut State) {
         first,
         strip,
     });
+}
+
+/// The thumbnails on the right and the property list on the left, while a document is open.
+fn side_panels(window: &MainWindow, state: &mut State) {
+    let open = state.ctl.shell.current().is_some();
+    window.set_thumbs_shown(open && state.ctl.show_thumbs);
+    window.set_props_shown(open && state.ctl.show_props && state.ctl.shell.mode() == Mode::Edit);
+    thumbnails(window, state);
+    properties(window, state);
+}
+
+/// The cells of the thumbnail strip in or near view, drawn if they are not yet; the strip
+/// scrolls to the current page when that changed.
+fn thumbnails(window: &MainWindow, state: &mut State) {
+    let begun = if state.ctl.show_thumbs {
+        state.thumbs.begin(&state.ctl.shell)
+    } else {
+        None
+    };
+    let Some((count, current)) = begun else {
+        window.set_thumbs_strip_height(0.0);
+        state.thumb_rows.set_vec(Vec::new());
+        state.thumb_sigs.clear();
+        return;
+    };
+    let row = thumbs::row_height();
+    window.set_thumbs_strip_height(row * count as f32);
+    let height = window.get_thumbs_view_height();
+    let mut offset = window.get_thumbs_scroll_y();
+    // a view that has no size yet cannot be scrolled; it asks again when it has one
+    if height > 0.0
+        && state.thumbs.arrived(current, row, offset, height)
+        && let Some(to) = state.thumbs.take_scroll()
+    {
+        window.invoke_thumbs_scroll_to(to);
+        offset = to;
+    }
+    let seen = thumbs::visible_rows(count, row, offset, height);
+    let near = seen.start.saturating_sub(1)..(seen.end + 1).min(count);
+    let mut budget = near.len();
+    let mut rows = Vec::new();
+    let mut sigs = Vec::new();
+    for page in near {
+        state
+            .thumbs
+            .refresh(&mut state.ctl.shell, page, &mut budget, |raster| {
+                let buffer = SharedPixelBuffer::<Rgb8Pixel>::clone_from_slice(
+                    &raster.rgb,
+                    u32::try_from(raster.width).unwrap_or(1),
+                    u32::try_from(raster.height).unwrap_or(1),
+                );
+                Image::from_rgb8(buffer)
+            });
+        let drawn = state.thumbs.get(page);
+        let size = state.thumbs.size_of(page);
+        sigs.push((page, page == current, drawn.is_some(), size));
+        rows.push(ThumbSlot {
+            page: i32::try_from(page).unwrap_or(i32::MAX),
+            y: row * page as f32,
+            w: size.0 as f32,
+            h: size.1 as f32,
+            image: drawn.map(|thumb| thumb.image.clone()).unwrap_or_default(),
+            current: page == current,
+        });
+    }
+    let same_pages = state.thumb_sigs.len() == sigs.len()
+        && state
+            .thumb_sigs
+            .iter()
+            .zip(&sigs)
+            .all(|(old, new)| old.0 == new.0);
+    if same_pages {
+        for (index, row) in rows.into_iter().enumerate() {
+            if state.thumb_sigs.get(index) != sigs.get(index) {
+                state.thumb_rows.set_row_data(index, row);
+            }
+        }
+    } else {
+        state.thumb_rows.set_vec(rows);
+    }
+    state.thumb_sigs = sigs;
+}
+
+/// The property list: written again only when what it says changed, so that a box being typed
+/// in is not made anew under the person's hands.
+fn properties(window: &MainWindow, state: &mut State) {
+    let on = state.ctl.show_props
+        && state.ctl.shell.current().is_some()
+        && state.ctl.shell.mode() == Mode::Edit;
+    if !on {
+        state.props.editing = None;
+        state.prop_lines.clear();
+        window.set_prop_lines(ModelRc::default());
+        window.set_prop_typing(false);
+        return;
+    }
+    state.props.begin(&state.ctl.shell);
+    let groups = state.ctl.shell.properties();
+    let lines = state.props.lines(&groups);
+    if lines != state.prop_lines {
+        let model: Vec<PropLine> = lines.iter().map(prop_line).collect();
+        window.set_prop_lines(ModelRc::new(VecModel::from(model)));
+        state.prop_lines = lines;
+    }
+    window.set_prop_typing(state.props.editing.is_some());
+}
+
+fn prop_line(line: &Line) -> PropLine {
+    PropLine {
+        kind: match line.kind {
+            LineKind::Header => PropKind::Header,
+            LineKind::Info => PropKind::Info,
+            LineKind::Choice => PropKind::Choice,
+            LineKind::Color => PropKind::Color,
+            LineKind::Typed => PropKind::Typed,
+        },
+        label: line.label.clone().into(),
+        tip: line.tip.clone().into(),
+        shown: line.shown.clone().into(),
+        has_swatch: line.swatch.is_some(),
+        swatch: line.swatch.map_or_else(slint::Color::default, |colour| {
+            let byte = |value: f64| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+            slint::Color::from_rgb_u8(byte(colour.r), byte(colour.g), byte(colour.b))
+        }),
+        editing: line.editing,
+    }
+}
+
+/// A click on a line of the property list. Gives whether a drop-down is to open, whose entries
+/// are written first.
+fn prop_clicked(window: &MainWindow, state: &mut State, line: i32) -> bool {
+    let Ok(line) = usize::try_from(line) else {
+        return false;
+    };
+    let groups = state.ctl.shell.properties();
+    let offered = panelstate::row_at(&groups, line).and_then(|row| {
+        let (prop, edit) = (row.prop?, row.edit.as_ref()?);
+        let choices = panelstate::choices(row, edit);
+        (!choices.is_empty()).then_some((prop, choices))
+    });
+    let Some((prop, choices)) = offered else {
+        return false;
+    };
+    let items: Vec<ListItem> = choices
+        .iter()
+        .map(|choice| {
+            let mark = if choice.on { "✔ " } else { "    " };
+            list_item(format!("{mark}{}", choice.label), true)
+        })
+        .collect();
+    window.set_prop_choices(ModelRc::new(VecModel::from(items)));
+    state.choice = Some((prop, choices));
+    true
+}
+
+/// A double click on a line of the property list: a text or number row is typed in, a colour row
+/// asks for the colour window.
+fn prop_double(window: &MainWindow, state: &mut State, line: i32) {
+    let Ok(line) = usize::try_from(line) else {
+        return;
+    };
+    let groups = state.ctl.shell.properties();
+    let Some(row) = panelstate::row_at(&groups, line) else {
+        return;
+    };
+    match (row.prop, &row.edit) {
+        (Some(prop), Some(Edit::Text | Edit::Number)) => {
+            state.props.begin_edit(prop, row);
+            if let Some(editing) = &state.props.editing {
+                window.set_prop_edit_text(editing.text.clone().into());
+            }
+        }
+        (Some(Prop::Fill), Some(Edit::Color)) => state.ctl.perform(Action::FillColor),
+        (Some(Prop::Stroke), Some(Edit::Color)) => state.ctl.perform(Action::StrokeColor),
+        _ => {}
+    }
+}
+
+/// The box of the property list was left: what was typed is applied, or dropped with Escape.
+fn finish_prop_edit(window: &MainWindow, state: &mut State, escape: bool) {
+    if let Some(editing) = state.props.editing.as_mut() {
+        editing.text = window.get_prop_edit_text().to_string();
+    }
+    let numeric = state
+        .prop_lines
+        .iter()
+        .any(|line| line.editing && line.numeric);
+    let applied = state.props.settle(escape, true, numeric);
+    panelstate::apply(&mut state.ctl.shell, applied.into_iter().collect());
+    window.invoke_focus_keys();
+    sync(window, state);
 }
 
 /// The view was scrolled: the page with most in view becomes the current one (unless an object

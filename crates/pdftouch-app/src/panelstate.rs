@@ -8,10 +8,11 @@
 use std::collections::HashMap;
 
 use pdftouch_core::clipboard::DocumentId;
+use pdftouch_core::editor::Rgb as DocColor;
 use pdftouch_doc::PageVersion;
 
 use crate::printjob::Raster;
-use crate::shell::{Edit, Prop, Row, Shell, TEXT_MODES, Value};
+use crate::shell::{Edit, Group, Prop, Row, Shell, TEXT_MODES, Value};
 use crate::thumbs;
 
 /// How many thumbnails are drawn in one frame, so scrolling a long document stays smooth.
@@ -239,6 +240,96 @@ impl PropertyState {
         };
         Some((editing.prop, value))
     }
+}
+
+/// What a line of the flat property list is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineKind {
+    /// A group's heading.
+    Header,
+    /// A row that only informs.
+    Info,
+    /// A drop-down row.
+    Choice,
+    /// A colour, picked in the colour window.
+    Color,
+    /// A text or number row, typed in.
+    Typed,
+}
+
+/// One line of the property list for an interface that draws a flat list: a heading or a row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Line {
+    /// What kind of line it is.
+    pub kind: LineKind,
+    /// The heading, or the row's left column.
+    pub label: String,
+    /// The hover text.
+    pub tip: String,
+    /// The row's right column.
+    pub shown: String,
+    /// A colour to draw beside the text.
+    pub swatch: Option<DocColor>,
+    /// The property, when the row can be edited.
+    pub prop: Option<Prop>,
+    /// A typed row takes a number, not text.
+    pub numeric: bool,
+    /// The row is being typed in.
+    pub editing: bool,
+}
+
+impl PropertyState {
+    /// The groups as one flat list, the row being typed in marked.
+    pub fn lines(&self, groups: &[Group]) -> Vec<Line> {
+        let mut lines = Vec::new();
+        for group in groups {
+            lines.push(Line {
+                kind: LineKind::Header,
+                label: group.title.to_owned(),
+                tip: String::new(),
+                shown: String::new(),
+                swatch: None,
+                prop: None,
+                numeric: false,
+                editing: false,
+            });
+            for row in &group.rows {
+                let kind = match (&row.prop, &row.edit) {
+                    (Some(_), Some(Edit::Rotation | Edit::Mode | Edit::Choice(_))) => {
+                        LineKind::Choice
+                    }
+                    (Some(_), Some(Edit::Color)) => LineKind::Color,
+                    (Some(_), Some(Edit::Text | Edit::Number)) => LineKind::Typed,
+                    _ => LineKind::Info,
+                };
+                lines.push(Line {
+                    kind,
+                    label: row.label.clone(),
+                    tip: row.tip.clone(),
+                    shown: row.shown.clone(),
+                    swatch: row.swatch,
+                    prop: row.prop,
+                    numeric: matches!(row.edit, Some(Edit::Number)),
+                    editing: row.prop.is_some_and(|prop| self.is_editing(prop)),
+                });
+            }
+        }
+        lines
+    }
+}
+
+/// The row behind line `line` of the flat list [`PropertyState::lines`] makes, if it is a row.
+pub fn row_at(groups: &[Group], line: usize) -> Option<&Row> {
+    let mut start = 0;
+    for group in groups {
+        // the heading is line `start`, the rows follow it
+        let first = start + 1;
+        if (first..first + group.rows.len()).contains(&line) {
+            return group.rows.get(line - first);
+        }
+        start = first + group.rows.len();
+    }
+    None
 }
 
 /// A typed number. A comma is a decimal point to many people; an unreadable number is let
