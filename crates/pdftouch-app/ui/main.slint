@@ -14,6 +14,12 @@ export struct MenuSlot {
 }
 
 /// A line of a list that changes while the program runs: recent files, open documents.
+export struct MenuTitle {
+    before: string,
+    mark: string,
+    after: string,
+}
+
 export struct ListItem {
     title: string,
     enabled: bool,
@@ -1430,7 +1436,9 @@ export component MainWindow inherits Window {
     in property <[TabItem]> tabs;
     in property <bool> tabs-vertical;
     // the titles of the menu bar (the menus themselves are in the block below)
-    in property <[string]> menu-titles;
+    in property <[MenuTitle]> menu-titles;
+    // a menu asked for with Alt and its letter: opens under its title, then goes back to -1
+    in-out property <int> menu-request: -1;
     // the toolbars' tint: pale green for reading, pale amber for editing (transparent: none)
     in property <color> bar-tint;
     in property <length> tab-width: 150px;
@@ -2209,9 +2217,41 @@ export component MainWindow inherits Window {
                         border-width: 1px;
                         border-color: title-touch.has-hover ? Colors.hover-edge : transparent;
                         background: title-touch.has-hover ? Colors.hover : transparent;
-                        label := Text {
-                            text: title;
-                            color: Colors.text;
+                        property <int> request: root.menu-request;
+                        changed request => {
+                            if (self.request == index) {
+                                root.menu-request = -1;
+                                root.open-menu(index, { x: self.absolute-position.x, y: self.absolute-position.y + self.height });
+                            }
+                        }
+                        label := HorizontalLayout {
+                            alignment: center;
+                            Text {
+                                text: title.before;
+                                color: Colors.text;
+                                vertical-alignment: center;
+                            }
+
+                            Rectangle {
+                                width: mark-text.preferred-width;
+                                mark-text := Text {
+                                    text: title.mark;
+                                    color: Colors.text;
+                                    vertical-alignment: center;
+                                }
+
+                                Rectangle {
+                                    y: parent.height - 5px;
+                                    height: 1px;
+                                    background: Colors.text;
+                                }
+                            }
+
+                            Text {
+                                text: title.after;
+                                color: Colors.text;
+                                vertical-alignment: center;
+                            }
                         }
 
                         title-touch := TouchArea {

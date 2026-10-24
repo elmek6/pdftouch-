@@ -52,8 +52,8 @@ mod ui {
 }
 
 use ui::{
-    Colors, FieldKind, FormField, ListItem, MainWindow, MenuSlot, PageCursor, PageEvent, PageSlot,
-    PropKind, PropLine, TabItem, ThumbSlot, ToolItem, ToolKind, UnsavedAnswer,
+    Colors, FieldKind, FormField, ListItem, MainWindow, MenuSlot, MenuTitle, PageCursor, PageEvent,
+    PageSlot, PropKind, PropLine, TabItem, ThumbSlot, ToolItem, ToolKind, UnsavedAnswer,
 };
 
 /// The room round the page in the page area, in pixels (see `ui/main.slint`).
@@ -595,6 +595,17 @@ fn wire(window: &MainWindow, state: &Rc<RefCell<State>>) {
             finish_prop_edit(&window, &mut state, true);
             return true;
         }
+        if alt
+            && !ctrl
+            && let Some(menu) = text
+                .chars()
+                .next()
+                .filter(|_| text.chars().count() == 1)
+                .and_then(slintmenu::menu_for_mnemonic)
+        {
+            window.set_menu_request(i32::try_from(menu).unwrap_or(-1));
+            return true;
+        }
         if let Some(step) = arrow(&text)
             && !ctrl
             && !alt
@@ -1133,9 +1144,16 @@ fn menu_bar(window: &MainWindow, state: &mut State) {
         .collect();
     window.set_items(ModelRc::new(VecModel::from(items)));
     window.set_menu_titles(ModelRc::new(VecModel::from(
-        crate::slintmenu::titles()
+        crate::menu::Menu::ALL
             .into_iter()
-            .map(SharedString::from)
+            .map(|menu| {
+                let [before, mark, after] = crate::slintmenu::title_parts(menu);
+                MenuTitle {
+                    before: before.into(),
+                    mark: mark.into(),
+                    after: after.into(),
+                }
+            })
             .collect::<Vec<_>>(),
     )));
 
