@@ -174,7 +174,8 @@ Print Setup & Preview (önizleme = `Image`), yazdırma ilerlemesi. Modal davran�
 Slint'in `Dialog`/`PopupWindow` yetenekleriyle S0'da doğrulanan biçimde.
 Çıkış: her diyalog tek geri alma adımı davranışını korur (B4/3 testleri).
 
-### S6 — Pano, sürükle-bırak, kısayollar, cila · Durum: yok
+### S6 — Pano, sürükle-bırak, kısayollar, cila · Durum: başladı (2026-10-24)
+Yapıldı: dosya sürükle-bırak (winit `DroppedFile` → `Controller::drop_files`), Find/Go to Page kutularına odak (`focus-find`/`focus-page`). Pano/kısayol/tam ekran zaten bağlıydı. **Gözle denenmedi** (bırakma ve odak gerçek fareyle/klavyeyle bakılmalı). Kalan: hover/pasif durumlar, ikon tonlama, yüksek DPI, erişilebilirlik adları.
 Pano tuşları (`keys.rs` + `sysclip.rs`, "yapıştırma sırası: PDFTouch nesneleri > görüntü > metin"),
 dosya sürükle-bırak, arama kutusu (+ Regex), Ctrl+G/Ctrl+F odak, tam ekran, kısayol tablosu,
 hover/pasif durumlar, ikon temaya göre tonlama (`Pixels::lifted`), yüksek DPI, erişilebilirlik adları.

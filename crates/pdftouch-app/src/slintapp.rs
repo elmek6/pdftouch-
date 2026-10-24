@@ -198,6 +198,7 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
         window.set_form_presets(ModelRc::new(VecModel::from(presets)));
     }
     wire(&window, &state);
+    drop_target(&window, &state);
     if let Ok(mut state) = state.try_borrow_mut() {
         sync(&window, &mut state);
     }
@@ -222,6 +223,22 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
     let ran = window.run();
     drop(ticker);
     ran
+}
+
+/// Files dropped on the window open as they do from the command line. Slint reports no file
+/// drops of its own, so the window library's event is read; every other event goes on to Slint.
+fn drop_target(window: &MainWindow, state: &Rc<RefCell<State>>) {
+    use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+    let (state, weak) = (Rc::clone(state), window.as_weak());
+    window.window().on_winit_window_event(move |_, event| {
+        if let WindowEvent::DroppedFile(path) = event
+            && let (Some(window), Ok(mut state)) = (weak.upgrade(), state.try_borrow_mut())
+        {
+            state.ctl.drop_files(vec![path.clone()]);
+            sync(&window, &mut state);
+        }
+        EventResult::Propagate
+    });
 }
 
 /// Hand every callback of the window to the controller.
@@ -1249,8 +1266,8 @@ fn toolbars(window: &MainWindow, state: &mut State) {
             .map_or_else(String::new, |(at, total)| format!("{at} / {total}"))
             .into(),
     );
-    if state.ctl.focus_find {
-        state.ctl.focus_find = false;
+    if std::mem::take(&mut state.ctl.focus_find) {
+        window.invoke_focus_find();
     }
 }
 
@@ -1258,6 +1275,9 @@ fn toolbars(window: &MainWindow, state: &mut State) {
 fn status_bar(window: &MainWindow, state: &mut State) {
     window.set_status(state.ctl.shell.status().into());
     let count = state.ctl.shell.page_count();
+    if std::mem::take(&mut state.ctl.focus_page_box) {
+        window.invoke_focus_page();
+    }
     // the box shows the page we are on, except while it is being typed in
     if !window.get_typing() {
         state.ctl.sync_page_box();

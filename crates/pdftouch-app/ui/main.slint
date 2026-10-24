@@ -1409,6 +1409,15 @@ export component MainWindow inherits Window {
     public function focus-keys() {
         key-scope.focus();
     }
+    // Find and Go to Page put the keyboard into their boxes
+    public function focus-find() {
+        find-edit.focus();
+        find-edit.select-all();
+    }
+    public function focus-page() {
+        page-edit.focus();
+        page-edit.select-all();
+    }
 
     // the side panels
     in property <bool> props-shown;
