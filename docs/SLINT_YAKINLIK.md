@@ -65,3 +65,60 @@ Y9/Y12 öteki ajanın S4 işiyle aynı dosyalara değeceği için: **yalnızca r
 
 Tüm Y kalemleri `bitti` veya "Bilinen sapmalar"da; Python ve Slint pencereleri yan yana
 karşılaştırıldı; `Derle.bat` temiz; `slint-gecis`'e rebase sorunsuz.
+
+## Devir: kalan işler ve birleştirme (2026-10-24)
+
+Dal `slint-yakinlik`, `slint-gecis`'in `fa454f1` commit'i üzerine rebase edilmiş durumda (çakışma çıkmadı;
+rebase sonrası fmt + clippy `-D warnings` + `cargo test` temiz). Y1–Y4, Y6, Y8–Y10, Y13–Y15 bitti.
+
+### Birleştirme adımları (devralan ajan)
+
+1. `git rebase slint-gecis` (gerekirse yeniden), sonra `slint-gecis`'te `git merge --ff-only slint-yakinlik`.
+2. Dallar arasında `ui/main.slint` ve `src/slintapp.rs` çakışırsa: bu daldaki değişiklik **başlık çubuğu + menü
+   çubuğu + renk/yazı tipi**; mantık tarafı (sayfa, paneller, diyaloglar) senindir, onu koru.
+3. **Menü bloğu üretilmiş**: `main.slint` içindeki `// <menubar>` bloğu artık `MenuBar` değil, 8 adet
+   `ContextMenuArea` (`menu-0..7`) + `open-menu(index, at)` fonksiyonu (`slintmenu::skeleton()`). Çakışmada elle
+   birleştirme; sonra `UPDATE_SLINT_MENU=1 cargo test -p pdftouch-app --test slintmenu -- --test-threads=1` ile yeniden yaz.
+4. `Derle.bat` (release + katman testi dahil) bir kez baştan sona çalışsın; bu dalda yalnızca debug testleri koşuldu.
+5. `DURUM.md`'ye tek satır: "Slint görsel yakınlık (Python ölçütlü): `docs/SLINT_YAKINLIK.md`", sonra bu dosya
+   `SLINT_GECIS.md` ile birlikte geçiş bitince silinir.
+
+### Bu dalın değiştirdikleri (özet)
+
+- Pencere `no-frame` + `resize-border-width: 6px`; kendi başlık çubuğu: program adı, sekmeler (artık başlık çubuğunda,
+  Python gibi), küçült/büyüt/kapat (`CaptionButton`, Segoe MDL2), `WindowMoveArea` ile sürükleme, çift tıkla büyüt.
+  Kapat düğmesi `WindowEvent::CloseRequested` gönderir (kaydedilmemiş belge sorusu aynı yoldan).
+- Kendi menü çubuğu (`menu-titles` + `open-menu`), zemin `#f0f0f0`.
+- Renkler `Colors` içinde (`tab-strip`, `tab-face`, `tab-edge`, `tab-mark`, `doc-list`); `theme.rs`/egui'ye dokunulmadı.
+- Mod düğmesi View(yeşil)/Edit(kehribar) + araç çubuğu tonu (`bar-tint`); `ToolItem.tint/tint-text`.
+- `default-font-family: "Segoe UI"`, 12 px; ipucu gecikmesi 150 ms; durum çubuğu sayfa okları ikonlu (`BarButton.icon`).
+- `menu.rs > CONTEXT_MENU` Python sırasına çekildi (Properties satırı eklendi, Edit Object pano grubundan sonra);
+  egui da aynı listeyi kullandığı için orada da değişir.
+
+### KALAN İŞLER (öncelik sırasıyla)
+
+1. **Elle doğrulama (gözle):** küçült düğmesi (otomatik deneme güvenilir olmadı), kenardan boyutlandırma,
+   başlıktan sürükleme + Windows kenara yapıştırma (snap), çift tıkla büyüt/geri al, **dikey sekme listesi**
+   (Settings'ten), **koyu tema** (başlık/menü/sekme renkleri benim seçtiğim, Python'da koyu tema yok), yüksek DPI.
+2. **Alt+harf menü kısayolu** (Python'da `&File` altı çizili): kendi menü çubuğunda yok. `menu_text` zaten `&`
+   işler; `MenuTitle` altına çizgi + `Alt+F` tuşu `open-menu`'yü çağırmalı (`keymap.rs`/`key` geri çağrısı).
+3. **Başlıkta program ikonu** (16 px, Python'da var) ve ikona tıklayınca sistem menüsü (Restore/Move/Size/Minimise/
+   Maximise/Close). Slint `.ico` okumaz: `assets/icons`'tan uygun bir PNG ya da Rust'tan `Image` ver.
+4. **Find kutusu yeri:** Python'da araç çubuğunda (View ve Standard çubuklarında, 180 px, `Find…`, temizleme düğmesi);
+   Slint'te sağda + Regex kutusu + `< >`. Düzen + mantık (`find-edit`, `typing` odak kuralları) → yalnızca sen dokun.
+5. **Sayfa açılışta sığdırma:** Python açılışta genişliğe sığdırır, Slint 100% açar (scroll/sığdırma mantığı).
+6. **Durum çubuğu biçimi (Y10 kalanı):** Python: solda mesaj, koordinat etiketi (170 px), "Continuous scrolling"
+   onay kutusu, ikonlu oklar, 48 px ortalı sayfa kutusu, `/ N`, düzenlenebilir zoom açılır kutusu. Slint'te
+   koordinat etiketi ve onay kutusu yok; zoom `BarButton + PopupWindow`.
+7. **Y11 Bul çubuğu** (`#f7f3d8`, üst çizgi `#d6cf9c`) ve **Y12 ağaç/tablo** (beyaz, dönüşümlü `#f6f6f6`, seçili
+   `#cce4f7`, başlık `#ececec`): S4 panelleri yazılırken bu renklerle yapılsın (yeni renkler `Colors`'a, `out property`).
+8. **S5 diyalogları** (`FormDialog`) çerçevesiz pencerede nasıl göründü bakılmadı: Python'un Fusion diyalog
+   görünümü (düğme biçimi, boşluklar) ile karşılaştır.
+9. Yeni düğmelerde ipucu metinleri ve `accessible-label` bakıldı; başlık sekmeleri için klavye gezintisi yok.
+
+### Nasıl karşılaştırılır
+
+- Python'u aç: `pythonw -m pdfedit a.pdf b.pdf` (çalışma dizini `Phyton\PDFTouch\src`, `PYTHONDONTWRITEBYTECODE=1`).
+- Yalnızca uygulama penceresini al: `PrintWindow` ile (tam ekran değil). Betik DPI-farkında olmalı
+  (`SetProcessDPIAware`), yoksa pencere kırpılır.
+- Örnek PDF kodla üretilir (yedi satırlık düz PDF yeter); kişisel veri kullanılmaz.
