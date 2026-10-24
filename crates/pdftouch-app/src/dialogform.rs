@@ -72,6 +72,48 @@ pub enum Id {
     ContentIsPage,
     /// Layout: the page rotation.
     Rotation,
+    /// Print: the printer.
+    Printer,
+    /// Print: the button for the driver's own window.
+    PrinterProperties,
+    /// Print: all pages, the current one or a range.
+    RangeMode,
+    /// Print: the first page of the range.
+    First,
+    /// Print: the last page of the range.
+    Last,
+    /// Print: all, odd or even pages.
+    Subset,
+    /// Print: last page first.
+    Reverse,
+    /// Print: how many copies.
+    Copies,
+    /// Print: whole copies one after the other.
+    Collate,
+    /// Print: how pages are scaled.
+    Scaling,
+    /// Print: the percentage of a custom scaling.
+    Percent,
+    /// Print: the resolution of a picture.
+    Resolution,
+    /// Print: pages to a sheet.
+    Arrange,
+    /// Print: the extra turn.
+    RotatePages,
+    /// Print: turn pages to suit the paper.
+    AutoRotate,
+    /// Print: centre pages on the paper.
+    AutoCenter,
+    /// Print: where the page goes, from the paper's left edge.
+    PositionX,
+    /// Print: where the page goes, from the paper's top edge.
+    PositionY,
+    /// Print: the document alone or with its markups.
+    PrintWhat,
+    /// Print: the picture of the sheet, and the buttons that step through the sheets.
+    Sheet,
+    /// A progress bar.
+    Progress,
 }
 
 /// What a field is.
@@ -101,6 +143,10 @@ pub enum Kind {
     Button,
     /// A picture.
     Picture,
+    /// A row of buttons that step through something; the entry pressed is chosen.
+    Steps,
+    /// A line of text with a bar under it.
+    Progress,
 }
 
 /// A picture and what it was made for; two pictures with the same key are the same.
@@ -149,10 +195,16 @@ pub struct Field {
     pub narrow: bool,
     /// A picture.
     pub picture: Option<Picture>,
+    /// A picture that can be dragged.
+    pub drag: bool,
+    /// Which entries of a row of step buttons can be pressed.
+    pub flags: Vec<bool>,
+    /// How far a progress bar is, from 0 to 1.
+    pub fraction: f32,
 }
 
 impl Field {
-    fn new(id: Id, kind: Kind) -> Self {
+    pub(crate) fn new(id: Id, kind: Kind) -> Self {
         Self {
             id,
             kind,
@@ -168,31 +220,34 @@ impl Field {
             focus: false,
             narrow: false,
             picture: None,
+            drag: false,
+            flags: Vec::new(),
+            fraction: 0.0,
         }
     }
 
-    fn note(text: impl Into<String>) -> Self {
+    pub(crate) fn note(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
             ..Self::new(Id::Text, Kind::Note)
         }
     }
 
-    fn error(text: impl Into<String>) -> Self {
+    pub(crate) fn error(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
             ..Self::new(Id::Text, Kind::Error)
         }
     }
 
-    fn group(title: impl Into<String>) -> Self {
+    pub(crate) fn group(title: impl Into<String>) -> Self {
         Self {
             label: title.into(),
             ..Self::new(Id::Text, Kind::Group)
         }
     }
 
-    fn text(id: Id, label: impl Into<String>, value: impl Into<String>) -> Self {
+    pub(crate) fn text(id: Id, label: impl Into<String>, value: impl Into<String>) -> Self {
         Self {
             label: label.into(),
             text: value.into(),
@@ -200,7 +255,7 @@ impl Field {
         }
     }
 
-    fn number(id: Id, label: impl Into<String>, value: f64, suffix: &str) -> Self {
+    pub(crate) fn number(id: Id, label: impl Into<String>, value: f64, suffix: &str) -> Self {
         Self {
             suffix: suffix.to_owned(),
             narrow: true,
@@ -208,7 +263,12 @@ impl Field {
         }
     }
 
-    fn choice(id: Id, label: impl Into<String>, options: Vec<String>, selected: usize) -> Self {
+    pub(crate) fn choice(
+        id: Id,
+        label: impl Into<String>,
+        options: Vec<String>,
+        selected: usize,
+    ) -> Self {
         Self {
             label: label.into(),
             options,
@@ -217,7 +277,12 @@ impl Field {
         }
     }
 
-    fn radio(id: Id, title: impl Into<String>, options: Vec<String>, selected: usize) -> Self {
+    pub(crate) fn radio(
+        id: Id,
+        title: impl Into<String>,
+        options: Vec<String>,
+        selected: usize,
+    ) -> Self {
         Self {
             label: title.into(),
             options,
@@ -226,7 +291,7 @@ impl Field {
         }
     }
 
-    fn check(id: Id, label: impl Into<String>, checked: bool) -> Self {
+    pub(crate) fn check(id: Id, label: impl Into<String>, checked: bool) -> Self {
         Self {
             label: label.into(),
             checked,
@@ -234,7 +299,7 @@ impl Field {
         }
     }
 
-    fn color(id: Id, label: impl Into<String>, color: [u8; 3]) -> Self {
+    pub(crate) fn color(id: Id, label: impl Into<String>, color: [u8; 3]) -> Self {
         Self {
             label: label.into(),
             text: hex_of(color),
@@ -243,14 +308,14 @@ impl Field {
         }
     }
 
-    fn button(id: Id, label: impl Into<String>) -> Self {
+    pub(crate) fn button(id: Id, label: impl Into<String>) -> Self {
         Self {
             label: label.into(),
             ..Self::new(id, Kind::Button)
         }
     }
 
-    fn focused(mut self) -> Self {
+    pub(crate) fn focused(mut self) -> Self {
         self.focus = true;
         self
     }
@@ -263,12 +328,23 @@ pub struct Form {
     pub title: String,
     /// What is in it, top to bottom.
     pub fields: Vec<Field>,
+    /// A second column beside them; empty for most windows.
+    pub side: Vec<Field>,
     /// The text of the button that answers, which is also what Enter does.
     pub ok: String,
     /// Whether that button can be pressed.
     pub ok_enabled: bool,
     /// How wide the window is, in pixels.
     pub width: f32,
+}
+
+impl Form {
+    /// The field at a place in the list of the fields and then the side fields.
+    pub fn field_at(&self, index: usize) -> Option<&Field> {
+        self.fields
+            .get(index)
+            .or_else(|| self.side.get(index.checked_sub(self.fields.len())?))
+    }
 }
 
 /// What the person did in a form.
@@ -286,6 +362,8 @@ pub enum Event {
     Press(Id),
     /// The answering button was pressed.
     Ok,
+    /// A picture was dragged by this much, in its own pixels.
+    Drag(Id, f32, f32),
     /// The window was cancelled.
     Cancel,
 }
@@ -294,7 +372,10 @@ impl Event {
     /// Whether the window is to be made again from what the state says: what was typed in a box
     /// is already there, but a button or a colour changes what the boxes show.
     pub fn remakes(&self) -> bool {
-        !matches!(self, Self::Text(..) | Self::Select(..) | Self::Check(..))
+        !matches!(
+            self,
+            Self::Text(..) | Self::Select(..) | Self::Check(..) | Self::Drag(..)
+        )
     }
 }
 
@@ -317,6 +398,8 @@ pub const PRESETS: [[u8; 3]; 10] = [
 #[derive(Debug, Default)]
 pub struct Previews {
     kept: HashMap<(u64, usize), Option<Rc<Raster>>>,
+    /// The pages of the Print window's preview.
+    pub print: crate::printform::Pictures,
 }
 
 /// How many pictures are kept before they start again.
@@ -408,7 +491,7 @@ impl Form {
     /// The notes and refusals broken into lines that fit the window.
     fn wrapped(mut self) -> Self {
         let chars = ((self.width - 70.0) / 7.2).max(20.0) as usize;
-        for field in &mut self.fields {
+        for field in self.fields.iter_mut().chain(&mut self.side) {
             if matches!(field.kind, Kind::Note | Kind::Error) {
                 field.text = wrap_text(&field.text, chars);
             }
@@ -426,6 +509,9 @@ pub fn form_of(ctl: &mut Controller, previews: &mut Previews) -> Option<Form> {
 }
 
 fn unwrapped_form(ctl: &mut Controller, previews: &mut Previews) -> Option<Form> {
+    if let Some((_, done, total)) = &ctl.printing {
+        return Some(crate::printform::progress(*done, *total));
+    }
     match ctl.dialog.take()? {
         Dialog::Password(dialog) => {
             let form = Form {
@@ -450,6 +536,7 @@ fn unwrapped_form(ctl: &mut Controller, previews: &mut Previews) -> Option<Form>
                 ok: "OK".to_owned(),
                 ok_enabled: true,
                 width: 380.0,
+                side: Vec::new(),
             };
             ctl.dialog = Some(Dialog::Password(dialog));
             Some(form)
@@ -500,6 +587,7 @@ fn unwrapped_form(ctl: &mut Controller, previews: &mut Previews) -> Option<Form>
                 ok: "OK".to_owned(),
                 ok_enabled: true,
                 width: 460.0,
+                side: Vec::new(),
             })
         }
         Dialog::Color(state) => {
@@ -521,6 +609,7 @@ fn unwrapped_form(ctl: &mut Controller, previews: &mut Previews) -> Option<Form>
                 ok: "OK".to_owned(),
                 ok_enabled: true,
                 width: 460.0,
+                side: Vec::new(),
             };
             ctl.dialog = Some(Dialog::Color(state));
             Some(form)
@@ -566,6 +655,7 @@ fn unwrapped_form(ctl: &mut Controller, previews: &mut Previews) -> Option<Form>
                 ok: "OK".to_owned(),
                 ok_enabled: true,
                 width: 460.0,
+                side: Vec::new(),
             };
             ctl.dialog = Some(Dialog::EditObject(state));
             Some(form)
@@ -573,6 +663,11 @@ fn unwrapped_form(ctl: &mut Controller, previews: &mut Previews) -> Option<Form>
         Dialog::Page(dialog) => {
             let form = page_form(&dialog, ctl, previews);
             ctl.dialog = Some(Dialog::Page(dialog));
+            Some(form)
+        }
+        Dialog::Print(mut dialog) => {
+            let form = crate::printform::form(&mut dialog, &mut ctl.shell, &mut previews.print);
+            ctl.dialog = Some(Dialog::Print(dialog));
             Some(form)
         }
         other => {
@@ -620,6 +715,7 @@ fn add_text_form(state: &AddText, problem: Option<String>) -> Form {
         ok: "Insert".to_owned(),
         ok_enabled: ready,
         width: 480.0,
+        side: Vec::new(),
     }
 }
 
@@ -787,6 +883,7 @@ fn page_form(dialog: &PageDialog, ctl: &mut Controller, previews: &mut Previews)
         ok: dialog.ok_text().to_owned(),
         ok_enabled: true,
         width: 440.0,
+        side: Vec::new(),
     }
 }
 
@@ -794,10 +891,17 @@ fn page_form(dialog: &PageDialog, ctl: &mut Controller, previews: &mut Previews)
 
 /// Carry out what the person did in the form of the window that is waiting.
 pub fn handle(ctl: &mut Controller, event: Event) {
+    if ctl.printing.is_some() {
+        if event == Event::Cancel {
+            ctl.cancel_print();
+        }
+        return;
+    }
     let Some(dialog) = ctl.dialog.take() else {
         return;
     };
     match dialog {
+        Dialog::Print(dialog) => crate::printform::handle(ctl, dialog, event),
         Dialog::Password(mut dialog) => match event {
             Event::Text(Id::Password, text) => {
                 dialog.password = text;

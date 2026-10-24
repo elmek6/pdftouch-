@@ -135,6 +135,7 @@ struct State {
     previews: Previews,
     form: Option<Form>,
     form_rows: Rc<VecModel<FormField>>,
+    form_side: Rc<VecModel<FormField>>,
     /// The next write of the form makes its fields again (a field that was typed in keeps what was
     /// typed, so the boxes are made again only when the state changed under them).
     form_remake: bool,
@@ -182,12 +183,14 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
         previews: Previews::new(),
         form: None,
         form_rows: Rc::new(VecModel::default()),
+        form_side: Rc::new(VecModel::default()),
         form_remake: false,
     }));
     if let Ok(state) = state.try_borrow() {
         window.set_pages(ModelRc::from(Rc::clone(&state.rows)));
         window.set_thumb_slots(ModelRc::from(Rc::clone(&state.thumb_rows)));
         window.set_form_fields(ModelRc::from(Rc::clone(&state.form_rows)));
+        window.set_form_side(ModelRc::from(Rc::clone(&state.form_side)));
         let presets: Vec<slint::Color> = PRESETS
             .iter()
             .map(|rgb| slint::Color::from_rgb_u8(rgb[0], rgb[1], rgb[2]))
@@ -198,7 +201,27 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
     if let Ok(mut state) = state.try_borrow_mut() {
         sync(&window, &mut state);
     }
-    window.run()
+    // a print job under way prints one sheet a tick, so that its window can be answered
+    let ticker = slint::Timer::default();
+    {
+        let (weak, state) = (window.as_weak(), Rc::clone(&state));
+        ticker.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_millis(15),
+            move || {
+                let (Some(window), Ok(mut state)) = (weak.upgrade(), state.try_borrow_mut()) else {
+                    return;
+                };
+                if state.ctl.printing.is_some() {
+                    state.ctl.step_print();
+                    sync(&window, &mut state);
+                }
+            },
+        );
+    }
+    let ran = window.run();
+    drop(ticker);
+    ran
 }
 
 /// Hand every callback of the window to the controller.
@@ -483,7 +506,7 @@ fn wire(window: &MainWindow, state: &Rc<RefCell<State>>) {
     let field_of = |form: &Form, index: i32| {
         usize::try_from(index)
             .ok()
-            .and_then(|index| form.fields.get(index))
+            .and_then(|index| form.field_at(index))
             .map(|field| field.id)
     };
     let on_form = form_event(window);
@@ -507,6 +530,10 @@ fn wire(window: &MainWindow, state: &Rc<RefCell<State>>) {
     let on_form = form_event(window);
     window.on_form_pressed(move |index| {
         on_form(&|form| Some(FormEvent::Press(field_of(form, index)?)));
+    });
+    let on_form = form_event(window);
+    window.on_form_dragged(move |index, dx, dy| {
+        on_form(&|form| Some(FormEvent::Drag(field_of(form, index)?, dx, dy)));
     });
     let on_form = form_event(window);
     window.on_form_accepted(move || {
@@ -835,6 +862,7 @@ fn write_form(window: &MainWindow, state: &mut State) -> bool {
         previews,
         form,
         form_rows,
+        form_side,
         form_remake,
         ..
     } = state;
@@ -845,26 +873,29 @@ fn write_form(window: &MainWindow, state: &mut State) -> bool {
         }
         return false;
     };
-    let rows: Vec<FormField> = now.fields.iter().map(form_field).collect();
-    let in_place = !std::mem::take(form_remake)
-        && form.as_ref().is_some_and(|old| {
-            old.fields.len() == now.fields.len()
-                && old
-                    .fields
-                    .iter()
-                    .zip(&now.fields)
-                    .all(|(a, b)| a.id == b.id && a.kind == b.kind)
-        });
-    match form.as_ref().filter(|_| in_place) {
-        Some(old) => {
-            for (index, row) in rows.into_iter().enumerate() {
-                if old.fields.get(index) != now.fields.get(index) {
-                    form_rows.set_row_data(index, row);
-                }
-            }
-        }
-        None => form_rows.set_vec(rows),
-    }
+    // the boxes are written in place unless they are to be made again, or the form is another
+    // one (other fields, other kinds)
+    let remake = std::mem::take(form_remake);
+    let same_shape = |old: &[dialogform::Field], new: &[dialogform::Field]| {
+        old.len() == new.len()
+            && old
+                .iter()
+                .zip(new)
+                .all(|(a, b)| a.id == b.id && a.kind == b.kind)
+    };
+    let old = form.as_ref().filter(|_| !remake);
+    write_rows(
+        form_rows,
+        old.map(|old| old.fields.as_slice()),
+        &now.fields,
+        &same_shape,
+    );
+    write_rows(
+        form_side,
+        old.map(|old| old.side.as_slice()),
+        &now.side,
+        &same_shape,
+    );
     window.set_form_title(now.title.clone().into());
     window.set_form_ok(now.ok.clone().into());
     window.set_form_ok_enabled(now.ok_enabled);
@@ -873,6 +904,26 @@ fn write_form(window: &MainWindow, state: &mut State) -> bool {
     window.set_form_open(true);
     *form = Some(now);
     true
+}
+
+/// Write the rows of one column of a form: only the ones that changed when the fields are the
+/// same ones as before, all of them otherwise.
+fn write_rows(
+    model: &VecModel<FormField>,
+    old: Option<&[dialogform::Field]>,
+    new: &[dialogform::Field],
+    same_shape: &dyn Fn(&[dialogform::Field], &[dialogform::Field]) -> bool,
+) {
+    match old.filter(|old| same_shape(old, new)) {
+        Some(old) => {
+            for (index, field) in new.iter().enumerate() {
+                if old.get(index) != Some(field) {
+                    model.set_row_data(index, form_field(field));
+                }
+            }
+        }
+        None => model.set_vec(new.iter().map(form_field).collect::<Vec<_>>()),
+    }
 }
 
 fn form_field(field: &dialogform::Field) -> FormField {
@@ -904,6 +955,8 @@ fn form_field(field: &dialogform::Field) -> FormField {
             FormKind::Color => FieldKind::Color,
             FormKind::Button => FieldKind::Button,
             FormKind::Picture => FieldKind::Picture,
+            FormKind::Steps => FieldKind::Steps,
+            FormKind::Progress => FieldKind::Progress,
         },
         label: field.label.clone().into(),
         text: field.text.clone().into(),
@@ -918,6 +971,9 @@ fn form_field(field: &dialogform::Field) -> FormField {
         narrow: field.narrow,
         image,
         missing: field.kind == FormKind::Picture && picture.is_none(),
+        flags: ModelRc::new(VecModel::from(field.flags.clone())),
+        drag: field.drag,
+        fraction: field.fraction,
     }
 }
 

@@ -62,7 +62,8 @@ Bu dosya geçiş bitince `DURUM.md`'ye tek satıra özetlenip silinir.
 - `ui/main.slint > FormDialog`: tek bileşen hepsini çizer (not, hata, grup, metin/parola/çok satır, açılır liste, radyo, onay kutusu, renk = örnek + hex + 10 hazır renk, düğme, resim). Esc iptal, tek satır kutuda Enter = OK. Kutuya yazılan metin yerinde güncellenir (kutu yeniden kurulmaz); düğme/renk olayları alanları yeniden kurar.
 - Bitti: Password, Settings, Color, Add Text, Edit Object, tüm sayfa pencereleri (Delete/Rotate/Export/Layout/Insert/Move/Import + önizleme). **Elle denendi:** Settings, Add Text (yazı + Insert), Fill color (hazır renk + OK), Edit Text, Layout.
 - Bilinçli sapma: renk seçici egui'deki tam seçici değil; hex + 10 hazır renk (Slint'te hazır seçici yok).
-- **Kalanlar:** Print / Print Setup & Preview ve yazdırma ilerlemesi; About/Shortcuts hâlâ düz bildirim penceresi.
+- **Print + Print Setup & Preview + ilerleme (bitti):** `printform.rs` (egui'siz, `tests/printform.rs`): iki sütunlu form (`Form.side`), sayfa resmi RGB tuvalde çizilir (kâğıt, yazdırılabilir alan, yerleşen sayfalar; sürükleyerek konum `Event::Drag`), sayfa adımları `Kind::Steps`, ilerleme penceresi `Kind::Progress` + 15 ms'lik zamanlayıcıyla sayfa sayfa (`step_print`). **Elle denendi:** Print penceresi (yazıcı, aralık, ölçek, 4'lü düzen, sayfa adımları, Esc). Gerçek yazdırma (Microsoft Print to PDF diyaloğu) elle denenmedi.
+- **Kalanlar:** About/Shortcuts hâlâ düz bildirim penceresi (FatCow atfı About'ta var); sayfa önizlemesi sürükleme elle denenmedi (Auto-Center kapalıyken).
 
 ### Sürekli kaydırma kararı (2026-10-24, internet araştırması + Python `PageStrip`)
 Genel kanı (pdf.js, Python sürümümüz): her sayfanın boyutu baştan bilinir, şerit sabit uzunlukta
@@ -166,7 +167,7 @@ değişmez (nesne sırası, tek noktalı yol) yeniden doğrulanır.
 Küçük resimler (F3) ve özellik ağacı (F4): sürüklenebilir ayırıcı, satır düzenleme, seçim.
 Çıkış: `tests/panels.rs` karşılığı.
 
-### S5 — Diyaloglar · Durum: yok
+### S5 — Diyaloglar · Durum: bitti (bkz. "S5 durumu"; About/Shortcuts düz bildirim)
 Unsaved, About (FatCow atfı!), Shortcuts, Password, Settings, Color, Add Text, Edit Object,
 Page diyalogları (sil, döndür, taşı, içe/dışa aktar, yerleşim, yeni sayfa), Print +
 Print Setup & Preview (önizleme = `Image`), yazdırma ilerlemesi. Modal davranış ve odak

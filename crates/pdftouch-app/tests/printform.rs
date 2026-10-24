@@ -1,0 +1,130 @@
+//! The Print window as a form, without a window: what it shows and what an event in it does to
+//! the choices. A printer need not be installed; pages are drawn only when `pdfium.dll` is there.
+
+use pdftouch_app::action::Action;
+use pdftouch_app::controller::{Controller, Dialog};
+use pdftouch_app::dialogform::{Event, Form, Id, Kind, Previews, form_of, handle};
+use pdftouch_app::printform::progress;
+use pdftouch_app::store::Store;
+
+fn print_window() -> (Controller, Previews) {
+    let mut ctl = Controller::new(Store::in_memory());
+    ctl.perform(Action::New);
+    ctl.perform(Action::Print);
+    (ctl, Previews::new())
+}
+
+fn field(form: &Form, id: Id) -> &pdftouch_app::dialogform::Field {
+    form.fields
+        .iter()
+        .chain(&form.side)
+        .find(|field| field.id == id)
+        .unwrap_or_else(|| panic!("no field {id:?}"))
+}
+
+#[test]
+fn the_print_window_has_its_choices_on_one_side_and_the_sheet_on_the_other() {
+    let (mut ctl, mut previews) = print_window();
+    let Some(form) = form_of(&mut ctl, &mut previews) else {
+        // a machine without a print source cannot open it; nothing to check
+        return;
+    };
+    assert_eq!(form.title, "Print");
+    for id in [
+        Id::Printer,
+        Id::RangeMode,
+        Id::Copies,
+        Id::Scaling,
+        Id::Arrange,
+    ] {
+        field(&form, id);
+    }
+    assert!(form.side.iter().any(|field| field.kind == Kind::Picture));
+    assert!(form.side.iter().any(|field| field.kind == Kind::Steps));
+    // a field of the second column is found by its place after the first column's
+    let first_side = form.fields.len();
+    assert_eq!(
+        form.field_at(first_side).map(|f| f.id),
+        form.side.first().map(|f| f.id)
+    );
+    assert!(form.field_at(first_side + form.side.len()).is_none());
+}
+
+#[test]
+fn what_is_chosen_is_kept_and_a_bad_number_is_ignored() {
+    let (mut ctl, mut previews) = print_window();
+    if form_of(&mut ctl, &mut previews).is_none() {
+        return;
+    }
+    handle(&mut ctl, Event::Text(Id::Copies, "3".to_owned()));
+    handle(&mut ctl, Event::Text(Id::Copies, "many".to_owned()));
+    handle(&mut ctl, Event::Select(Id::Scaling, 0));
+    handle(&mut ctl, Event::Check(Id::Reverse, true));
+    let form = form_of(&mut ctl, &mut previews).expect("still open");
+    assert_eq!(field(&form, Id::Copies).text, "3");
+    assert_eq!(field(&form, Id::Scaling).selected, 0, "Fit to Paper");
+    assert!(field(&form, Id::Reverse).checked);
+    assert!(field(&form, Id::Collate).enabled, "more than one copy");
+
+    // a custom percentage brings its own box, within 1 and 1000
+    let custom = field(&form, Id::Scaling).options.len() - 1;
+    handle(&mut ctl, Event::Select(Id::Scaling, custom));
+    handle(&mut ctl, Event::Text(Id::Percent, "5000".to_owned()));
+    let form = form_of(&mut ctl, &mut previews).expect("still open");
+    assert_eq!(field(&form, Id::Percent).text, "100", "5000 % is refused");
+    handle(&mut ctl, Event::Text(Id::Percent, "150".to_owned()));
+    let form = form_of(&mut ctl, &mut previews).expect("still open");
+    assert_eq!(field(&form, Id::Percent).text, "150");
+}
+
+#[test]
+fn the_pages_of_the_range_stay_in_order_and_inside_the_document() {
+    let (mut ctl, mut previews) = print_window();
+    if form_of(&mut ctl, &mut previews).is_none() {
+        return;
+    }
+    handle(&mut ctl, Event::Text(Id::First, "5".to_owned()));
+    let form = form_of(&mut ctl, &mut previews).expect("still open");
+    // a one-page document: both ends stay on page 1, and typing a page makes the range the choice
+    assert_eq!(field(&form, Id::First).text, "1");
+    assert_eq!(field(&form, Id::Last).text, "1");
+    assert_eq!(field(&form, Id::RangeMode).selected, 2);
+}
+
+#[test]
+fn setup_saves_and_cancel_leaves_nothing_open() {
+    let (mut ctl, mut previews) = print_window();
+    if form_of(&mut ctl, &mut previews).is_none() {
+        return;
+    }
+    handle(&mut ctl, Event::Cancel);
+    assert!(ctl.dialog.is_none());
+    ctl.perform(Action::PrintSetup);
+    let Some(form) = form_of(&mut ctl, &mut previews) else {
+        return;
+    };
+    assert_eq!(form.ok, "Save");
+    assert!(form.ok_enabled, "Setup needs no printer");
+    handle(&mut ctl, Event::Ok);
+    assert!(!matches!(ctl.dialog, Some(Dialog::Print(_))));
+}
+
+#[test]
+fn the_progress_window_shows_how_far_the_job_is() {
+    let form = progress(2, 8);
+    assert_eq!(form.title, "Printing");
+    assert!(form.ok.is_empty(), "only Cancel");
+    let bar = form.fields.first().expect("a bar");
+    assert_eq!(bar.kind, Kind::Progress);
+    assert_eq!(bar.text, "Sheet 3 of 8");
+    assert!((bar.fraction - 0.25).abs() < 1e-6);
+    assert_eq!(
+        progress(8, 8).fields[0].text,
+        "Sheet 8 of 8",
+        "never past the last"
+    );
+    assert!(
+        progress(0, 0).fields[0].fraction.abs() < 1e-6,
+        "no sheets is no progress"
+    );
+}

@@ -42,6 +42,7 @@ pub mod panelstate;
 pub mod password;
 pub mod printdialog;
 pub mod printdialog_ui;
+pub mod printform;
 pub mod printjob;
 pub mod render;
 pub mod shell;
