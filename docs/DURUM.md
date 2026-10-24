@@ -407,6 +407,10 @@ nesne düzenleme, yedi sayfa penceresi, pano) app'e ~2.700 satır, 1.200 test sa
 B3 (iki panel) ~1.050 satır `src/` + ~420 satır test; B6 (yazdırma) ~1.500 satır `src/` + ~460 satır test —
 GDI sarmalayıcısı küçük, asıl yük form ve önizleme.
 
+**Slint geçişi (2026-10-24, S5 sonu + yakınlık):** release `pdftouch-slint.exe` ~26,3 MB (S2'de ~22,1), release derlemesi 4 dk 45 sn.
+
+- Slint görsel yakınlık (Python ölçütlü): `docs/SLINT_YAKINLIK.md` — başlık çubuğu/menü/ikon/Alt+harf/koordinat/Continuous kutusu bitti; S6 yarı (sürükle-bırak, arama odağı).
+
 **Slint geçişi (2026-10-23, S2 yarı):** release `pdftouch-slint.exe` ~22,1 MB (egui `pdftouch.exe` ~12,7 MB;
 ikisi aynı yapıda); `app` crate'inin release derlemesi (bağımlılıklar hazırken) ~234 sn.
 

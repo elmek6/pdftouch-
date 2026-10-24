@@ -120,6 +120,8 @@ struct State {
     modifiers: Modifiers,
     /// The document and page the pointer was last working on; another one cancels its gesture.
     pointer_page: Option<(u64, usize)>,
+    /// Where the pointer is on the page, in points, for the status bar.
+    coord: String,
     /// What the menu models were last written from, so that they are written again only when
     /// that changed (a model written on every pointer move makes a menu flicker).
     menu_sig: Option<Vec<(String, bool)>>,
@@ -176,6 +178,7 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
         cursor: None,
         modifiers: Modifiers::default(),
         pointer_page: None,
+        coord: String::new(),
         menu_sig: None,
         thumbs: StripState::new(),
         thumb_rows: Rc::new(VecModel::default()),
@@ -427,6 +430,7 @@ fn wire(window: &MainWindow, state: &Rc<RefCell<State>>) {
         state.modifiers = modifiers;
         let (changed, menu) =
             pointer_event(&mut state, usize::try_from(page).ok(), event, at, modifiers);
+        window.set_coord_label(state.coord.as_str().into());
         if changed {
             sync(&window, &mut state);
         } else {
@@ -650,6 +654,14 @@ fn wire(window: &MainWindow, state: &Rc<RefCell<State>>) {
             window.window().set_minimized(true);
         }
     });
+    let (state_c, weak2) = (Rc::clone(state), window.as_weak());
+    window.on_continuous_toggled(move || {
+        let (Some(window), Ok(mut state)) = (weak2.upgrade(), state_c.try_borrow_mut()) else {
+            return;
+        };
+        state.ctl.perform(Action::ContinuousScrolling);
+        sync(&window, &mut state);
+    });
     let weak = window.as_weak();
     window.on_system_menu(move || {
         if let Some(window) = weak.upgrade() {
@@ -716,6 +728,7 @@ fn pointer_event(
         cursor,
         seen_page,
         pointer_page,
+        coord,
         ..
     } = state;
     let shell = &mut ctl.shell;
@@ -754,9 +767,12 @@ fn pointer_event(
     match event {
         PageEvent::Leave => {
             pointer.leave();
+            coord.clear();
             (false, false)
         }
         PageEvent::Hover => {
+            *coord = view::to_page(frame.view, at)
+                .map_or_else(String::new, |(x, y)| format!("x: {x:.1}   y: {y:.1} pt"));
             let shape = if pointer.gesture == Gesture::Idle {
                 let active = pointer.hover_wanted(&frame);
                 pointer.hover_at(&frame, at, active)
@@ -1395,6 +1411,7 @@ fn status_bar(window: &MainWindow, state: &mut State) {
     .collect();
     window.set_page_steps(ModelRc::new(VecModel::from(steps)));
     window.set_zoom_label(state.ctl.zoom_label().into());
+    window.set_continuous(state.ctl.checked(Action::ContinuousScrolling) == Some(true));
     let percents: Vec<SharedString> = ZOOM_STEPS
         .iter()
         .map(|percent| SharedString::from(format!("{percent}%")))

@@ -122,3 +122,12 @@ rebase sonrası fmt + clippy `-D warnings` + `cargo test` temiz). Y1–Y4, Y6, Y
 - Yalnızca uygulama penceresini al: `PrintWindow` ile (tam ekran değil). Betik DPI-farkında olmalı
   (`SetProcessDPIAware`), yoksa pencere kırpılır.
 - Örnek PDF kodla üretilir (yedi satırlık düz PDF yeter); kişisel veri kullanılmaz.
+
+### Durum (2026-10-24, ikinci devir)
+
+Birleştirme yapıldı (`slint-gecis`'e ff). Bitti: Alt+harf menü kısayolu (altı çizili harf), başlıkta program ikonu +
+sistem menüsü, açılışta genişliğe sığdırma, Find temizleme düğmesi, durum çubuğunda koordinat etiketi ve
+"Continuous scrolling" kutusu. Elle denendi (ikon, Alt+F, sistem menüsü, koordinat, Settings diyaloğu: Fluent düğmeli,
+Fusion'a yeterince yakın). **Kalan:** küçült/kenardan boyutla/snap/çift tık/dikey sekme/koyu tema/yüksek DPI gözle;
+zoom açılır kutusu düzenlenebilir değil (düğme + liste); bul çubuğu ayrı değil (araç çubuğunda); ağaç/tablo dönüşümlü
+satır rengi yok; sekme klavye gezintisi yok.
