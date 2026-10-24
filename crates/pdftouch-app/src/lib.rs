@@ -26,6 +26,7 @@ pub mod action;
 pub mod app;
 pub mod colour;
 pub mod controller;
+pub mod dialogform;
 pub mod dialogs;
 pub mod gesture;
 pub mod icons;

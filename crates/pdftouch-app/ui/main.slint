@@ -2,7 +2,7 @@
 // (menu lines, toolbar buttons, texts, colours) comes from Rust; this file only lays it out.
 // The MenuBar block is written by `slintmenu::skeleton()` and a test checks it is current.
 
-import { LineEdit, ScrollView, CheckBox, Palette } from "std-widgets.slint";
+import { LineEdit, ScrollView, CheckBox, Palette, Button, ComboBox, TextEdit } from "std-widgets.slint";
 
 export { Palette }
 
@@ -816,6 +816,348 @@ component NoticeDialog inherits Rectangle {
     }
 }
 
+/// What a field of a form is (`dialogform::Kind`).
+export enum FieldKind {
+    note,
+    error,
+    group,
+    text,
+    password,
+    multiline,
+    choice,
+    radio,
+    check,
+    color,
+    button,
+    picture,
+}
+
+/// One field of a form (`dialogform::Field`).
+export struct FormField {
+    kind: FieldKind,
+    label: string,
+    text: string,
+    hint: string,
+    suffix: string,
+    options: [string],
+    selected: int,
+    checked: bool,
+    color: color,
+    enabled: bool,
+    focus: bool,
+    narrow: bool,
+    image: image,
+    // a picture that could not be drawn says so
+    missing: bool,
+}
+
+/// A window made of fields from Rust: a title, the fields one under the other, and the buttons.
+component FormDialog inherits Rectangle {
+    in property <string> title;
+    in property <[FormField]> fields;
+    in property <string> ok-text;
+    in property <bool> ok-enabled;
+    in property <length> form-width: 440px;
+    in property <[color]> presets;
+    // some field takes the keyboard by itself; otherwise the window does
+    in property <bool> has-focus-field;
+    callback text-edited(int, string);
+    callback selected(int, int);
+    callback toggled(int, bool);
+    callback color-picked(int, color);
+    callback pressed(int);
+    callback accepted();
+    callback cancelled();
+    background: #00000066;
+    TouchArea { }
+
+    scope := FocusScope {
+        init => {
+            if (!root.has-focus-field) {
+                self.focus();
+            }
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.cancelled();
+                return accept;
+            }
+            return reject;
+        }
+
+        Rectangle {
+            width: min(root.form-width, root.width - 32px);
+            height: min(root.height - 32px, box.preferred-height + 32px);
+            background: Colors.menu;
+            border-color: Colors.button-edge;
+            border-width: 1px;
+            border-radius: 4px;
+            box := VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                Text {
+                    text: root.title;
+                    font-size: 17px;
+                    color: Colors.text;
+                }
+
+                fields-view := ScrollView {
+                    height: min(fields-col.preferred-height, root.height - 150px);
+                    content-height: fields-col.preferred-height;
+                    fields-col := VerticalLayout {
+                        width: fields-view.visible-width;
+                        spacing: 6px;
+                        for field[index] in root.fields: VerticalLayout {
+                            spacing: 4px;
+                            if field.kind == FieldKind.note: Text {
+                                text: field.text;
+                                color: Colors.text-weak;
+                            }
+                            if field.kind == FieldKind.error: Text {
+                                text: field.text;
+                                color: Colors.error;
+                            }
+                            if field.kind == FieldKind.group: Text {
+                                text: field.label;
+                                font-weight: 700;
+                                color: Colors.text;
+                                height: 26px;
+                                vertical-alignment: bottom;
+                            }
+                            if field.kind == FieldKind.text || field.kind == FieldKind.password: HorizontalLayout {
+                                spacing: 8px;
+                                if field.label != "": Text {
+                                    text: field.label;
+                                    color: Colors.text;
+                                    vertical-alignment: center;
+                                    min-width: 150px;
+                                }
+                                LineEdit {
+                                    text: field.text;
+                                    input-type: field.kind == FieldKind.password ? InputType.password : InputType.text;
+                                    placeholder-text: field.hint;
+                                    enabled: field.enabled;
+                                    horizontal-stretch: field.narrow ? 0 : 1;
+                                    min-width: field.narrow ? 100px : 200px;
+                                    max-width: field.narrow ? 100px : 10000px;
+                                    edited(value) => {
+                                        root.text-edited(index, value);
+                                    }
+                                    accepted => {
+                                        root.accepted();
+                                    }
+                                    init => {
+                                        if (field.focus) {
+                                            self.focus();
+                                        }
+                                    }
+                                }
+
+                                if field.suffix != "": Text {
+                                    text: field.suffix;
+                                    color: Colors.text-weak;
+                                    vertical-alignment: center;
+                                }
+                                if field.narrow: Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                            if field.kind == FieldKind.multiline: TextEdit {
+                                text: field.text;
+                                placeholder-text: field.hint;
+                                height: 96px;
+                                edited(value) => {
+                                    root.text-edited(index, value);
+                                }
+                                init => {
+                                    if (field.focus) {
+                                        self.focus();
+                                    }
+                                }
+                            }
+                            if field.kind == FieldKind.choice: HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: field.label;
+                                    color: Colors.text;
+                                    vertical-alignment: center;
+                                    min-width: 150px;
+                                }
+
+                                ComboBox {
+                                    model: field.options;
+                                    current-index: field.selected;
+                                    enabled: field.enabled;
+                                    selected(value) => {
+                                        root.selected(index, self.current-index);
+                                    }
+                                }
+                            }
+                            if field.kind == FieldKind.radio: VerticalLayout {
+                                spacing: 2px;
+                                if field.label != "": Text {
+                                    text: field.label;
+                                    color: Colors.text;
+                                    font-weight: 700;
+                                }
+                                for option[at] in field.options: Rectangle {
+                                    height: 24px;
+                                    Rectangle {
+                                        x: 4px;
+                                        y: (parent.height - self.height) / 2;
+                                        width: 14px;
+                                        height: 14px;
+                                        border-radius: 7px;
+                                        border-width: 1px;
+                                        border-color: Colors.button-edge;
+                                        background: Colors.input;
+                                        Rectangle {
+                                            width: 8px;
+                                            height: 8px;
+                                            border-radius: 4px;
+                                            background: Colors.accent;
+                                            visible: field.selected == at;
+                                        }
+                                    }
+
+                                    Text {
+                                        x: 26px;
+                                        text: option;
+                                        color: Colors.text;
+                                        vertical-alignment: center;
+                                    }
+
+                                    TouchArea {
+                                        clicked => {
+                                            root.selected(index, at);
+                                        }
+                                    }
+
+                                    accessible-role: radio-button;
+                                    accessible-label: option;
+                                    accessible-checked: field.selected == at;
+                                }
+                            }
+                            if field.kind == FieldKind.check: CheckBox {
+                                text: field.label;
+                                checked: field.checked;
+                                enabled: field.enabled;
+                                toggled => {
+                                    root.toggled(index, self.checked);
+                                }
+                            }
+                            if field.kind == FieldKind.color: VerticalLayout {
+                                spacing: 4px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text {
+                                        text: field.label;
+                                        color: Colors.text;
+                                        vertical-alignment: center;
+                                        min-width: 150px;
+                                    }
+
+                                    Rectangle {
+                                        width: 26px;
+                                        height: 26px;
+                                        y: (parent.height - self.height) / 2;
+                                        background: field.color;
+                                        border-width: 1px;
+                                        border-color: Colors.button-edge;
+                                    }
+
+                                    LineEdit {
+                                        text: field.text;
+                                        width: 100px;
+                                        horizontal-stretch: 0;
+                                        edited(value) => {
+                                            root.text-edited(index, value);
+                                        }
+                                        accepted => {
+                                            root.accepted();
+                                        }
+                                        init => {
+                                            if (field.focus) {
+                                                self.focus();
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 4px;
+                                    padding-left: 158px;
+                                    alignment: start;
+                                    for preset in root.presets: Rectangle {
+                                        width: 22px;
+                                        height: 22px;
+                                        background: preset;
+                                        border-width: 1px;
+                                        border-color: swatch.has-hover ? Colors.hover-edge : Colors.button-edge;
+                                        swatch := TouchArea {
+                                            clicked => {
+                                                root.color-picked(index, preset);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if field.kind == FieldKind.button: HorizontalLayout {
+                                alignment: start;
+                                Button {
+                                    text: field.label;
+                                    enabled: field.enabled;
+                                    clicked => {
+                                        root.pressed(index);
+                                    }
+                                }
+                            }
+                            if field.kind == FieldKind.picture: Rectangle {
+                                height: max(24px, picture.preferred-height);
+                                picture := Image {
+                                    source: field.image;
+                                    visible: !field.missing;
+                                    image-fit: contain;
+                                    horizontal-alignment: left;
+                                }
+
+                                if field.missing: Text {
+                                    text: "No preview (pdfium.dll is missing or the page cannot be drawn).";
+                                    color: Colors.text-weak;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    if root.ok-text != "": Button {
+                        text: root.ok-text;
+                        primary: true;
+                        enabled: root.ok-enabled;
+                        clicked => {
+                            root.accepted();
+                        }
+                    }
+                    Button {
+                        text: @tr("Cancel");
+                        clicked => {
+                            root.cancelled();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 export component MainWindow inherits Window {
     in property <string> window-title: "PDF Touch+";
     title: window-title;
@@ -903,6 +1245,21 @@ export component MainWindow inherits Window {
     callback page-step(int);
 
     // keys and windows
+    in property <bool> form-open;
+    in property <string> form-title;
+    in property <[FormField]> form-fields;
+    in property <string> form-ok;
+    in property <bool> form-ok-enabled;
+    in property <length> form-width: 440px;
+    in property <[color]> form-presets;
+    in property <bool> form-has-focus-field;
+    callback form-text(int, string);
+    callback form-selected(int, int);
+    callback form-toggled(int, bool);
+    callback form-color(int, color);
+    callback form-pressed(int);
+    callback form-accepted();
+    callback form-cancelled();
     in property <bool> unsaved-open;
     in property <string> unsaved-text;
     callback unsaved-answered(UnsavedAnswer);
@@ -1975,6 +2332,38 @@ export component MainWindow inherits Window {
         }
     }
 
+    if root.form-open: FormDialog {
+        width: root.width;
+        height: root.height;
+        title: root.form-title;
+        fields: root.form-fields;
+        ok-text: root.form-ok;
+        ok-enabled: root.form-ok-enabled;
+        form-width: root.form-width;
+        presets: root.form-presets;
+        has-focus-field: root.form-has-focus-field;
+        text-edited(index, value) => {
+            root.form-text(index, value);
+        }
+        selected(index, at) => {
+            root.form-selected(index, at);
+        }
+        toggled(index, on) => {
+            root.form-toggled(index, on);
+        }
+        color-picked(index, picked) => {
+            root.form-color(index, picked);
+        }
+        pressed(index) => {
+            root.form-pressed(index);
+        }
+        accepted => {
+            root.form-accepted();
+        }
+        cancelled => {
+            root.form-cancelled();
+        }
+    }
     if root.unsaved-open: UnsavedDialog {
         width: root.width;
         height: root.height;

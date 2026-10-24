@@ -57,6 +57,13 @@ Bu dosya geçiş bitince `DURUM.md`'ye tek satıra özetlenip silinir.
 - **Elle denendi (pencere görüntüsüyle, debug exe):** Edit kipinde özellik listesi, Width çift tık → 200 Enter, Rotation seçeneği 90°, Escape, ayırıcı sürükleme, 40 sayfalık belgede küçük resimlerin kaydırılması ve Ctrl+End'de geçerli sayfaya kayması, F3 ile gizleme.
 - **Kalanlar:** özellik gruplarını daralt/aç (egui'de vardı; Slint'te yok), küçük resim çizimi bütçesiz (görünür hücrelerin hepsi bir seferde), renk penceresi S5'te.
 
+### S5 durumu
+- `dialogform.rs` (egui'siz, `tests/dialogform.rs`): soru pencereleri **veri** olarak (`Form`/`Field`/`Id`/`Kind`); `form_of(ctl)` ne gösterileceğini, `handle(ctl, Event)` kişinin yaptığını durumu bozmadan uygular (cevaplar yine `answer_*`). Uzun notlar `wrap_text` ile satırlara bölünür (Slint listede sarmalı metnin yüksekliğini bilemiyor).
+- `ui/main.slint > FormDialog`: tek bileşen hepsini çizer (not, hata, grup, metin/parola/çok satır, açılır liste, radyo, onay kutusu, renk = örnek + hex + 10 hazır renk, düğme, resim). Esc iptal, tek satır kutuda Enter = OK. Kutuya yazılan metin yerinde güncellenir (kutu yeniden kurulmaz); düğme/renk olayları alanları yeniden kurar.
+- Bitti: Password, Settings, Color, Add Text, Edit Object, tüm sayfa pencereleri (Delete/Rotate/Export/Layout/Insert/Move/Import + önizleme). **Elle denendi:** Settings, Add Text (yazı + Insert), Fill color (hazır renk + OK), Edit Text, Layout.
+- Bilinçli sapma: renk seçici egui'deki tam seçici değil; hex + 10 hazır renk (Slint'te hazır seçici yok).
+- **Kalanlar:** Print / Print Setup & Preview ve yazdırma ilerlemesi; About/Shortcuts hâlâ düz bildirim penceresi.
+
 ### Sürekli kaydırma kararı (2026-10-24, internet araştırması + Python `PageStrip`)
 Genel kanı (pdf.js, Python sürümümüz): her sayfanın boyutu baştan bilinir, şerit sabit uzunlukta
 kurulur; yalnızca görünür alanın yakınındaki sayfalar çizilir (pdf.js 10 sayfa önbelleği; bizde

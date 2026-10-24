@@ -1,0 +1,1019 @@
+//! The question windows as data, for an interface that draws every one of them the same way.
+//!
+//! [`form_of`] says what the window that is waiting shows — a title, fields, the buttons — and
+//! [`handle`] carries out what the person did in it. Neither knows a window library: the state
+//! stays in [`Dialog`], where the commands left it, and the answers go through the same
+//! `answer_*` functions of [`Controller`] as in any other interface.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use crate::colour;
+use crate::controller::{AddText, AddTextAnswer, Controller, Dialog, EditObjectState};
+use crate::pagedialog::{BoxFields, Choice, PageDialog, PageKind, degrees_text};
+use crate::password::Step;
+use crate::printjob::Raster;
+use crate::shell::{Position, TEXT_SIZES, format_number};
+use crate::shellreg;
+use crate::tabs::TabsLayout;
+use pdftouch_core::editor::Rgb;
+
+/// What a field of a form stands for. A form holds each of these at most once, except the box
+/// fields, which carry their place in the box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Id {
+    /// A password.
+    Password,
+    /// Settings: the Explorer entry.
+    Explorer,
+    /// Settings: listing the program as a PDF viewer.
+    Viewer,
+    /// Settings: the button that opens Windows' Default apps.
+    DefaultApps,
+    /// Settings: where the tabs sit.
+    Tabs,
+    /// The colour of Add Text and of the colour window.
+    Color,
+    /// An object's fill colour.
+    Fill,
+    /// An object's stroke colour.
+    Stroke,
+    /// The text of Add Text or of an object.
+    Text,
+    /// The font of Add Text.
+    Font,
+    /// The button that adds a font file.
+    FontFile,
+    /// A font size.
+    Size,
+    /// A line width.
+    LineWidth,
+    /// An opacity in percent.
+    Opacity,
+    /// Which pages: current, all or a range.
+    Scope,
+    /// The range typed.
+    Range,
+    /// Rotate: the turn.
+    Turn,
+    /// Move: the new place.
+    Target,
+    /// Before or after the current page.
+    Position,
+    /// Import: the page of the file shown.
+    PreviewPage,
+    /// Import: the picture of that page.
+    Preview,
+    /// One number of the page box.
+    MediaBox(usize),
+    /// One number of the content box.
+    ContentBox(usize),
+    /// The button that makes the content box the page box.
+    ContentIsPage,
+    /// Layout: the page rotation.
+    Rotation,
+}
+
+/// What a field is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// A line of plain text.
+    Note,
+    /// A line of text in the colour of refusals.
+    Error,
+    /// The title of a group of fields.
+    Group,
+    /// One line to type in.
+    Text,
+    /// One line to type in, shown as dots.
+    Password,
+    /// Several lines to type in.
+    Multiline,
+    /// A drop-down list.
+    Choice,
+    /// A list of options, one on.
+    Radio,
+    /// A box that is ticked or not.
+    Check,
+    /// A colour: its swatch, its hex number and some usual colours.
+    Color,
+    /// A button inside the form.
+    Button,
+    /// A picture.
+    Picture,
+}
+
+/// A picture and what it was made for; two pictures with the same key are the same.
+#[derive(Debug, Clone)]
+pub struct Picture {
+    /// What the picture was made for.
+    pub key: (u64, usize),
+    /// The pixels, or `None` when it could not be drawn.
+    pub raster: Option<Rc<Raster>>,
+}
+
+impl PartialEq for Picture {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
+    }
+}
+
+/// One field of a form.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Field {
+    /// What it stands for.
+    pub id: Id,
+    /// What it is.
+    pub kind: Kind,
+    /// The text at its left (a group's title, a button's name, a box's text).
+    pub label: String,
+    /// What is typed, or the note's text.
+    pub text: String,
+    /// The grey text of an empty box.
+    pub hint: String,
+    /// The text after a box: its unit.
+    pub suffix: String,
+    /// The entries of a list.
+    pub options: Vec<String>,
+    /// The entry that is on.
+    pub selected: usize,
+    /// A box that is ticked.
+    pub checked: bool,
+    /// The colour of a colour field.
+    pub color: [u8; 3],
+    /// The field takes input.
+    pub enabled: bool,
+    /// The field takes the keyboard when the window opens.
+    pub focus: bool,
+    /// A short box, for a number.
+    pub narrow: bool,
+    /// A picture.
+    pub picture: Option<Picture>,
+}
+
+impl Field {
+    fn new(id: Id, kind: Kind) -> Self {
+        Self {
+            id,
+            kind,
+            label: String::new(),
+            text: String::new(),
+            hint: String::new(),
+            suffix: String::new(),
+            options: Vec::new(),
+            selected: 0,
+            checked: false,
+            color: [0; 3],
+            enabled: true,
+            focus: false,
+            narrow: false,
+            picture: None,
+        }
+    }
+
+    fn note(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            ..Self::new(Id::Text, Kind::Note)
+        }
+    }
+
+    fn error(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            ..Self::new(Id::Text, Kind::Error)
+        }
+    }
+
+    fn group(title: impl Into<String>) -> Self {
+        Self {
+            label: title.into(),
+            ..Self::new(Id::Text, Kind::Group)
+        }
+    }
+
+    fn text(id: Id, label: impl Into<String>, value: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            text: value.into(),
+            ..Self::new(id, Kind::Text)
+        }
+    }
+
+    fn number(id: Id, label: impl Into<String>, value: f64, suffix: &str) -> Self {
+        Self {
+            suffix: suffix.to_owned(),
+            narrow: true,
+            ..Self::text(id, label, format_number(value))
+        }
+    }
+
+    fn choice(id: Id, label: impl Into<String>, options: Vec<String>, selected: usize) -> Self {
+        Self {
+            label: label.into(),
+            options,
+            selected,
+            ..Self::new(id, Kind::Choice)
+        }
+    }
+
+    fn radio(id: Id, title: impl Into<String>, options: Vec<String>, selected: usize) -> Self {
+        Self {
+            label: title.into(),
+            options,
+            selected,
+            ..Self::new(id, Kind::Radio)
+        }
+    }
+
+    fn check(id: Id, label: impl Into<String>, checked: bool) -> Self {
+        Self {
+            label: label.into(),
+            checked,
+            ..Self::new(id, Kind::Check)
+        }
+    }
+
+    fn color(id: Id, label: impl Into<String>, color: [u8; 3]) -> Self {
+        Self {
+            label: label.into(),
+            text: hex_of(color),
+            color,
+            ..Self::new(id, Kind::Color)
+        }
+    }
+
+    fn button(id: Id, label: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            ..Self::new(id, Kind::Button)
+        }
+    }
+
+    fn focused(mut self) -> Self {
+        self.focus = true;
+        self
+    }
+}
+
+/// A window's contents.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Form {
+    /// The window's title.
+    pub title: String,
+    /// What is in it, top to bottom.
+    pub fields: Vec<Field>,
+    /// The text of the button that answers, which is also what Enter does.
+    pub ok: String,
+    /// Whether that button can be pressed.
+    pub ok_enabled: bool,
+    /// How wide the window is, in pixels.
+    pub width: f32,
+}
+
+/// What the person did in a form.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    /// A box was typed in.
+    Text(Id, String),
+    /// An entry of a list was chosen.
+    Select(Id, usize),
+    /// A box was ticked or cleared.
+    Check(Id, bool),
+    /// A colour was picked.
+    Color(Id, [u8; 3]),
+    /// A button inside the form was pressed.
+    Press(Id),
+    /// The answering button was pressed.
+    Ok,
+    /// The window was cancelled.
+    Cancel,
+}
+
+impl Event {
+    /// Whether the window is to be made again from what the state says: what was typed in a box
+    /// is already there, but a button or a colour changes what the boxes show.
+    pub fn remakes(&self) -> bool {
+        !matches!(self, Self::Text(..) | Self::Select(..) | Self::Check(..))
+    }
+}
+
+/// The usual colours a colour field offers.
+pub const PRESETS: [[u8; 3]; 10] = [
+    [0, 0, 0],
+    [255, 255, 255],
+    [128, 128, 128],
+    [255, 0, 0],
+    [255, 128, 0],
+    [255, 221, 0],
+    [0, 160, 0],
+    [0, 160, 220],
+    [0, 0, 255],
+    [160, 0, 200],
+];
+
+/// The pictures of Import's pages, kept while the window is open. Another window's pictures are
+/// let go of.
+#[derive(Debug, Default)]
+pub struct Previews {
+    kept: HashMap<(u64, usize), Option<Rc<Raster>>>,
+}
+
+/// How many pictures are kept before they start again.
+const KEPT: usize = 20;
+
+impl Previews {
+    /// No pictures.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn get(
+        &mut self,
+        key: (u64, usize),
+        make: impl FnOnce() -> Option<Raster>,
+    ) -> Option<Rc<Raster>> {
+        if let Some(kept) = self.kept.get(&key) {
+            return kept.clone();
+        }
+        if self.kept.len() >= KEPT {
+            self.kept.clear();
+        }
+        let made = make().map(Rc::new);
+        self.kept.insert(key, made.clone());
+        made
+    }
+}
+
+// ---------------------------------------------------------------------- colours and numbers
+
+/// `#rrggbb`.
+pub fn hex_of(color: [u8; 3]) -> String {
+    format!("#{:02x}{:02x}{:02x}", color[0], color[1], color[2])
+}
+
+/// The colour a hex number names (`#rrggbb` or `rrggbb`), if it is one.
+pub fn color_of_hex(text: &str) -> Option<[u8; 3]> {
+    let digits = text.trim().trim_start_matches('#');
+    if digits.len() != 6 || !digits.chars().all(|digit| digit.is_ascii_hexdigit()) {
+        return None;
+    }
+    let byte = |at: usize| u8::from_str_radix(digits.get(at..at + 2)?, 16).ok();
+    Some([byte(0)?, byte(2)?, byte(4)?])
+}
+
+/// A typed number. A comma is a decimal point; nothing else but digits, a sign and a point.
+pub fn number_of(text: &str) -> Option<f64> {
+    text.trim()
+        .replace(',', ".")
+        .parse::<f64>()
+        .ok()
+        .filter(|number| number.is_finite())
+}
+
+fn bytes_of(color: [f32; 3]) -> [u8; 3] {
+    let byte = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+    [byte(color[0]), byte(color[1]), byte(color[2])]
+}
+
+fn floats_of(color: [u8; 3]) -> [f32; 3] {
+    [
+        f32::from(color[0]) / 255.0,
+        f32::from(color[1]) / 255.0,
+        f32::from(color[2]) / 255.0,
+    ]
+}
+
+/// The text broken into lines of at most `chars` letters, at spaces. A window library that
+/// cannot size a wrapped text inside a list gets lines it need not wrap.
+pub fn wrap_text(text: &str, chars: usize) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    for paragraph in text.split('\n') {
+        let mut line = String::new();
+        for word in paragraph.split_whitespace() {
+            if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > chars {
+                lines.push(std::mem::take(&mut line));
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+        lines.push(line);
+    }
+    lines.join("\n")
+}
+
+impl Form {
+    /// The notes and refusals broken into lines that fit the window.
+    fn wrapped(mut self) -> Self {
+        let chars = ((self.width - 70.0) / 7.2).max(20.0) as usize;
+        for field in &mut self.fields {
+            if matches!(field.kind, Kind::Note | Kind::Error) {
+                field.text = wrap_text(&field.text, chars);
+            }
+        }
+        self
+    }
+}
+
+// ---------------------------------------------------------------------- what is shown
+
+/// What the window that is waiting shows; `None` when the waiting window is not a form (or none
+/// is waiting).
+pub fn form_of(ctl: &mut Controller, previews: &mut Previews) -> Option<Form> {
+    unwrapped_form(ctl, previews).map(Form::wrapped)
+}
+
+fn unwrapped_form(ctl: &mut Controller, previews: &mut Previews) -> Option<Form> {
+    match ctl.dialog.take()? {
+        Dialog::Password(dialog) => {
+            let form = Form {
+                title: "Password".to_owned(),
+                fields: [
+                    Some(Field::note(format!(
+                        "\"{}\" is password protected.",
+                        dialog.file_name()
+                    ))),
+                    dialog.again.then(|| Field::error("Wrong password.")),
+                    Some(
+                        Field {
+                            kind: Kind::Password,
+                            ..Field::text(Id::Password, "", dialog.password.clone())
+                        }
+                        .focused(),
+                    ),
+                ]
+                .into_iter()
+                .flatten()
+                .collect(),
+                ok: "OK".to_owned(),
+                ok_enabled: true,
+                width: 380.0,
+            };
+            ctl.dialog = Some(Dialog::Password(dialog));
+            Some(form)
+        }
+        Dialog::Settings(state) => {
+            let mut fields = vec![
+                Field::group("Windows"),
+                Field::check(
+                    Id::Explorer,
+                    format!(
+                        "Add \"{}\" to the right-click menu for PDF files",
+                        shellreg::LABEL
+                    ),
+                    state.explorer,
+                ),
+                Field::group("PDF viewer"),
+                Field::check(
+                    Id::Viewer,
+                    "List PDF Touch+ among the programs that can open PDF files",
+                    state.viewer,
+                ),
+                Field::note(
+                    "Windows lets only you choose the default program. After OK, pick \
+                     PDF Touch+ for .pdf in Default apps:",
+                ),
+                Field::button(Id::DefaultApps, "Open Windows Default apps"),
+                Field::group("Open documents"),
+                Field::radio(
+                    Id::Tabs,
+                    "Where the tabs of the open documents sit:",
+                    TabsLayout::ALL
+                        .iter()
+                        .map(|layout| layout.label().to_owned())
+                        .collect(),
+                    TabsLayout::ALL
+                        .iter()
+                        .position(|layout| *layout == state.tabs)
+                        .unwrap_or(0),
+                ),
+            ];
+            if let Some(error) = &state.error {
+                fields.push(Field::error(error.clone()));
+            }
+            ctl.dialog = Some(Dialog::Settings(state));
+            Some(Form {
+                title: "Settings".to_owned(),
+                fields,
+                ok: "OK".to_owned(),
+                ok_enabled: true,
+                width: 460.0,
+            })
+        }
+        Dialog::Color(state) => {
+            let rgb = Rgb::new(
+                f64::from(state.color[0]) / 255.0,
+                f64::from(state.color[1]) / 255.0,
+                f64::from(state.color[2]) / 255.0,
+            );
+            let form = Form {
+                title: if state.fill {
+                    "Fill color".to_owned()
+                } else {
+                    "Stroke color".to_owned()
+                },
+                fields: vec![
+                    Field::color(Id::Color, "Color:", state.color).focused(),
+                    Field::note(colour::describe(rgb)),
+                ],
+                ok: "OK".to_owned(),
+                ok_enabled: true,
+                width: 460.0,
+            };
+            ctl.dialog = Some(Dialog::Color(state));
+            Some(form)
+        }
+        Dialog::AddText(state) => {
+            let problem = ctl.add_text_problem(&state);
+            let form = add_text_form(&state, problem);
+            ctl.dialog = Some(Dialog::AddText(state));
+            Some(form)
+        }
+        Dialog::EditObject(state) => {
+            let mut fields = Vec::new();
+            if state.info.text.is_some() {
+                fields.push(
+                    Field {
+                        kind: Kind::Multiline,
+                        ..Field::text(Id::Text, "", state.text.clone())
+                    }
+                    .focused(),
+                );
+            }
+            if state.info.font_size.is_some() {
+                fields.push(Field::number(Id::Size, "Size:", state.size, "pt"));
+            }
+            if let Some(fill) = state.fill {
+                fields.push(Field::color(Id::Fill, "Fill color:", bytes_of(fill)));
+            }
+            if let Some(stroke) = state.stroke {
+                fields.push(Field::color(Id::Stroke, "Stroke color:", bytes_of(stroke)));
+            }
+            if state.info.line_width.is_some() {
+                fields.push(Field::number(
+                    Id::LineWidth,
+                    "Line width:",
+                    state.width,
+                    "pt",
+                ));
+            }
+            fields.push(Field::number(Id::Opacity, "Opacity:", state.opacity, "%"));
+            let form = Form {
+                title: format!("Edit {}", state.info.kind.label()),
+                fields,
+                ok: "OK".to_owned(),
+                ok_enabled: true,
+                width: 460.0,
+            };
+            ctl.dialog = Some(Dialog::EditObject(state));
+            Some(form)
+        }
+        Dialog::Page(dialog) => {
+            let form = page_form(&dialog, ctl, previews);
+            ctl.dialog = Some(Dialog::Page(dialog));
+            Some(form)
+        }
+        other => {
+            ctl.dialog = Some(other);
+            None
+        }
+    }
+}
+
+fn add_text_form(state: &AddText, problem: Option<String>) -> Form {
+    let names: Vec<String> = state.faces.iter().map(|(_, name)| name.clone()).collect();
+    let selected = state
+        .faces
+        .iter()
+        .position(|(id, _)| Some(id) == state.face.as_ref())
+        .unwrap_or(0);
+    let mut fields = vec![
+        Field {
+            kind: Kind::Multiline,
+            hint: "Text to add (Enter for a new line)".to_owned(),
+            ..Field::text(Id::Text, "", state.text.clone())
+        }
+        .focused(),
+        Field::choice(
+            Id::Font,
+            "Font:",
+            if names.is_empty() {
+                vec!["(none)".to_owned()]
+            } else {
+                names
+            },
+            selected,
+        ),
+        Field::button(Id::FontFile, "Font from file…"),
+        Field::number(Id::Size, "Size:", state.size, "pt"),
+        Field::color(Id::Color, "Color:", bytes_of(state.color)),
+    ];
+    let ready = !state.text.trim().is_empty() && problem.is_none();
+    if let Some(problem) = problem {
+        fields.push(Field::error(problem));
+    }
+    Form {
+        title: "Add Text".to_owned(),
+        fields,
+        ok: "Insert".to_owned(),
+        ok_enabled: ready,
+        width: 480.0,
+    }
+}
+
+/// The page choices a window offers: which pages, in the order of its list.
+fn scope_choices(allow_all: bool) -> Vec<Choice> {
+    if allow_all {
+        vec![Choice::Current, Choice::All, Choice::Range]
+    } else {
+        vec![Choice::Current, Choice::Range]
+    }
+}
+
+fn scope_fields(dialog: &PageDialog, title: &str, allow_all: bool) -> Vec<Field> {
+    let choices = scope_choices(allow_all);
+    let options = choices
+        .iter()
+        .map(|choice| match choice {
+            Choice::Current => format!("Current page ({})", dialog.page + 1),
+            Choice::All => format!("All pages ({})", dialog.count),
+            Choice::Range => "Pages:".to_owned(),
+        })
+        .collect();
+    let selected = choices
+        .iter()
+        .position(|choice| *choice == dialog.choice)
+        .unwrap_or(0);
+    vec![
+        Field::radio(Id::Scope, title, options, selected),
+        Field {
+            hint: "e.g. 1-3, 5, 8-".to_owned(),
+            ..Field::text(Id::Range, "", dialog.range.clone())
+        },
+    ]
+}
+
+fn position_field(dialog: &PageDialog, title: &str) -> Field {
+    Field::radio(
+        Id::Position,
+        title,
+        vec![
+            "Before current page".to_owned(),
+            "After current page".to_owned(),
+        ],
+        usize::from(dialog.position == Position::After),
+    )
+}
+
+fn box_fields(ids: fn(usize) -> Id, fields: BoxFields) -> Vec<Field> {
+    BoxFields::LABELS
+        .iter()
+        .zip(fields.0)
+        .enumerate()
+        .map(|(row, (label, value))| Field::number(ids(row), *label, value, "pt"))
+        .collect()
+}
+
+fn content_fields(dialog: &PageDialog) -> Vec<Field> {
+    let mut fields = vec![
+        Field::group("Content Size"),
+        Field::button(Id::ContentIsPage, "Page size is content size"),
+    ];
+    fields.extend(box_fields(Id::ContentBox, dialog.content));
+    fields
+}
+
+fn page_form(dialog: &PageDialog, ctl: &mut Controller, previews: &mut Previews) -> Form {
+    let mut fields = Vec::new();
+    match &dialog.kind {
+        PageKind::Delete => fields.extend(scope_fields(dialog, "Pages", false)),
+        PageKind::Export => {
+            fields.extend(scope_fields(dialog, "Pages", true));
+            fields.push(Field::note(
+                "The chosen pages are saved to a new PDF file; the open document does not change.",
+            ));
+        }
+        PageKind::Rotate => {
+            let turns = [90, -90, 180];
+            fields.push(Field::choice(
+                Id::Turn,
+                "Orientation:",
+                turns
+                    .iter()
+                    .map(|degrees| degrees_text(*degrees).to_owned())
+                    .collect(),
+                turns
+                    .iter()
+                    .position(|degrees| *degrees == dialog.degrees)
+                    .unwrap_or(0),
+            ));
+            fields.extend(scope_fields(dialog, "Pages", true));
+        }
+        PageKind::Move => {
+            fields.push(Field::number(
+                Id::Target,
+                format!("New position of page {}:", dialog.page + 1),
+                dialog.target as f64,
+                "",
+            ));
+            fields.push(Field::note(
+                "The page moves to this number; the other pages shift.",
+            ));
+        }
+        PageKind::Insert => {
+            fields.push(position_field(dialog, "Insert Page"));
+            fields.push(Field::group("Page Size"));
+            fields.extend(box_fields(Id::MediaBox, dialog.media));
+            fields.extend(content_fields(dialog));
+        }
+        PageKind::Layout => {
+            fields.push(Field::group("Page Size"));
+            fields.extend(box_fields(Id::MediaBox, dialog.media));
+            fields.extend(content_fields(dialog));
+            let turns = [0, 90, 180, 270];
+            fields.push(Field::choice(
+                Id::Rotation,
+                "Page Rotate:",
+                turns.iter().map(|degrees| degrees.to_string()).collect(),
+                turns
+                    .iter()
+                    .position(|degrees| *degrees == dialog.rotation)
+                    .unwrap_or(0),
+            ));
+            fields.extend(scope_fields(dialog, "Apply to", true));
+        }
+        PageKind::Import(path, source) => {
+            let name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            fields.push(Field::note(format!("{name}: {} pages", source.pages)));
+            let last = source.pages.max(1);
+            let page = dialog.preview_page.clamp(1, last);
+            fields.push(Field::number(
+                Id::PreviewPage,
+                "Preview page:",
+                page as f64,
+                "",
+            ));
+            let key = (dialog.serial, page);
+            let raster = previews.get(key, || dialog.preview(&ctl.shell, path, source, page));
+            fields.push(Field {
+                picture: Some(Picture { key, raster }),
+                ..Field::new(Id::Preview, Kind::Picture)
+            });
+            let all = dialog.choice != Choice::Range;
+            fields.push(Field::radio(
+                Id::Scope,
+                "Pages to import",
+                vec!["All".to_owned(), "Pages:".to_owned()],
+                usize::from(!all),
+            ));
+            fields.push(Field {
+                hint: "e.g. 1-3, 5, 8-".to_owned(),
+                ..Field::text(Id::Range, "", dialog.range.clone())
+            });
+            fields.push(position_field(dialog, "Insert at"));
+        }
+    }
+    if let Some(error) = &dialog.error {
+        fields.push(Field::error(error.clone()));
+    }
+    Form {
+        title: dialog.title().to_owned(),
+        fields,
+        ok: dialog.ok_text().to_owned(),
+        ok_enabled: true,
+        width: 440.0,
+    }
+}
+
+// ---------------------------------------------------------------------- what is done
+
+/// Carry out what the person did in the form of the window that is waiting.
+pub fn handle(ctl: &mut Controller, event: Event) {
+    let Some(dialog) = ctl.dialog.take() else {
+        return;
+    };
+    match dialog {
+        Dialog::Password(mut dialog) => match event {
+            Event::Text(Id::Password, text) => {
+                dialog.password = text;
+                ctl.dialog = Some(Dialog::Password(dialog));
+            }
+            Event::Ok => match dialog.try_password(&mut ctl.shell) {
+                Step::Asking => ctl.dialog = Some(Dialog::Password(dialog)),
+                Step::Done => {}
+                Step::Unlocked(path, source) => {
+                    ctl.open_page_dialog(PageKind::Import(path, source));
+                }
+            },
+            Event::Cancel => {}
+            _ => ctl.dialog = Some(Dialog::Password(dialog)),
+        },
+        Dialog::Settings(mut state) => match event {
+            Event::Check(Id::Explorer, on) => {
+                state.explorer = on;
+                ctl.dialog = Some(Dialog::Settings(state));
+            }
+            Event::Check(Id::Viewer, on) => {
+                state.viewer = on;
+                ctl.dialog = Some(Dialog::Settings(state));
+            }
+            Event::Select(Id::Tabs, at) => {
+                if let Some(layout) = TabsLayout::ALL.get(at) {
+                    state.tabs = *layout;
+                }
+                ctl.dialog = Some(Dialog::Settings(state));
+            }
+            Event::Press(Id::DefaultApps) => {
+                let _ = std::process::Command::new("cmd")
+                    .args(["/c", "start", "", shellreg::DEFAULT_APPS_PAGE])
+                    .spawn();
+                ctl.dialog = Some(Dialog::Settings(state));
+            }
+            Event::Ok => ctl.answer_settings(state, true, false),
+            Event::Cancel => ctl.answer_settings(state, false, true),
+            _ => ctl.dialog = Some(Dialog::Settings(state)),
+        },
+        Dialog::Color(mut state) => match event {
+            Event::Color(Id::Color, color) => {
+                state.color = color;
+                ctl.dialog = Some(Dialog::Color(state));
+            }
+            Event::Text(Id::Color, text) => {
+                if let Some(color) = color_of_hex(&text) {
+                    state.color = color;
+                }
+                ctl.dialog = Some(Dialog::Color(state));
+            }
+            Event::Ok => ctl.answer_color(state, Some(true)),
+            Event::Cancel => ctl.answer_color(state, Some(false)),
+            _ => ctl.dialog = Some(Dialog::Color(state)),
+        },
+        Dialog::AddText(mut state) => match event {
+            Event::Text(Id::Text, text) => {
+                state.text = text;
+                ctl.dialog = Some(Dialog::AddText(state));
+            }
+            Event::Text(Id::Size, text) => {
+                if let Some(size) = number_of(&text) {
+                    state.size = size.clamp(TEXT_SIZES.0, TEXT_SIZES.1);
+                }
+                ctl.dialog = Some(Dialog::AddText(state));
+            }
+            Event::Select(Id::Font, at) => {
+                if let Some((id, _)) = state.faces.get(at) {
+                    state.face = Some(id.clone());
+                }
+                ctl.dialog = Some(Dialog::AddText(state));
+            }
+            Event::Color(Id::Color, color) => {
+                state.color = floats_of(color);
+                ctl.dialog = Some(Dialog::AddText(state));
+            }
+            Event::Text(Id::Color, text) => {
+                if let Some(color) = color_of_hex(&text) {
+                    state.color = floats_of(color);
+                }
+                ctl.dialog = Some(Dialog::AddText(state));
+            }
+            Event::Press(Id::FontFile) => ctl.answer_add_text(state, Some(AddTextAnswer::FontFile)),
+            Event::Ok => ctl.answer_add_text(state, Some(AddTextAnswer::Insert)),
+            Event::Cancel => ctl.answer_add_text(state, Some(AddTextAnswer::Cancel)),
+            _ => ctl.dialog = Some(Dialog::AddText(state)),
+        },
+        Dialog::EditObject(mut state) => {
+            match event {
+                Event::Text(Id::Text, text) => state.text = text,
+                Event::Text(Id::Size, text) => {
+                    if let Some(size) = number_of(&text) {
+                        state.size = size.clamp(TEXT_SIZES.0, TEXT_SIZES.1);
+                    }
+                }
+                Event::Text(Id::LineWidth, text) => {
+                    if let Some(width) = number_of(&text) {
+                        state.width = width.clamp(0.0, 200.0);
+                    }
+                }
+                Event::Text(Id::Opacity, text) => {
+                    if let Some(percent) = number_of(&text) {
+                        state.opacity = percent.clamp(0.0, 100.0);
+                    }
+                }
+                Event::Color(id @ (Id::Fill | Id::Stroke), color) => {
+                    set_object_color(&mut state, id, color);
+                }
+                Event::Text(id @ (Id::Fill | Id::Stroke), text) => {
+                    if let Some(color) = color_of_hex(&text) {
+                        set_object_color(&mut state, id, color);
+                    }
+                }
+                Event::Ok => return ctl.answer_edit_object(state, Some(true)),
+                Event::Cancel => return ctl.answer_edit_object(state, Some(false)),
+                _ => {}
+            }
+            ctl.dialog = Some(Dialog::EditObject(state));
+        }
+        Dialog::Page(mut dialog) => {
+            let done = match event {
+                Event::Ok => dialog.apply(&mut ctl.shell),
+                Event::Cancel => true,
+                other => {
+                    page_event(&mut dialog, other);
+                    false
+                }
+            };
+            if !done {
+                ctl.dialog = Some(Dialog::Page(dialog));
+            }
+        }
+        other => ctl.dialog = Some(other),
+    }
+}
+
+/// The box a box field belongs to, and its place in the box.
+fn box_of(dialog: &mut PageDialog, id: Id) -> Option<(&mut BoxFields, usize)> {
+    match id {
+        Id::MediaBox(row) => Some((&mut dialog.media, row)),
+        Id::ContentBox(row) => Some((&mut dialog.content, row)),
+        _ => None,
+    }
+}
+
+/// What a page window does with what was done in its form.
+fn page_event(dialog: &mut PageDialog, event: Event) {
+    match event {
+        Event::Text(Id::Range, text) => {
+            dialog.range = text;
+            dialog.range_typed();
+        }
+        Event::Text(Id::Target, text) => {
+            if let Some(target) = number_of(&text) {
+                dialog.target = (target.round().max(1.0) as usize).clamp(1, dialog.count.max(1));
+            }
+        }
+        Event::Text(Id::PreviewPage, text) => {
+            if let Some(page) = number_of(&text) {
+                dialog.preview_page = page.round().max(1.0) as usize;
+                if let PageKind::Import(_, source) = &dialog.kind {
+                    let pages = source.pages;
+                    dialog.clamp_preview(pages);
+                }
+            }
+        }
+        Event::Text(id @ (Id::MediaBox(_) | Id::ContentBox(_)), text) => {
+            if let (Some(value), Some((fields, row))) = (number_of(&text), box_of(dialog, id))
+                && let Some(slot) = fields.0.get_mut(row)
+            {
+                let range = BoxFields::range(row);
+                *slot = value.clamp(*range.start(), *range.end());
+            }
+        }
+        Event::Select(Id::Scope, at) => {
+            let importing = matches!(dialog.kind, PageKind::Import(..));
+            let allow_all = !matches!(dialog.kind, PageKind::Delete);
+            let choice = if importing {
+                [Choice::All, Choice::Range].get(at).copied()
+            } else {
+                scope_choices(allow_all).get(at).copied()
+            };
+            if let Some(choice) = choice {
+                dialog.choice = choice;
+            }
+        }
+        Event::Select(Id::Position, at) => {
+            dialog.position = if at == 1 {
+                Position::After
+            } else {
+                Position::Before
+            };
+        }
+        Event::Select(Id::Turn, at) => {
+            if let Some(degrees) = [90, -90, 180].get(at) {
+                dialog.degrees = *degrees;
+            }
+        }
+        Event::Select(Id::Rotation, at) => {
+            if let Some(degrees) = [0, 90, 180, 270].get(at) {
+                dialog.rotation = *degrees;
+            }
+        }
+        Event::Press(Id::ContentIsPage) => dialog.content_is_page(),
+        _ => {}
+    }
+}
+
+/// Edit Object: a colour was picked for the fill or the stroke, if the object has one.
+fn set_object_color(state: &mut EditObjectState, id: Id, color: [u8; 3]) {
+    let slot = if id == Id::Fill {
+        &mut state.fill
+    } else {
+        &mut state.stroke
+    };
+    if slot.is_some() {
+        *slot = Some(floats_of(color));
+    }
+}

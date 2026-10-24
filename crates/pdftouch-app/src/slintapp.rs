@@ -20,6 +20,7 @@ use crate::action::Action;
 use crate::controller::{
     Answer, Controller, Dialog, Effect, ICON_LICENSE, SHORTCUT_NOTES, WINDOW_TITLE, ZOOM_STEPS,
 };
+use crate::dialogform::{self, Event as FormEvent, Form, Kind as FormKind, PRESETS, Previews};
 use crate::gesture::{Cursor, Gesture, PageFrame, Pointer};
 use crate::icons::{self, IconSize};
 use crate::keymap;
@@ -51,8 +52,8 @@ mod ui {
 }
 
 use ui::{
-    Colors, ListItem, MainWindow, MenuSlot, PageCursor, PageEvent, PageSlot, PropKind, PropLine,
-    TabItem, ThumbSlot, ToolItem, ToolKind, UnsavedAnswer,
+    Colors, FieldKind, FormField, ListItem, MainWindow, MenuSlot, PageCursor, PageEvent, PageSlot,
+    PropKind, PropLine, TabItem, ThumbSlot, ToolItem, ToolKind, UnsavedAnswer,
 };
 
 /// The room round the page in the page area, in pixels (see `ui/main.slint`).
@@ -130,6 +131,13 @@ struct State {
     prop_lines: Vec<Line>,
     /// What the open drop-down of the property list offers, and for which property.
     choice: Option<(Prop, Vec<Choice>)>,
+    /// The pictures a form shows, and the form the window has.
+    previews: Previews,
+    form: Option<Form>,
+    form_rows: Rc<VecModel<FormField>>,
+    /// The next write of the form makes its fields again (a field that was typed in keeps what was
+    /// typed, so the boxes are made again only when the state changed under them).
+    form_remake: bool,
 }
 
 /// What a cell of the thumbnail strip says: the page, whether it is the current one, whether it
@@ -171,10 +179,20 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
         props: PropertyState::new(),
         prop_lines: Vec::new(),
         choice: None,
+        previews: Previews::new(),
+        form: None,
+        form_rows: Rc::new(VecModel::default()),
+        form_remake: false,
     }));
     if let Ok(state) = state.try_borrow() {
         window.set_pages(ModelRc::from(Rc::clone(&state.rows)));
         window.set_thumb_slots(ModelRc::from(Rc::clone(&state.thumb_rows)));
+        window.set_form_fields(ModelRc::from(Rc::clone(&state.form_rows)));
+        let presets: Vec<slint::Color> = PRESETS
+            .iter()
+            .map(|rgb| slint::Color::from_rgb_u8(rgb[0], rgb[1], rgb[2]))
+            .collect();
+        window.set_form_presets(ModelRc::new(VecModel::from(presets)));
     }
     wire(&window, &state);
     if let Ok(mut state) = state.try_borrow_mut() {
@@ -448,6 +466,57 @@ fn wire(window: &MainWindow, state: &Rc<RefCell<State>>) {
         finish_prop_edit(&window, &mut state, !commit);
     });
 
+    let form_event = |window: &MainWindow| {
+        let (state, weak) = (Rc::clone(state), window.as_weak());
+        move |event: &dyn Fn(&Form) -> Option<FormEvent>| {
+            let (Some(window), Ok(mut state)) = (weak.upgrade(), state.try_borrow_mut()) else {
+                return;
+            };
+            let event = state.form.as_ref().and_then(event);
+            if let Some(event) = event {
+                state.form_remake = event.remakes();
+                dialogform::handle(&mut state.ctl, event);
+            }
+            sync(&window, &mut state);
+        }
+    };
+    let field_of = |form: &Form, index: i32| {
+        usize::try_from(index)
+            .ok()
+            .and_then(|index| form.fields.get(index))
+            .map(|field| field.id)
+    };
+    let on_form = form_event(window);
+    window.on_form_text(move |index, text| {
+        on_form(&|form| Some(FormEvent::Text(field_of(form, index)?, text.to_string())));
+    });
+    let on_form = form_event(window);
+    window.on_form_selected(move |index, at| {
+        let at = usize::try_from(at).ok();
+        on_form(&|form| Some(FormEvent::Select(field_of(form, index)?, at?)));
+    });
+    let on_form = form_event(window);
+    window.on_form_toggled(move |index, on| {
+        on_form(&|form| Some(FormEvent::Check(field_of(form, index)?, on)));
+    });
+    let on_form = form_event(window);
+    window.on_form_color(move |index, color| {
+        let rgb = [color.red(), color.green(), color.blue()];
+        on_form(&|form| Some(FormEvent::Color(field_of(form, index)?, rgb)));
+    });
+    let on_form = form_event(window);
+    window.on_form_pressed(move |index| {
+        on_form(&|form| Some(FormEvent::Press(field_of(form, index)?)));
+    });
+    let on_form = form_event(window);
+    window.on_form_accepted(move || {
+        on_form(&|form| form.ok_enabled.then_some(FormEvent::Ok));
+    });
+    let on_form = form_event(window);
+    window.on_form_cancelled(move || {
+        on_form(&|_| Some(FormEvent::Cancel));
+    });
+
     let (state_for, weak) = (Rc::clone(state), window.as_weak());
     window.on_unsaved_answered(move |answer| {
         let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
@@ -714,6 +783,9 @@ fn fit_page(window: &MainWindow, state: &mut State) {
 fn dialogs(window: &MainWindow, state: &mut State) {
     window.set_unsaved_open(false);
     window.set_notice_open(false);
+    if write_form(window, state) {
+        return;
+    }
     let notice = |window: &MainWindow, title: &str, text: String| {
         window.set_notice_title(title.into());
         window.set_notice_text(text.into());
@@ -753,6 +825,99 @@ fn dialogs(window: &MainWindow, state: &mut State) {
                 .shell
                 .say("This window is not in the Slint interface yet.");
         }
+    }
+}
+
+/// Write the form of the window that is waiting, if it is a form. `false` when it is not.
+fn write_form(window: &MainWindow, state: &mut State) -> bool {
+    let State {
+        ctl,
+        previews,
+        form,
+        form_rows,
+        form_remake,
+        ..
+    } = state;
+    let Some(now) = dialogform::form_of(ctl, previews) else {
+        window.set_form_open(false);
+        if form.take().is_some() {
+            window.invoke_focus_keys();
+        }
+        return false;
+    };
+    let rows: Vec<FormField> = now.fields.iter().map(form_field).collect();
+    let in_place = !std::mem::take(form_remake)
+        && form.as_ref().is_some_and(|old| {
+            old.fields.len() == now.fields.len()
+                && old
+                    .fields
+                    .iter()
+                    .zip(&now.fields)
+                    .all(|(a, b)| a.id == b.id && a.kind == b.kind)
+        });
+    match form.as_ref().filter(|_| in_place) {
+        Some(old) => {
+            for (index, row) in rows.into_iter().enumerate() {
+                if old.fields.get(index) != now.fields.get(index) {
+                    form_rows.set_row_data(index, row);
+                }
+            }
+        }
+        None => form_rows.set_vec(rows),
+    }
+    window.set_form_title(now.title.clone().into());
+    window.set_form_ok(now.ok.clone().into());
+    window.set_form_ok_enabled(now.ok_enabled);
+    window.set_form_width(now.width);
+    window.set_form_has_focus_field(now.fields.iter().any(|field| field.focus));
+    window.set_form_open(true);
+    *form = Some(now);
+    true
+}
+
+fn form_field(field: &dialogform::Field) -> FormField {
+    let picture = field
+        .picture
+        .as_ref()
+        .and_then(|picture| picture.raster.as_ref());
+    let image = picture
+        .map(|raster| {
+            Image::from_rgb8(SharedPixelBuffer::<Rgb8Pixel>::clone_from_slice(
+                &raster.rgb,
+                u32::try_from(raster.width).unwrap_or(1),
+                u32::try_from(raster.height).unwrap_or(1),
+            ))
+        })
+        .unwrap_or_default();
+    let options: Vec<SharedString> = field.options.iter().map(SharedString::from).collect();
+    FormField {
+        kind: match field.kind {
+            FormKind::Note => FieldKind::Note,
+            FormKind::Error => FieldKind::Error,
+            FormKind::Group => FieldKind::Group,
+            FormKind::Text => FieldKind::Text,
+            FormKind::Password => FieldKind::Password,
+            FormKind::Multiline => FieldKind::Multiline,
+            FormKind::Choice => FieldKind::Choice,
+            FormKind::Radio => FieldKind::Radio,
+            FormKind::Check => FieldKind::Check,
+            FormKind::Color => FieldKind::Color,
+            FormKind::Button => FieldKind::Button,
+            FormKind::Picture => FieldKind::Picture,
+        },
+        label: field.label.clone().into(),
+        text: field.text.clone().into(),
+        hint: field.hint.clone().into(),
+        suffix: field.suffix.clone().into(),
+        options: ModelRc::new(VecModel::from(options)),
+        selected: i32::try_from(field.selected).unwrap_or(0),
+        checked: field.checked,
+        color: slint::Color::from_rgb_u8(field.color[0], field.color[1], field.color[2]),
+        enabled: field.enabled,
+        focus: field.focus,
+        narrow: field.narrow,
+        image,
+        missing: field.kind == FormKind::Picture && picture.is_none(),
     }
 }
 
