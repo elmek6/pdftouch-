@@ -34,25 +34,25 @@ Python klasörü yalnızca **okunur**.
 |---|---|---|---|---|
 | Y1 | Renk paleti (açık tema) | pencere `#f0f0f0`, sayfa alanı `#a0a0a0`, ayraç `#c8c8c8`/`#d4d4d4`, vurgu `#3399ff`, hover `#e5f1fb`, basılı/işaretli `#cce4f7` | `Colors` global | bitti (palet zaten Python değerleri; tab/liste renkleri Y2/Y9) |
 | Y2 | Başlık/sekme şeridi | şerit `#dde3ea` alt çizgi `#c4ccd6`; sekme `#cdd5de` kenar `#b9c2cd`, dolgu 5/8 px, min 90 max 220 px, seçili `#f0f0f0` + üst 2 px `#3399ff`, hover `#e5f1fb` | `TabCell`, `tab_strip` | bitti (elle görüldü) |
-| Y3 | Pencere düğmeleri (küçült/büyüt/kapat) | şeffaf, hover `#c3ccd7`, kapat hover `#e81123` beyaz yazı | başlık çubuğu | boş |
-| Y4 | Menü çubuğu | `#f0f0f0`, Foxit sırası, `&` kısayol alt çizgisi | `slintmenu.rs`, menü bileşeni | kısmen: renk değiştirilemez (aşağıda sapma) |
+| Y3 | Pencere düğmeleri (küçült/büyüt/kapat) | şeffaf, hover `#c3ccd7`, kapat hover `#e81123` beyaz yazı | başlık çubuğu | bitti (çerçevesiz pencere, kendi başlık çubuğu; küçült/büyüt/kapat, sürükle, çift tık, kenardan boyut; elle denendi) |
+| Y4 | Menü çubuğu | `#f0f0f0`, Foxit sırası, `&` kısayol alt çizgisi | `slintmenu.rs`, menü bileşeni | bitti (yerel menü yerine kendi menü çubuğu, #f0f0f0; Alt+harf kısayolu yok) |
 | Y5 | Araç çubukları | iki satır, 24 px ikon, çubuk altı 1 px `#d4d4d4`, aralık 1 px, iç boşluk 2 px, ayırıcı 1 px `#c8c8c8` kenar 4 px | `ToolRow`, `ToolSeparator` | boş |
 | Y6 | Araç düğmesi durumları | normal: kenar şeffaf, yarıçap 2; hover `#e5f1fb`+`#3399ff` kenar; basılı/işaretli `#cce4f7`+`#3399ff` | `ToolButton` | bitti (zaten Python gibi; elle görüldü) |
 | Y7 | Aç-kapa menülü düğme | sağda 11 px ok alanı, hover'da sol çizgi | `ToolItem` menülü | boş |
 | Y8 | View/Edit kip düğmesi | kalın yazı; View yeşil `#2e9e4f` beyaz yazı; Edit turuncu `#f5a300` siyah yazı; hover kenar `#3399ff` | araç çubuğu başı | bitti (elle görüldü) |
 | Y9 | Sol belge listesi / panel zemini | `#e9edf2`, sağ çizgi `#c4ccd6`, öğe 6 px, seçili beyaz + sol 3 px `#3399ff` | panel kabuğu (S4 ile çakışabilir → yalnızca renk) | bitti (yalnız renk, dikey liste zemini) |
-| Y10 | Durum çubuğu | `#f0f0f0`, üst çizgi `#d4d4d4`, öğeler kenarsız | `status_bar`, `BarButton` | boş |
+| Y10 | Durum çubuğu | `#f0f0f0`, üst çizgi `#d4d4d4`, öğeler kenarsız | `status_bar`, `BarButton` | bitti (ikonlu sayfa okları, 12 px yazı; sayfa kutusu/zoom kutusu biçimi Python gibi değil: Slint LineEdit) |
 | Y11 | Bul çubuğu | `#f7f3d8`, üst çizgi `#d6cf9c` | yok (Slint'te bul çubuğu S4+) → yalnızca not | not |
 | Y12 | Ağaç/tablo (özellik listesi) | beyaz, dönüşümlü `#f6f6f6`, seçili `#cce4f7`, başlık `#ececec` | S4 | ertelendi |
-| Y13 | Yazı tipi ve boyutu | Fusion/Windows varsayılanı (Segoe UI 9 pt); Slint'te aynı aile ve boyut | `MainWindow` default-font | boş |
-| Y14 | Sağ tık menüsü | Python `Add Graphics`/`Add Image` alt menüleri, sıra ve ikonlar | üretilmiş menü bloğu | boş |
-| Y15 | İpuçları | Python'un `QuickTipStyle` (hızlı ipucu) gecikmesi ve biçimi | `HoverTip` | boş |
+| Y13 | Yazı tipi ve boyutu | Fusion/Windows varsayılanı (Segoe UI 9 pt); Slint'te aynı aile ve boyut | `MainWindow` default-font | bitti (Segoe UI, 12 px) |
+| Y14 | Sağ tık menüsü | Python `Add Graphics`/`Add Image` alt menüleri, sıra ve ikonlar | üretilmiş menü bloğu | bitti (sıra Python gibi: Properties satırı eklendi, Edit Object pano grubundan sonra; menu.rs ortak liste, egui da aynı) |
+| Y15 | İpuçları | Python'un `QuickTipStyle` (hızlı ipucu) gecikmesi ve biçimi | `HoverTip` | bitti (150 ms) |
 
 Y9/Y12 öteki ajanın S4 işiyle aynı dosyalara değeceği için: **yalnızca renk sabitleri**, düzen yok.
 
 ## Bilinen sapmalar (Slint kısıtı)
 
-- Menü çubuğu Windows'un yerel menüsü (Slint `MenuBar`): zemini beyaz, Python'da `#f0f0f0`; renk verilemez. Kabul edilir ya da S6'da özel çubuk çizilir.
+- Pencere çerçevesiz (`no-frame`), başlık ve menü çubuğu Slint'te çizilir: Python'daki gibi. Eksikler: Alt+harf ile menü açma, başlıkta program ikonu, sağ tık/ikon sistem menüsü (Restore/Move/Size). Windows'un kenara yapıştırması (snap) denenmedi.
 - Kesikli seçim çizgisi yok (`Rectangle` kesik kenar bilmez) — zaten `SLINT_GECIS.md`'de var.
 
 ## Öteki ajana notlar (mantık gerektiren, bu dalın yapmadığı şeyler)

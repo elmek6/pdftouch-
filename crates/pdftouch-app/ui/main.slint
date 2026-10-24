@@ -189,7 +189,8 @@ component HoverTip inherits Rectangle {
     in property <bool> hovered;
     in property <string> text;
     Timer {
-        interval: 600ms;
+        // Python's QuickTipStyle: a note after 150 ms (Qt's own is 700)
+        interval: 150ms;
         running: root.hovered && root.text != "";
         triggered => {
             Tip.x = root.absolute-position.x;
@@ -226,7 +227,7 @@ component ToolButton inherits Rectangle {
     label := Text {
         text: item.label;
         color: item.tint.alpha > 0 ? item.tint-text : item.enabled ? Colors.text : Colors.text-disabled;
-        font-size: 13px;
+        font-size: 12px;
         font-weight: item.tint.alpha > 0 ? 700 : 400;
     }
 
@@ -295,15 +296,24 @@ component BarButton inherits Rectangle {
     in property <string> text;
     in property <string> tip;
     in property <bool> enabled: true;
+    in property <image> icon;
     callback clicked();
-    width: max(24px, label.preferred-width + 12px);
+    width: icon.width > 0 ? 24px : max(24px, label.preferred-width + 12px);
     height: 22px;
     border-radius: 2px;
     border-width: 1px;
     background: touch.pressed && enabled ? Colors.pressed : touch.has-hover && enabled ? Colors.hover : transparent;
     border-color: touch.has-hover && enabled ? Colors.hover-edge : transparent;
+    Image {
+        source: root.icon;
+        width: 16px;
+        height: 16px;
+        opacity: root.enabled ? 1.0 : 0.31;
+        visible: root.icon.width > 0;
+    }
+
     label := Text {
-        text: root.text;
+        text: root.icon.width > 0 ? "" : root.text;
         color: root.enabled ? Colors.text : Colors.text-disabled;
         font-size: 12px;
     }
@@ -421,7 +431,7 @@ component TabCell inherits Rectangle {
             overflow: elide;
             vertical-alignment: center;
             color: Colors.text;
-            font-size: 13px;
+            font-size: 12px;
             horizontal-stretch: 1;
         }
 
@@ -715,6 +725,42 @@ component PropPanel inherits Rectangle {
 }
 
 /// A question with three answers, over everything.
+/// A button of the window's own title bar: minimise, maximise, close (Segoe MDL2 glyphs).
+component CaptionButton inherits Rectangle {
+    in property <string> glyph;
+    in property <string> tip;
+    in property <bool> close;
+    callback clicked();
+    width: 46px;
+    height: 32px;
+    background: touch.has-hover ? (close ? #e81123 : #c3ccd7) : transparent;
+    Text {
+        text: root.glyph;
+        font-family: "Segoe MDL2 Assets";
+        font-size: 10px;
+        color: touch.has-hover && root.close ? white : Colors.text;
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HoverTip {
+        width: parent.width;
+        height: parent.height;
+        hovered: touch.has-hover && !touch.pressed;
+        text: root.tip;
+    }
+
+    accessible-role: button;
+    accessible-label: root.tip;
+    accessible-action-default => {
+        root.clicked();
+    }
+}
+
 component UnsavedDialog inherits Rectangle {
     in property <string> text;
     callback answered(UnsavedAnswer);
@@ -1308,6 +1354,15 @@ component FormDialog inherits Rectangle {
 export component MainWindow inherits Window {
     in property <string> window-title: "PDF Touch+";
     title: window-title;
+    // Python's look: Fusion with the system font, 9 pt = 12 px
+    default-font-family: "Segoe UI";
+    default-font-size: 12px;
+    // the window draws its own title bar (Python's `TitleBar`); the edge still resizes it
+    no-frame: true;
+    resize-border-width: 6px;
+    callback minimize();
+    callback toggle-maximize();
+    callback close-window();
     preferred-width: 1100px;
     min-width: 640px;
     preferred-height: 760px;
@@ -1374,6 +1429,8 @@ export component MainWindow inherits Window {
     // the open documents as tabs
     in property <[TabItem]> tabs;
     in property <bool> tabs-vertical;
+    // the titles of the menu bar (the menus themselves are in the block below)
+    in property <[string]> menu-titles;
     // the toolbars' tint: pale green for reading, pale amber for editing (transparent: none)
     in property <color> bar-tint;
     in property <length> tab-width: 150px;
@@ -1460,9 +1517,12 @@ export component MainWindow inherits Window {
     callback prop-finished(bool);
 
     // <menubar>
-    MenuBar {
+    menu-0 := ContextMenuArea {
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
         Menu {
-            title: "File";
             MenuItem {
                 title: root.items[0].title;
                 enabled: root.items[0].enabled;
@@ -1543,8 +1603,13 @@ export component MainWindow inherits Window {
                 activated => { root.command(10); }
             }
         }
+    }
+    menu-1 := ContextMenuArea {
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
         Menu {
-            title: "Edit";
             MenuItem {
                 title: root.items[11].title;
                 enabled: root.items[11].enabled;
@@ -1627,8 +1692,13 @@ export component MainWindow inherits Window {
                 activated => { root.command(23); }
             }
         }
+    }
+    menu-2 := ContextMenuArea {
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
         Menu {
-            title: "Object";
             MenuItem {
                 title: root.items[24].title;
                 enabled: root.items[24].enabled;
@@ -1729,8 +1799,13 @@ export component MainWindow inherits Window {
                 activated => { root.command(38); }
             }
         }
+    }
+    menu-3 := ContextMenuArea {
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
         Menu {
-            title: "Document";
             MenuItem {
                 title: root.items[39].title;
                 enabled: root.items[39].enabled;
@@ -1833,8 +1908,13 @@ export component MainWindow inherits Window {
                 activated => { root.command(54); }
             }
         }
+    }
+    menu-4 := ContextMenuArea {
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
         Menu {
-            title: "View";
             MenuItem {
                 title: root.items[55].title;
                 enabled: root.items[55].enabled;
@@ -1908,8 +1988,13 @@ export component MainWindow inherits Window {
                 }
             }
         }
+    }
+    menu-5 := ContextMenuArea {
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
         Menu {
-            title: "Filter";
             MenuItem {
                 title: root.items[66].title;
                 enabled: root.items[66].enabled;
@@ -1948,8 +2033,13 @@ export component MainWindow inherits Window {
                 activated => { root.command(71); }
             }
         }
+    }
+    menu-6 := ContextMenuArea {
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
         Menu {
-            title: "Window";
             MenuItem {
                 title: root.items[72].title;
                 enabled: root.items[72].enabled;
@@ -1964,13 +2054,18 @@ export component MainWindow inherits Window {
             }
             MenuSeparator {}
             for document[index] in root.documents: MenuItem {
-                title: document.title;
-                enabled: document.enabled;
-                activated => { root.switch-document(index); }
-            }
+                                 title: document.title;
+                                 enabled: document.enabled;
+                                 activated => { root.switch-document(index); }
+                             }
         }
+    }
+    menu-7 := ContextMenuArea {
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
         Menu {
-            title: "Help";
             MenuItem {
                 title: root.items[74].title;
                 enabled: root.items[74].enabled;
@@ -1984,6 +2079,16 @@ export component MainWindow inherits Window {
                 activated => { root.command(75); }
             }
         }
+    }
+    public function open-menu(index: int, at: Point) {
+        if (index == 0) { menu-0.show(at); }
+        if (index == 1) { menu-1.show(at); }
+        if (index == 2) { menu-2.show(at); }
+        if (index == 3) { menu-3.show(at); }
+        if (index == 4) { menu-4.show(at); }
+        if (index == 5) { menu-5.show(at); }
+        if (index == 6) { menu-6.show(at); }
+        if (index == 7) { menu-7.show(at); }
     }
     // </menubar>
 
@@ -1999,6 +2104,125 @@ export component MainWindow inherits Window {
         }
 
         VerticalLayout {
+            // the title bar: the tabs live here, as in Python; the free part moves the window
+            title-bar := Rectangle {
+                background: Colors.tab-strip;
+                height: 32px;
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Colors.tab-strip-line;
+                }
+
+                WindowMoveArea {
+                    TouchArea {
+                        double-clicked => {
+                            root.toggle-maximize();
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-left: 8px;
+                    spacing: 6px;
+                    Text {
+                        text: "PDF Touch+";
+                        vertical-alignment: center;
+                        color: Colors.text;
+                    }
+
+                    // the tabs, as wide as they are and scrolling when they do not fit
+                    Rectangle {
+                        visible: root.tabs.length > 0 && !root.tabs-vertical;
+                        min-width: 0px;
+                        preferred-width: root.tabs.length > 0 && !root.tabs-vertical ? root.tabs.length * (root.tab-width + 1px) + 4px : 0px;
+                        horizontal-stretch: 0;
+                        clip: true;
+                        Flickable {
+                            content-width: root.tabs.length * (root.tab-width + 1px) + 4px;
+                            HorizontalLayout {
+                                padding-left: 2px;
+                                padding-top: 4px;
+                                spacing: 1px;
+                                alignment: start;
+                                for tab[index] in root.tabs: TabCell {
+                                    width: root.tab-width;
+                                    entry: tab;
+                                    vertical: false;
+                                    picked => {
+                                        root.tab-picked(index);
+                                    }
+                                    closed => {
+                                        root.tab-closed(index);
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // what is left: the document's title when the tabs are not here
+                    Text {
+                        text: root.tabs.length > 0 && !root.tabs-vertical ? "" : root.window-title;
+                        vertical-alignment: center;
+                        color: Colors.text-weak;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+
+                    CaptionButton {
+                        glyph: "\u{E921}";
+                        tip: "Minimise";
+                        clicked => {
+                            root.minimize();
+                        }
+                    }
+
+                    CaptionButton {
+                        glyph: root.maximized ? "\u{E923}" : "\u{E922}";
+                        tip: root.maximized ? "Restore" : "Maximise";
+                        clicked => {
+                            root.toggle-maximize();
+                        }
+                    }
+
+                    CaptionButton {
+                        glyph: "\u{E8BB}";
+                        tip: "Close";
+                        close: true;
+                        clicked => {
+                            root.close-window();
+                        }
+                    }
+                }
+            }
+
+            // the menu bar, drawn here because the window has no frame
+            Rectangle {
+                background: Colors.window;
+                height: 24px;
+                HorizontalLayout {
+                    padding-left: 2px;
+                    alignment: start;
+                    for title[index] in root.menu-titles: Rectangle {
+                        width: label.preferred-width + 16px;
+                        height: 24px;
+                        border-width: 1px;
+                        border-color: title-touch.has-hover ? Colors.hover-edge : transparent;
+                        background: title-touch.has-hover ? Colors.hover : transparent;
+                        label := Text {
+                            text: title;
+                            color: Colors.text;
+                        }
+
+                        title-touch := TouchArea {
+                            clicked => {
+                                root.open-menu(index, { x: parent.absolute-position.x, y: parent.absolute-position.y + parent.height });
+                            }
+                        }
+                    }
+                }
+            }
+
             // toolbars
             Rectangle {
                 background: root.bar-tint.alpha > 0 ? root.bar-tint : Colors.window;
@@ -2062,39 +2286,6 @@ export component MainWindow inherits Window {
             Rectangle {
                 height: 1px;
                 background: Colors.bar-line;
-            }
-
-            // the tabs along the top
-            Rectangle {
-                background: Colors.tab-strip;
-                height: root.tabs.length > 0 && !root.tabs-vertical ? 34px : 0px;
-                clip: true;
-                Rectangle {
-                    y: parent.height - 1px;
-                    height: 1px;
-                    background: Colors.tab-strip-line;
-                }
-
-                Flickable {
-                    content-width: root.tabs.length * (root.tab-width + 1px) + 4px;
-                    HorizontalLayout {
-                        padding-left: 2px;
-                        padding-top: 4px;
-                        spacing: 1px;
-                        alignment: start;
-                        for tab[index] in root.tabs: TabCell {
-                            width: root.tab-width;
-                            entry: tab;
-                            vertical: false;
-                            picked => {
-                                root.tab-picked(index);
-                            }
-                            closed => {
-                                root.tab-closed(index);
-                            }
-                        }
-                    }
-                }
             }
 
             // the page, with the list of tabs beside it when they are a list
@@ -2177,10 +2368,10 @@ export component MainWindow inherits Window {
                                     }
                                     MenuSeparator {}
                                     MenuItem {
-                                        title: root.items[30].title;
-                                        enabled: root.items[30].enabled;
-                                        icon: root.items[30].icon;
-                                        activated => { root.command(30); }
+                                        title: root.items[62].title;
+                                        enabled: root.items[62].enabled;
+                                        icon: root.items[62].icon;
+                                        activated => { root.command(62); }
                                     }
                                     MenuSeparator {}
                                     MenuItem {
@@ -2200,6 +2391,13 @@ export component MainWindow inherits Window {
                                         enabled: root.items[15].enabled;
                                         icon: root.items[15].icon;
                                         activated => { root.command(15); }
+                                    }
+                                    MenuSeparator {}
+                                    MenuItem {
+                                        title: root.items[30].title;
+                                        enabled: root.items[30].enabled;
+                                        icon: root.items[30].icon;
+                                        activated => { root.command(30); }
                                     }
                                     MenuSeparator {}
                                     MenuItem {
@@ -2383,6 +2581,7 @@ export component MainWindow inherits Window {
 
                     for step[index] in root.page-steps: BarButton {
                         visible: index < 2;
+                        icon: step.icon;
                         text: step.label;
                         tip: step.tip;
                         enabled: step.enabled;
@@ -2410,6 +2609,7 @@ export component MainWindow inherits Window {
 
                     for step[index] in root.page-steps: BarButton {
                         visible: index >= 2;
+                        icon: step.icon;
                         text: step.label;
                         tip: step.tip;
                         enabled: step.enabled;

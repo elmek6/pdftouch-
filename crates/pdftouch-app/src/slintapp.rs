@@ -626,6 +626,29 @@ fn wire(window: &MainWindow, state: &Rc<RefCell<State>>) {
         true
     });
 
+    let weak = window.as_weak();
+    window.on_minimize(move || {
+        if let Some(window) = weak.upgrade() {
+            window.window().set_minimized(true);
+        }
+    });
+    let weak = window.as_weak();
+    window.on_toggle_maximize(move || {
+        if let Some(window) = weak.upgrade() {
+            let now = !window.window().is_maximized();
+            window.window().set_maximized(now);
+        }
+    });
+    let weak = window.as_weak();
+    window.on_close_window(move || {
+        if let Some(window) = weak.upgrade() {
+            // the same road as the system's close: unsaved documents are asked about
+            window
+                .window()
+                .dispatch_event(slint::platform::WindowEvent::CloseRequested);
+        }
+    });
+
     let (state_for, weak) = (Rc::clone(state), window.as_weak());
     window.window().on_close_requested(move || {
         let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
@@ -1109,6 +1132,12 @@ fn menu_bar(window: &MainWindow, state: &mut State) {
         })
         .collect();
     window.set_items(ModelRc::new(VecModel::from(items)));
+    window.set_menu_titles(ModelRc::new(VecModel::from(
+        crate::slintmenu::titles()
+            .into_iter()
+            .map(SharedString::from)
+            .collect::<Vec<_>>(),
+    )));
 
     let recent: Vec<ListItem> = if recent.is_empty() {
         vec![list_item("(empty)", false)]
@@ -1320,6 +1349,7 @@ fn status_bar(window: &MainWindow, state: &mut State) {
         label: action.arrow().into(),
         tip: action.hover_tip().into(),
         enabled: state.ctl.enabled(action),
+        icon: icon(state, action, IconSize::Menu),
         ..ToolItem::default()
     })
     .collect();

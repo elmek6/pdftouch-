@@ -36,26 +36,55 @@ fn collect(entries: &[Entry], slots: &mut Vec<Action>) {
     }
 }
 
-/// The `MenuBar { … }` block of the window.
+/// The titles of the menu bar, in order: the window draws them itself (its frame is its own,
+/// so there is no system menu bar) and each opens the menu of the same place in [`skeleton`].
+pub fn titles() -> Vec<&'static str> {
+    Menu::ALL.iter().map(|menu| menu.label()).collect()
+}
+
+/// The menus of the window: one invisible `ContextMenuArea` per menu of the bar, and the
+/// function that opens one of them at a place.
 pub fn skeleton() -> String {
-    let mut out = String::from("MenuBar {\n");
+    let mut out = String::new();
     let mut slot = 0;
-    for menu in Menu::ALL {
+    for (index, menu) in Menu::ALL.into_iter().enumerate() {
+        let _ = writeln!(out, "menu-{index} := ContextMenuArea {{");
+        let _ = writeln!(out, "    x: 0px;");
+        let _ = writeln!(out, "    y: 0px;");
+        let _ = writeln!(out, "    width: 0px;");
+        let _ = writeln!(out, "    height: 0px;");
         let _ = writeln!(out, "    Menu {{");
-        let _ = writeln!(out, "        title: \"{}\";", menu.label());
         lines(&mut out, menu.entries(), &mut slot, 2);
         if menu == Menu::Window {
             out.push_str(
-                "        for document[index] in root.documents: MenuItem {\n\
-                 \x20           title: document.title;\n\
-                 \x20           enabled: document.enabled;\n\
-                 \x20           activated => { root.switch-document(index); }\n\
-                 \x20       }\n",
+                "        for document[index] in root.documents: MenuItem {
+                             title: document.title;
+                             enabled: document.enabled;
+                             activated => { root.switch-document(index); }
+                         }
+",
             );
         }
-        out.push_str("    }\n");
+        out.push_str(
+            "    }
+}
+",
+        );
     }
-    out.push_str("}\n");
+    out.push_str(
+        "public function open-menu(index: int, at: Point) {
+",
+    );
+    for index in 0..Menu::ALL.len() {
+        let _ = writeln!(
+            out,
+            "    if (index == {index}) {{ menu-{index}.show(at); }}"
+        );
+    }
+    out.push_str(
+        "}
+",
+    );
     out
 }
 
