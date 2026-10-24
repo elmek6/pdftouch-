@@ -110,6 +110,8 @@ struct State {
     seen_page: Option<usize>,
     /// A Fit command waiting for the page area's size.
     fit: Option<Fit>,
+    /// How many documents were open when the last one was fitted to the window's width.
+    docs_fitted: usize,
     /// What the pointer is doing with the page.
     pointer: Pointer,
     /// The pointer shape the page asks for.
@@ -169,6 +171,7 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
         row_sigs: Vec::new(),
         seen_page: None,
         fit: None,
+        docs_fitted: 0,
         pointer: Pointer::new(),
         cursor: None,
         modifiers: Modifiers::default(),
@@ -853,6 +856,15 @@ fn sync(window: &MainWindow, state: &mut State) {
 
 /// A Fit command waits for the size of the page area, which is in the window.
 fn fit_page(window: &MainWindow, state: &mut State) {
+    // a document just opened is as wide as the window, as in the Python version; before the
+    // page area has a size this waits for the first layout
+    let open = state.ctl.shell.docs().len();
+    if window.get_area_width() > 0.0 {
+        if open > state.docs_fitted && state.fit.is_none() {
+            state.fit = Some(Fit::Width);
+        }
+        state.docs_fitted = open;
+    }
     let Some(fit) = state.fit.take() else { return };
     let Some(facts) = state.ctl.shell.facts() else {
         return;
