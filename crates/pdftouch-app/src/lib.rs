@@ -24,6 +24,7 @@
 
 pub mod action;
 pub mod app;
+pub mod appicon;
 pub mod colour;
 pub mod controller;
 pub mod dialogform;

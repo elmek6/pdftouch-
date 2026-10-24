@@ -1437,6 +1437,9 @@ export component MainWindow inherits Window {
     in property <bool> tabs-vertical;
     // the titles of the menu bar (the menus themselves are in the block below)
     in property <[MenuTitle]> menu-titles;
+    // the program's own icon in the title bar; a click shows the system menu
+    in property <image> app-icon;
+    callback system-menu();
     // a menu asked for with Alt and its letter: opens under its title, then goes back to -1
     in-out property <int> menu-request: -1;
     // the toolbars' tint: pale green for reading, pale amber for editing (transparent: none)
@@ -2133,6 +2136,24 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     padding-left: 8px;
                     spacing: 6px;
+                    if root.app-icon.width > 0: Rectangle {
+                        width: 16px;
+                        Image {
+                            source: root.app-icon;
+                            width: 16px;
+                            height: 16px;
+                            accessible-role: none;
+                        }
+
+                        TouchArea {
+                            accessible-role: button;
+                            accessible-label: "System menu";
+                            clicked => {
+                                root.system-menu();
+                            }
+                        }
+                    }
+
                     Text {
                         text: "PDF Touch+";
                         vertical-alignment: center;

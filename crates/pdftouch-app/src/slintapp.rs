@@ -199,6 +199,10 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
     }
     wire(&window, &state);
     drop_target(&window, &state);
+    if let Some(rgba) = crate::appicon::title_rgba() {
+        let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, 16, 16);
+        window.set_app_icon(slint::Image::from_rgba8(buffer));
+    }
     if let Ok(mut state) = state.try_borrow_mut() {
         sync(&window, &mut state);
     }
@@ -641,6 +645,12 @@ fn wire(window: &MainWindow, state: &Rc<RefCell<State>>) {
     window.on_minimize(move || {
         if let Some(window) = weak.upgrade() {
             window.window().set_minimized(true);
+        }
+    });
+    let weak = window.as_weak();
+    window.on_system_menu(move || {
+        if let Some(window) = weak.upgrade() {
+            crate::appicon::show_system_menu(window.window());
         }
     });
     let weak = window.as_weak();
