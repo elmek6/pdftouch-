@@ -32,6 +32,9 @@ export struct ToolItem {
     enabled: bool,
     on: bool,
     icon: image,
+    // the mode button wears the colour of its mode (transparent: an ordinary button)
+    tint: color,
+    tint-text: color,
 }
 
 /// What the unsaved-changes question was answered with.
@@ -210,8 +213,8 @@ component ToolButton inherits Rectangle {
     height: 30px;
     border-radius: 2px;
     border-width: 1px;
-    background: touch.pressed && item.enabled ? Colors.pressed : touch.has-hover && item.enabled ? Colors.hover : item.on ? Colors.selected : transparent;
-    border-color: touch.has-hover && item.enabled ? Colors.hover-edge : item.on ? Colors.button-edge : transparent;
+    background: item.tint.alpha > 0 ? item.tint : touch.pressed && item.enabled ? Colors.pressed : touch.has-hover && item.enabled ? Colors.hover : item.on ? Colors.selected : transparent;
+    border-color: touch.has-hover && item.enabled ? Colors.hover-edge : item.on && item.tint.alpha == 0 ? Colors.button-edge : transparent;
     Image {
         source: item.icon;
         width: 24px;
@@ -222,8 +225,9 @@ component ToolButton inherits Rectangle {
 
     label := Text {
         text: item.label;
-        color: item.enabled ? Colors.text : Colors.text-disabled;
+        color: item.tint.alpha > 0 ? item.tint-text : item.enabled ? Colors.text : Colors.text-disabled;
         font-size: 13px;
+        font-weight: item.tint.alpha > 0 ? 700 : 400;
     }
 
     touch := TouchArea {
@@ -1370,6 +1374,8 @@ export component MainWindow inherits Window {
     // the open documents as tabs
     in property <[TabItem]> tabs;
     in property <bool> tabs-vertical;
+    // the toolbars' tint: pale green for reading, pale amber for editing (transparent: none)
+    in property <color> bar-tint;
     in property <length> tab-width: 150px;
     callback tab-picked(int);
     callback tab-closed(int);
@@ -1995,7 +2001,7 @@ export component MainWindow inherits Window {
         VerticalLayout {
             // toolbars
             Rectangle {
-                background: Colors.window;
+                background: root.bar-tint.alpha > 0 ? root.bar-tint : Colors.window;
                 height: tool-rows.preferred-height + 2px;
                 tool-rows := VerticalLayout {
                     top-row := HorizontalLayout {
@@ -2010,16 +2016,10 @@ export component MainWindow inherits Window {
                             padding-right: 6px;
                             spacing: 6px;
                             alignment: end;
-                            Text {
-                                text: "Find:";
-                                vertical-alignment: center;
-                                color: Colors.text;
-                            }
-
                             find-edit := LineEdit {
                                 width: 170px;
                                 enabled: root.has-document;
-                                placeholder-text: "Search text";
+                                placeholder-text: "Find…";
                                 text <=> root.find-text;
                                 accepted => {
                                     root.find-submit(false);

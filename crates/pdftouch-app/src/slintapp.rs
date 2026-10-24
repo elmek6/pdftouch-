@@ -1212,13 +1212,29 @@ fn tool_row(state: &mut State, entries: &[Entry]) -> (Vec<ToolItem>, Vec<Action>
                 let action = *action;
                 let icon = icon(state, action, IconSize::Tool);
                 let has_icon = action.icon().is_some() && icon.size().width > 0;
+                let mode = (action == Action::EditMode).then(|| state.ctl.shell.mode());
+                // Python's mode button: "View" in green, "Edit" in amber, bold text
+                let (tint, tint_text) = match mode {
+                    Some(Mode::View) => (
+                        slint::Color::from_rgb_u8(0x2e, 0x9e, 0x4f),
+                        slint::Color::from_rgb_u8(255, 255, 255),
+                    ),
+                    Some(Mode::Edit) => (
+                        slint::Color::from_rgb_u8(0xf5, 0xa3, 0x00),
+                        slint::Color::from_rgb_u8(0, 0, 0),
+                    ),
+                    None => (slint::Color::default(), slint::Color::default()),
+                };
                 items.push(ToolItem {
                     kind: ToolKind::Button,
-                    label: if has_icon {
-                        SharedString::default()
-                    } else {
-                        action.short_label().into()
+                    label: match mode {
+                        Some(Mode::View) => "View".into(),
+                        Some(Mode::Edit) => "Edit".into(),
+                        None if has_icon => SharedString::default(),
+                        None => action.short_label().into(),
                     },
+                    tint,
+                    tint_text,
                     tip: action.hover_tip().into(),
                     enabled: state.ctl.enabled(action),
                     on: state.ctl.tool_on(action)
@@ -1245,6 +1261,14 @@ fn toolbars(window: &MainWindow, state: &mut State) {
     window.set_tools_top(ModelRc::new(VecModel::from(top)));
     window.set_tools_edit(ModelRc::new(VecModel::from(bottom)));
     window.set_show_edit_tools(edit);
+    // Python tints the toolbars: pale green for reading, pale amber for editing (light look only)
+    window.set_bar_tint(if state.ctl.theme.kind == crate::theme::ThemeKind::Dark {
+        slint::Color::default()
+    } else if edit {
+        slint::Color::from_rgb_u8(0xff, 0xf1, 0xcf)
+    } else {
+        slint::Color::from_rgb_u8(0xe4, 0xf6, 0xe4)
+    });
 
     window.set_has_document(state.ctl.shell.current().is_some());
     let steps: Vec<ToolItem> = [(Action::FindPrevious, "<"), (Action::FindNext, ">")]
