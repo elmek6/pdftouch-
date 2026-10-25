@@ -66,11 +66,11 @@ temizlendi; `SLINT_YAKINLIK.md` (görsel yakınlık yan dalı, birleşti) buraya
 
 ## Kalan işler (kolaydan zora)
 
-1. **Pencerede gözle deneme turu** (kalanlar): küçült / kenardan boyut / Windows snap, başlığa
-   **çift tıkla büyüt** (sentetik tıkla güvenilmez sonuç: `WindowMoveArea` ilk basışta pencere
-   taşımayı başlatıyor, ikinci tık bazen bir sonraki olaya kadar işlenmiyor gibi; elle denenmeli),
-   sürükle-bırak, Go to odak, hover/pasif durumlar, yazdırma önizlemesinde sürükleme (Auto-Center
-   kapalı), gerçek yazdırma. Not: `SetCursorPos` ile hover tetikleniyor.
+1. **Pencerede gözle deneme turu** (kalanlar): sürükle-bırak, yazdırma önizlemesinde sürükleme
+   (Auto-Center kapalı), gerçek yazdırma, Windows snap sağ (elle doğrulanmalı — sentetik
+   `keybd_event` tutarsız). Doğrulandı (2026-10-25, dördüncü oturum): küçült/geri yükle, kenardan
+   boyutlandırma, başlığa çift tıkla büyüt/geri yükle, Windows snap sol, Go to odak, Open hover'ı.
+   Not: `SetCursorPos` ile hover tetikleniyor.
 2. **Yüksek DPI:** küçük resimler artık ekran ölçeğinde çiziliyor (`StripState::set_density`,
    `Shell::thumbnail_at`; 2026-10-25, testli, pencerede gözle denenmedi). Gizli öğenin yer kaplaması
    (`visible: false` ama `width` duruyor) başka yerde varsa `width: 0` düzeltmesi.
@@ -85,9 +85,25 @@ temizlendi; `SLINT_YAKINLIK.md` (görsel yakınlık yan dalı, birleşti) buraya
    cümleleri), `lib.rs` belge yorumu; `DURUM.md` Maliyet (satır, derleme süresi, exe, RAM);
    `Derle.bat` baştan sona, program elle denenir; `main`'e birleştirme **kullanıcı onayıyla**.
 
-**Devir notu (2026-10-25 gece, üçüncü oturum):** dikey sekme, Ctrl+Tab, Ctrl+F seçili metin,
-büyüt düğmesi denendi; dört düzeltme tek commit'te (yukarıda "Gözle denendi"). Kalan iş 1'in
-kalanından devam.
+**Devir notu (2026-10-25 gece, dördüncü oturum):** Kalan iş 1'in kalanı — kodla üretilen 60
+sayfalık deneme PDF'i ile `PrintWindow`/`SetCursorPos`/`keybd_event` tabanlı bir pencere deneme
+aracı yazıldı (scratchpad, oturuma özel). Doğrulananlar: küçült/geri yükle; kenardan boyutlandırma
+(`MoveWindow`, düzen doğru tepki veriyor, menü dar genişlikte düzgün kırpılıyor); **başlığa çift
+tıkla büyüt/geri yükle artık güvenilir** — önceki not ("senkron tıkla güvenilmez") pencere önce
+`SW_RESTORE` ile düzgün geri yüklenip odak verilmeden denendiği için yanlış çıkmış; bu turda
+restore + `SetForegroundWindow` sonrası çift tık iki yönde de (büyüt / eski boyut-konuma dön)
+doğru çalıştı; Windows snap (Win+Sol) OS seviyesinde çalışıyor (pencere çerçevesiz ama
+`WS_THICKFRAME` doğru tanınıyor); Win+Sağ sentetik `keybd_event` ile tutarsız sonuç verdi (iki
+denemede de pencere taşınmadı) — bu olasılıkla sentetik klavye girdisinin DWM snap durum
+makinesiyle zamanlama sorunu, uygulama hatası değil, **elle doğrulanmalı**; Go to Page (Ctrl+G)
+durum çubuğu kutusunu odaklıyor ve sayfaya gidiyor; Open düğmesi hover'ı (600 ms) Recent Files
+listesini doğru açıyor.
+**Önemli bulgu:** Recent Files listesi gerçek kullanıcı ayarlarını okuyor/yazıyor (izole değil);
+hover ekran görüntüsünde kullanıcının gerçek son dosya adları (kişisel veri dahil) göründü —
+görüntü hemen silindi, sohbete yalnızca sorunun kendisi bildirildi. **Sonraki ajanlar: pencere
+deneme turunda Open düğmesine 600 ms'den uzun hover yapmayın / ekran görüntüsü alıyorsanız önce
+Esc ile kapatın**, Recent Files içeriğini ekrana basmayın. Kalan: sürükle-bırak, yazdırma önizleme
+sürükleme, gerçek yazıcı — elle denenmeli (otomasyon güvenilir sonuç vermiyor / donanım gerektirir).
 
 **Önceki devir notu (ikinci 60 dk'lık oturum):** `12a3f73` Open bekleme listesi,
 `750df90` arama karşılaştırması + Türkçe i + sözcük sınırı, `8d73e09` ağaç okları + koyu "No
