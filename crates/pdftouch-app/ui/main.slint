@@ -2669,6 +2669,7 @@ export component MainWindow inherits Window {
                         }
 
                         for step[index] in root.find-steps: BarButton {
+                            icon: step.icon;
                             text: step.label;
                             tip: step.tip;
                             enabled: step.enabled;

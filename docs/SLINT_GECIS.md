@@ -64,9 +64,8 @@ temizlendi; `SLINT_YAKINLIK.md` (görsel yakınlık yan dalı, birleşti) buraya
    `Shell::thumbnail_at`; 2026-10-25, testli, pencerede gözle denenmedi). Gizli öğenin yer kaplaması
    (`visible: false` ama `width` duruyor) başka yerde varsa `width: 0` düzeltmesi.
 3. **Görsel kalanlar (Python ölçütü):** menülü araç düğmesinin 11 px ok alanı (Y7: Open düğmesinin
-   oku Recent Files listesini açar; Python `MenuButtonPopup` + üzerinde bekleyince açılma), bul
-   çubuğundaki önceki/sonraki düğmeleri Python'da `resultset_previous/next` ikonlu (şimdi `<` `>`),
-   bul çubuğu koyu tema renkleri gözle denenmedi, durum çubuğu kutularının biçimi (Slint `LineEdit`),
+   oku Recent Files listesini açar; Python `MenuButtonPopup` + üzerinde bekleyince açılma),  bul
+   çubuğu koyu tema renkleri gözle denenmedi, durum çubuğu kutularının biçimi (Slint `LineEdit`),
    başlık sekmelerinde klavye gezintisi, diyalogların Fusion görünümüyle karşılaştırılması.
 4. **Bilinen Slint kısıtları (sapma):** seçili nesne çizgisi kesikli değil (`Rectangle` kesik kenar
    bilmez); sekme sürükle-sırala yok (egui'de de yoktu).

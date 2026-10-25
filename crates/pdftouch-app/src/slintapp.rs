@@ -1370,16 +1370,20 @@ fn toolbars(window: &MainWindow, state: &mut State) {
     });
 
     window.set_has_document(state.ctl.shell.current().is_some());
-    let steps: Vec<ToolItem> = [(Action::FindPrevious, "<"), (Action::FindNext, ">")]
-        .into_iter()
-        .map(|(action, glyph)| ToolItem {
-            kind: ToolKind::Button,
-            label: glyph.into(),
-            tip: action.hover_tip().into(),
-            enabled: state.ctl.enabled(action),
-            ..ToolItem::default()
-        })
-        .collect();
+    // Python's find bar draws the page arrows (`resultset_previous/next`) on these
+    let steps: Vec<ToolItem> = [
+        (Action::FindPrevious, Action::PreviousPage),
+        (Action::FindNext, Action::NextPage),
+    ]
+    .into_iter()
+    .map(|(action, look)| ToolItem {
+        kind: ToolKind::Button,
+        tip: action.hover_tip().into(),
+        enabled: state.ctl.enabled(action),
+        icon: icon(state, look, IconSize::Menu),
+        ..ToolItem::default()
+    })
+    .collect();
     window.set_find_steps(ModelRc::new(VecModel::from(steps)));
     // Python's find bar: "3 of 12", or a red "No matches"
     let progress = state.ctl.shell.find_progress();
