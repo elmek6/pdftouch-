@@ -158,6 +158,10 @@ pub enum Action {
     // ---- Window
     /// Fill the screen with the window.
     FullScreen,
+    /// Show the next open document's tab (the first after the last).
+    NextDocument,
+    /// Show the previous open document's tab (the last before the first).
+    PreviousDocument,
 
     // ---- Help
     /// The list of keyboard shortcuts.
@@ -518,6 +522,8 @@ impl Action {
             Self::Theme(_) => "Theme",
             Self::MakeAllSelectable => "Make All Selectable",
             Self::FullScreen => "Full Screen",
+            Self::NextDocument => "Next Document",
+            Self::PreviousDocument => "Previous Document",
             Self::Shortcuts => "Shortcuts",
             Self::About => "About",
         }
@@ -587,6 +593,8 @@ impl Action {
             Self::Find => "Search the document's text".to_owned(),
             Self::FindNext => "Show the next place the text is".to_owned(),
             Self::FindPrevious => "Show the previous place the text is".to_owned(),
+            Self::NextDocument => "Show the next open document".to_owned(),
+            Self::PreviousDocument => "Show the previous open document".to_owned(),
             Self::PrintSetup => {
                 "Choose the print settings and see how the pages fall on the paper".to_owned()
             }
@@ -666,6 +674,8 @@ impl Action {
             Self::FindNext => const { &[Chord::ctrl(Key::K)] },
             Self::FindPrevious => const { &[Chord::ctrl_shift(Key::K)] },
             Self::FullScreen => const { &[Chord::plain(Key::F11)] },
+            Self::NextDocument => const { &[Chord::ctrl(Key::Tab)] },
+            Self::PreviousDocument => const { &[Chord::ctrl_shift(Key::Tab)] },
             Self::Shortcuts => const { &[Chord::plain(Key::F1)] },
             _ => &[],
         }
@@ -695,6 +705,8 @@ impl Action {
             | Self::RotateRight
             | Self::RotateLeft
             | Self::FullScreen
+            | Self::NextDocument
+            | Self::PreviousDocument
             | Self::Shortcuts
             | Self::About
             | Self::ZoomIn

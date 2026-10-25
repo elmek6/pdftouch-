@@ -170,6 +170,8 @@ fn what_this_stage_carries_out_is_what_it_says_it_does() {
             Action::Filter(Kind::Form),
             Action::MakeAllSelectable,
             Action::FullScreen,
+            Action::NextDocument,
+            Action::PreviousDocument,
             Action::Shortcuts,
             Action::About,
         ]

@@ -208,7 +208,14 @@ impl Menu {
                 M(Submenu::Theme),
             ],
             Self::Filter => FILTER_MENU,
-            Self::Window => &[C(A::FullScreen), C(A::CloseAll), S],
+            Self::Window => &[
+                C(A::FullScreen),
+                C(A::CloseAll),
+                S,
+                C(A::NextDocument),
+                C(A::PreviousDocument),
+                S,
+            ],
             Self::Help => &[C(A::Shortcuts), C(A::About)],
         }
     }

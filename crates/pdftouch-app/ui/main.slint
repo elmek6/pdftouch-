@@ -2017,6 +2017,19 @@ export component MainWindow inherits Window {
                 activated => { root.command(73); }
             }
             MenuSeparator {}
+            MenuItem {
+                title: root.items[74].title;
+                enabled: root.items[74].enabled;
+                icon: root.items[74].icon;
+                activated => { root.command(74); }
+            }
+            MenuItem {
+                title: root.items[75].title;
+                enabled: root.items[75].enabled;
+                icon: root.items[75].icon;
+                activated => { root.command(75); }
+            }
+            MenuSeparator {}
             for document[index] in root.documents: MenuItem {
                                  title: document.title;
                                  enabled: document.enabled;
@@ -2031,16 +2044,16 @@ export component MainWindow inherits Window {
         height: 0px;
         Menu {
             MenuItem {
-                title: root.items[74].title;
-                enabled: root.items[74].enabled;
-                icon: root.items[74].icon;
-                activated => { root.command(74); }
+                title: root.items[76].title;
+                enabled: root.items[76].enabled;
+                icon: root.items[76].icon;
+                activated => { root.command(76); }
             }
             MenuItem {
-                title: root.items[75].title;
-                enabled: root.items[75].enabled;
-                icon: root.items[75].icon;
-                activated => { root.command(75); }
+                title: root.items[77].title;
+                enabled: root.items[77].enabled;
+                icon: root.items[77].icon;
+                activated => { root.command(77); }
             }
         }
     }

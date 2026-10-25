@@ -242,3 +242,20 @@ fn continuous_scrolling_is_on_at_first_and_a_switch_that_is_remembered() {
     assert!(!ctl.continuous);
     assert_eq!(ctl.checked(Action::ContinuousScrolling), Some(false));
 }
+
+#[test]
+fn ctrl_tab_goes_round_the_open_documents() {
+    let mut ctl = controller();
+    ctl.perform(Action::New);
+    assert!(!ctl.enabled(Action::NextDocument));
+    ctl.perform(Action::New);
+    ctl.perform(Action::New);
+    assert!(ctl.enabled(Action::NextDocument));
+    assert_eq!(ctl.shell.current_index(), Some(2));
+    ctl.perform(Action::NextDocument);
+    assert_eq!(ctl.shell.current_index(), Some(0));
+    ctl.perform(Action::PreviousDocument);
+    assert_eq!(ctl.shell.current_index(), Some(2));
+    ctl.perform(Action::PreviousDocument);
+    assert_eq!(ctl.shell.current_index(), Some(1));
+}

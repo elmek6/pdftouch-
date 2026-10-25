@@ -645,6 +645,7 @@ impl Controller {
             Action::OpenRecent(slot) => slot < self.shell.recent().len(),
             Action::FullScreen => true,
             Action::CloseAll => !self.shell.docs().is_empty(),
+            Action::NextDocument | Action::PreviousDocument => self.shell.docs().len() > 1,
             Action::DeleteObject | Action::FillColor | Action::StrokeColor | Action::Cut => {
                 !self.shell.selection().is_empty()
             }
@@ -816,6 +817,8 @@ impl Controller {
             Action::Filter(kind) => self.shell.toggle_kind(kind),
             Action::MakeAllSelectable => self.shell.show_all_kinds(),
             Action::FullScreen => self.effects.push(Effect::ToggleFullScreen),
+            Action::NextDocument => self.shell.cycle(true),
+            Action::PreviousDocument => self.shell.cycle(false),
             Action::Theme(kind) => self.set_theme(kind),
             Action::PropertyList => self.show_props = !self.show_props,
             Action::EditMode => {

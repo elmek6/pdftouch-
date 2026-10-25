@@ -334,6 +334,23 @@ impl Shell {
         }
     }
 
+    /// Show the next (or previous) document, going round from the last to the first.
+    pub fn cycle(&mut self, forward: bool) {
+        let length = self.docs.len();
+        let Some(index) = self.current else {
+            return;
+        };
+        if length == 0 {
+            return;
+        }
+        let next = if forward {
+            (index + 1) % length
+        } else {
+            (index + length - 1) % length
+        };
+        self.switch_to(next);
+    }
+
     /// Close a document, without asking anything: the window asks before it calls this.
     pub fn close(&mut self, index: usize) {
         if index >= self.docs.len() {
