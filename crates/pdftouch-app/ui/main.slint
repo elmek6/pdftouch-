@@ -152,6 +152,7 @@ export struct PropLine {
     has-swatch: bool,
     swatch: color,
     editing: bool,
+    folded: bool,
 }
 
 /// The colours of the look, set by Rust from `theme::Palette`.
@@ -181,6 +182,10 @@ export global Colors {
     out property <color> tab-edge: dark ? #4a4a4a : #b9c2cd;
     out property <color> tab-mark: #3399ff;
     out property <color> doc-list: dark ? #262626 : #e9edf2;
+    // the property list (Python's `QTreeView`: white, every other row `#f6f6f6`, heading `#ececec`)
+    out property <color> tree: dark ? #1e1e1e : #ffffff;
+    out property <color> tree-alt: dark ? #262626 : #f6f6f6;
+    out property <color> tree-header: dark ? #303030 : #ececec;
 }
 
 /// The small note that appears when the mouse rests on something (drawn by `MainWindow`).
@@ -587,16 +592,16 @@ component PropPanel inherits Rectangle {
     callback chosen(int);
     // the box was left (true: apply what was typed)
     callback finished(bool);
-    background: Colors.window;
+    background: Colors.tree;
     ScrollView {
         VerticalLayout {
             alignment: start;
             for line[index] in root.lines: Rectangle {
                 height: 24px;
-                background: line.kind == PropKind.header ? Colors.button : row-touch.has-hover ? Colors.hover : transparent;
+                background: line.kind == PropKind.header ? Colors.tree-header : line.editing ? Colors.selected : row-touch.has-hover ? Colors.hover : Math.mod(index, 2) == 1 ? Colors.tree-alt : transparent;
                 if line.kind == PropKind.header: Text {
-                    x: 8px;
-                    text: line.label;
+                    x: 6px;
+                    text: (line.folded ? "▸ " : "▾ ") + line.label;
                     font-weight: 700;
                     vertical-alignment: center;
                     color: Colors.text;
@@ -675,7 +680,7 @@ component PropPanel inherits Rectangle {
                 }
 
                 row-touch := TouchArea {
-                    enabled: !line.editing && line.kind != PropKind.header;
+                    enabled: !line.editing;
                     mouse-cursor: line.kind == PropKind.choice || line.kind == PropKind.color ? MouseCursor.pointer : MouseCursor.default;
                     clicked => {
                         if (root.clicked(index)) {

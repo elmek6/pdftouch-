@@ -186,9 +186,34 @@ impl Row {
     }
 }
 
+/// The groups of the property list, so that one can be folded and stay folded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupId {
+    /// "Image file".
+    ImageFile,
+    /// "Document".
+    Document,
+    /// "Page".
+    Page,
+    /// "Selection".
+    Selection,
+    /// "Object".
+    Object,
+    /// "Position and transform".
+    Transform,
+    /// "Image".
+    Image,
+    /// "Text".
+    Text,
+    /// "Appearance".
+    Appearance,
+}
+
 /// A titled run of rows.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Group {
+    /// Which group it is.
+    pub id: GroupId,
     /// The heading.
     pub title: &'static str,
     /// The rows under it.
@@ -342,6 +367,7 @@ impl Shell {
             Row::info("File", image.name()).tip(image.path.display().to_string()),
         ];
         Some(Group {
+            id: GroupId::ImageFile,
             title: "Image file",
             rows,
         })
@@ -399,6 +425,7 @@ impl Shell {
             ));
         }
         vec![Group {
+            id: GroupId::Document,
             title: "Document",
             rows,
         }]
@@ -466,6 +493,7 @@ impl Shell {
             }
         }
         Group {
+            id: GroupId::Page,
             title: "Page",
             rows,
         }
@@ -533,6 +561,7 @@ impl Shell {
         };
         rows.push(Row::info("Clipping", clipping));
         vec![Group {
+            id: GroupId::Selection,
             title: "Selection",
             rows,
         }]
@@ -558,6 +587,7 @@ impl Shell {
         let image = image_info(model, &object);
 
         let mut groups = vec![Group {
+            id: GroupId::Object,
             title: "Object",
             rows: vec![
                 Row::info("Type", kind.label()),
@@ -606,6 +636,7 @@ impl Shell {
             }
         }
         groups.push(Group {
+            id: GroupId::Transform,
             title: "Position and transform",
             rows,
         });
@@ -626,6 +657,7 @@ impl Shell {
             })
             .join(" × ");
             groups.push(Group {
+                id: GroupId::Image,
                 title: "Image",
                 rows: vec![
                     Row::info("Pixel size", format!("{} × {}", image.width, image.height)),
@@ -716,6 +748,7 @@ impl Shell {
                 Some(Edit::Mode),
             ));
             groups.push(Group {
+                id: GroupId::Text,
                 title: "Text",
                 rows,
             });
@@ -787,6 +820,7 @@ impl Shell {
             rows.push(Row::info("Clipping path", yes_no(path.has_clip)));
         }
         groups.push(Group {
+            id: GroupId::Appearance,
             title: "Appearance",
             rows,
         });

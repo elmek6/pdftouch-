@@ -55,7 +55,8 @@ Bu dosya geçiş bitince `DURUM.md`'ye tek satıra özetlenip silinir.
 - `ui/main.slint`: `ThumbPanel` (yalnız görünür ±1 hücre kurulur, sayfa numarası, geçerli sayfa vurgulu, tıkla → o sayfa), `PropPanel` (çift tık → yazma kutusu, Enter/odak kaybı uygular, Escape bırakır; seçenek satırı tek tıkla `PopupWindow`; renk satırı çift tık → `FillColor`/`StrokeColor`), `Splitter` (sürükle; özellik 180–640, küçük resim 124–310 px; saklanmaz).
 - `slintapp.rs`: `side_panels` (`thumbnails`: `StripState<Image>` + `thumbs::visible_rows`, geçerli sayfaya kayma `arrived`; `properties`: satırlar yalnız değişince yazılır, yazılırken kutu yeniden kurulmaz).
 - **Elle denendi (pencere görüntüsüyle, debug exe):** Edit kipinde özellik listesi, Width çift tık → 200 Enter, Rotation seçeneği 90°, Escape, ayırıcı sürükleme, 40 sayfalık belgede küçük resimlerin kaydırılması ve Ctrl+End'de geçerli sayfaya kayması, F3 ile gizleme.
-- **Kalanlar:** özellik gruplarını daralt/aç (egui'de vardı; Slint'te yok), küçük resim çizimi bütçesiz (görünür hücrelerin hepsi bir seferde), renk penceresi S5'te.
+- Özellik grupları başlığa tıklayınca daralır/açılır (2026-10-25, `PropertyState::toggle`, `GroupId`; seçim değişse de daraltılmış kalır). Liste Python renklerinde (beyaz, dönüşümlü `#f6f6f6`, başlık `#ececec`, yazılan satır `#cce4f7`). Gözle denenmedi.
+- **Kalanlar:** küçük resim çizimi bütçesiz (görünür hücrelerin hepsi bir seferde), renk penceresi S5'te.
 
 ### S5 durumu
 - `dialogform.rs` (egui'siz, `tests/dialogform.rs`): soru pencereleri **veri** olarak (`Form`/`Field`/`Id`/`Kind`); `form_of(ctl)` ne gösterileceğini, `handle(ctl, Event)` kişinin yaptığını durumu bozmadan uygular (cevaplar yine `answer_*`). Uzun notlar `wrap_text` ile satırlara bölünür (Slint listede sarmalı metnin yüksekliğini bilemiyor).

@@ -1750,6 +1750,7 @@ fn prop_line(line: &Line) -> PropLine {
             slint::Color::from_rgb_u8(byte(colour.r), byte(colour.g), byte(colour.b))
         }),
         editing: line.editing,
+        folded: line.folded,
     }
 }
 
@@ -1760,7 +1761,11 @@ fn prop_clicked(window: &MainWindow, state: &mut State, line: i32) -> bool {
         return false;
     };
     let groups = state.ctl.shell.properties();
-    let offered = panelstate::row_at(&groups, line).and_then(|row| {
+    if state.props.toggle(&groups, line) {
+        properties(window, state);
+        return false;
+    }
+    let offered = state.props.row_at(&groups, line).and_then(|row| {
         let (prop, edit) = (row.prop?, row.edit.as_ref()?);
         let choices = panelstate::choices(row, edit);
         (!choices.is_empty()).then_some((prop, choices))
@@ -1787,7 +1792,7 @@ fn prop_double(window: &MainWindow, state: &mut State, line: i32) {
         return;
     };
     let groups = state.ctl.shell.properties();
-    let Some(row) = panelstate::row_at(&groups, line) else {
+    let Some(row) = state.props.row_at(&groups, line) else {
         return;
     };
     match (row.prop, &row.edit) {

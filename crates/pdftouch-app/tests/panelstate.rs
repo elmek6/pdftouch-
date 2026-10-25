@@ -3,7 +3,7 @@
 use pdftouch_app::panelstate::{
     LineKind, PER_FRAME, PropertyState, StripState, choices, parse_number, row_at,
 };
-use pdftouch_app::shell::{Edit, Group, Position, Prop, Row, Shell, Value};
+use pdftouch_app::shell::{Edit, Group, GroupId, Position, Prop, Row, Shell, Value};
 use pdftouch_core::pagerange::PageSize;
 
 fn row(edit: Edit, value: Value, shown: &str) -> Row {
@@ -164,10 +164,12 @@ fn the_groups_become_a_flat_list_with_the_row_being_typed_in_marked() {
     info.edit = None;
     let groups = vec![
         Group {
+            id: GroupId::Page,
             title: "Page",
             rows: vec![typed.clone(), picked],
         },
         Group {
+            id: GroupId::Appearance,
             title: "Look",
             rows: vec![colour, info],
         },
@@ -201,4 +203,39 @@ fn the_groups_become_a_flat_list_with_the_row_being_typed_in_marked() {
         lines.iter().map(|line| line.editing).collect::<Vec<_>>(),
         [false, true, false, false, false, false]
     );
+}
+
+#[test]
+fn a_heading_folds_its_group_and_the_lines_below_move_up() {
+    let typed = row(Edit::Number, Value::Number(5.0), "5 mm");
+    let mut info = typed.clone();
+    info.prop = None;
+    info.edit = None;
+    let groups = vec![
+        Group {
+            id: GroupId::Page,
+            title: "Page",
+            rows: vec![typed.clone(), typed.clone()],
+        },
+        Group {
+            id: GroupId::Appearance,
+            title: "Look",
+            rows: vec![info],
+        },
+    ];
+    let mut state = PropertyState::new();
+    assert!(!state.toggle(&groups, 1), "a row is no heading");
+    assert!(state.toggle(&groups, 0));
+    let lines = state.lines(&groups);
+    assert_eq!(lines.len(), 3, "two headings and the unfolded row");
+    assert!(lines.first().is_some_and(|line| line.folded));
+    assert!(
+        state.row_at(&groups, 1).is_none(),
+        "line 1 is now the second heading"
+    );
+    assert_eq!(state.row_at(&groups, 2), groups[1].rows.first());
+    assert!(state.toggle(&groups, 1), "the second heading moved up");
+    assert_eq!(state.lines(&groups).len(), 2);
+    assert!(state.toggle(&groups, 0));
+    assert_eq!(state.lines(&groups).len(), 4, "unfolded again");
 }

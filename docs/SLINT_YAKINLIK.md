@@ -43,7 +43,7 @@ Python klasörü yalnızca **okunur**.
 | Y9 | Sol belge listesi / panel zemini | `#e9edf2`, sağ çizgi `#c4ccd6`, öğe 6 px, seçili beyaz + sol 3 px `#3399ff` | panel kabuğu (S4 ile çakışabilir → yalnızca renk) | bitti (yalnız renk, dikey liste zemini) |
 | Y10 | Durum çubuğu | `#f0f0f0`, üst çizgi `#d4d4d4`, öğeler kenarsız | `status_bar`, `BarButton` | bitti (ikonlu sayfa okları, 12 px yazı; sayfa kutusu/zoom kutusu biçimi Python gibi değil: Slint LineEdit) |
 | Y11 | Bul çubuğu | `#f7f3d8`, üst çizgi `#d6cf9c` | yok (Slint'te bul çubuğu S4+) → yalnızca not | not |
-| Y12 | Ağaç/tablo (özellik listesi) | beyaz, dönüşümlü `#f6f6f6`, seçili `#cce4f7`, başlık `#ececec` | S4 | ertelendi |
+| Y12 | Ağaç/tablo (özellik listesi) | beyaz, dönüşümlü `#f6f6f6`, seçili `#cce4f7`, başlık `#ececec` | S4 | bitti (2026-10-25, `Colors.tree*`; gözle denenmedi) |
 | Y13 | Yazı tipi ve boyutu | Fusion/Windows varsayılanı (Segoe UI 9 pt); Slint'te aynı aile ve boyut | `MainWindow` default-font | bitti (Segoe UI, 12 px) |
 | Y14 | Sağ tık menüsü | Python `Add Graphics`/`Add Image` alt menüleri, sıra ve ikonlar | üretilmiş menü bloğu | bitti (sıra Python gibi: Properties satırı eklendi, Edit Object pano grubundan sonra; menu.rs ortak liste, egui da aynı) |
 | Y15 | İpuçları | Python'un `QuickTipStyle` (hızlı ipucu) gecikmesi ve biçimi | `HoverTip` | bitti (150 ms) |

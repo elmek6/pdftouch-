@@ -12,7 +12,7 @@ use pdftouch_core::editor::Rgb as DocColor;
 use pdftouch_doc::PageVersion;
 
 use crate::printjob::Raster;
-use crate::shell::{Edit, Group, Prop, Row, Shell, TEXT_MODES, Value};
+use crate::shell::{Edit, Group, GroupId, Prop, Row, Shell, TEXT_MODES, Value};
 use crate::thumbs;
 
 /// How many thumbnails are drawn in one frame, so scrolling a long document stays smooth.
@@ -169,6 +169,8 @@ pub struct PropertyState {
     /// The row being typed in, if any.
     pub editing: Option<Editing>,
     context: Option<Context>,
+    // the groups shown by their heading alone; kept across selections, like egui's
+    folded: Vec<GroupId>,
 }
 
 impl PropertyState {
@@ -276,6 +278,8 @@ pub struct Line {
     pub numeric: bool,
     /// The row is being typed in.
     pub editing: bool,
+    /// A heading whose rows are hidden.
+    pub folded: bool,
 }
 
 impl PropertyState {
@@ -283,6 +287,7 @@ impl PropertyState {
     pub fn lines(&self, groups: &[Group]) -> Vec<Line> {
         let mut lines = Vec::new();
         for group in groups {
+            let folded = self.folded.contains(&group.id);
             lines.push(Line {
                 kind: LineKind::Header,
                 label: group.title.to_owned(),
@@ -292,7 +297,11 @@ impl PropertyState {
                 prop: None,
                 numeric: false,
                 editing: false,
+                folded,
             });
+            if folded {
+                continue;
+            }
             for row in &group.rows {
                 let kind = match (&row.prop, &row.edit) {
                     (Some(_), Some(Edit::Rotation | Edit::Mode | Edit::Choice(_))) => {
@@ -311,23 +320,57 @@ impl PropertyState {
                     prop: row.prop,
                     numeric: matches!(row.edit, Some(Edit::Number)),
                     editing: row.prop.is_some_and(|prop| self.is_editing(prop)),
+                    folded: false,
                 });
             }
         }
         lines
     }
+
+    /// The row behind line `line` of the list [`PropertyState::lines`] makes, if it is a row.
+    pub fn row_at<'a>(&self, groups: &'a [Group], line: usize) -> Option<&'a Row> {
+        rows_at(groups, &self.folded, line)
+    }
+
+    /// A click on line `line`: a heading folds or unfolds its group. Gives whether it was one.
+    pub fn toggle(&mut self, groups: &[Group], line: usize) -> bool {
+        let mut start = 0;
+        for group in groups {
+            let folded = self.folded.contains(&group.id);
+            if start == line {
+                if folded {
+                    self.folded.retain(|id| *id != group.id);
+                } else {
+                    self.folded.push(group.id);
+                }
+                return true;
+            }
+            start += 1 + if folded { 0 } else { group.rows.len() };
+        }
+        false
+    }
 }
 
-/// The row behind line `line` of the flat list [`PropertyState::lines`] makes, if it is a row.
+/// The row behind line `line` of the flat list [`PropertyState::lines`] makes when no group is
+/// folded, if it is a row.
 pub fn row_at(groups: &[Group], line: usize) -> Option<&Row> {
+    rows_at(groups, &[], line)
+}
+
+fn rows_at<'a>(groups: &'a [Group], folded: &[GroupId], line: usize) -> Option<&'a Row> {
     let mut start = 0;
     for group in groups {
-        // the heading is line `start`, the rows follow it
+        // the heading is line `start`, the rows (unless folded) follow it
         let first = start + 1;
-        if (first..first + group.rows.len()).contains(&line) {
+        let shown = if folded.contains(&group.id) {
+            0
+        } else {
+            group.rows.len()
+        };
+        if (first..first + shown).contains(&line) {
             return group.rows.get(line - first);
         }
-        start = first + group.rows.len();
+        start = first + shown;
     }
     None
 }
