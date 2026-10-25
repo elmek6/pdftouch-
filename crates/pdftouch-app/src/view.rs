@@ -21,6 +21,19 @@ pub enum Fit {
     Page,
 }
 
+impl Fit {
+    /// Both, in the order the zoom list shows them.
+    pub const ALL: [Fit; 2] = [Fit::Width, Fit::Page];
+
+    /// The name in the zoom list (and what can be typed in the zoom box).
+    pub fn label(self) -> &'static str {
+        match self {
+            Fit::Width => "Fit width",
+            Fit::Page => "Fit page",
+        }
+    }
+}
+
 /// Half the size of a selection handle, in pixels.
 pub const HANDLE: f64 = 3.0;
 /// How far from a handle's centre it can still be grabbed, in pixels.

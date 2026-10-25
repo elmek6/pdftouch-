@@ -1405,7 +1405,8 @@ export component MainWindow inherits Window {
     in-out property <string> page-box;
     in property <string> page-count: "/ 0";
     in property <[ToolItem]> page-steps;
-    in property <string> zoom-label: "100%";
+    // what the zoom box shows (the zoom, or what is being typed)
+    in-out property <string> zoom-box: "100%";
     // where the pointer is on the page, in points
     in property <string> coord-label;
     in property <bool> continuous;
@@ -1413,6 +1414,7 @@ export component MainWindow inherits Window {
     in property <[string]> zoom-steps;
     in property <[ToolItem]> zoom-fits;
     callback page-submit();
+    callback zoom-submit();
     callback zoom-picked(int);
     callback fit-picked(int);
     callback page-step(int);
@@ -1441,7 +1443,7 @@ export component MainWindow inherits Window {
     callback unsaved-answered(UnsavedAnswer);
     // key text, control, shift, alt, a text box has the keyboard -> handled
     callback key(string, bool, bool, bool, bool) -> bool;
-    out property <bool> typing: find-edit.has-focus || page-edit.has-focus || root.prop-typing;
+    out property <bool> typing: find-edit.has-focus || page-edit.has-focus || zoom-edit.has-focus || root.prop-typing;
     // the keyboard goes back to the window's own keys (after a box was left)
     public function focus-keys() {
         key-scope.focus();
@@ -2634,6 +2636,8 @@ export component MainWindow inherits Window {
 
                     for step[index] in root.page-steps: BarButton {
                         visible: index < 2;
+                        // a hidden cell keeps its place in a layout unless it has no width
+                        width: index < 2 ? 24px : 0px;
                         icon: step.icon;
                         text: step.label;
                         tip: step.tip;
@@ -2662,6 +2666,8 @@ export component MainWindow inherits Window {
 
                     for step[index] in root.page-steps: BarButton {
                         visible: index >= 2;
+                        // a hidden cell keeps its place in a layout unless it has no width
+                        width: index >= 2 ? 24px : 0px;
                         icon: step.icon;
                         text: step.label;
                         tip: step.tip;
@@ -2672,12 +2678,30 @@ export component MainWindow inherits Window {
                         }
                     }
 
+                    zoom-edit := LineEdit {
+                        width: 64px;
+                        enabled: root.has-document;
+                        horizontal-alignment: center;
+                        text <=> root.zoom-box;
+                        accepted => {
+                            root.zoom-submit();
+                        }
+                    }
+
                     BarButton {
-                        text: root.zoom-label;
                         tip: "Zoom";
                         enabled: root.has-document;
+                        width: 18px;
+                        y: (parent.height - self.height) / 2;
                         clicked => {
                             zoom-list.show();
+                        }
+                        // the drop-down arrow (the font has no arrow character)
+                        Path {
+                            width: 8px;
+                            height: 5px;
+                            commands: "M 0 0 L 8 0 L 4 5 Z";
+                            fill: root.has-document ? Colors.text : Colors.text-disabled;
                         }
                     }
                 }

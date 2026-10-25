@@ -110,6 +110,14 @@ impl<T> StripState<T> {
         );
     }
 
+    /// Whether the page's thumbnail is drawn for the page as it is now (a page that is not
+    /// there owes nothing either).
+    pub fn is_fresh(&self, shell: &Shell, page: usize) -> bool {
+        shell
+            .thumbnail_key(page)
+            .is_none_or(|key| self.drawn.get(&page).is_some_and(|thumb| thumb.key == key))
+    }
+
     /// The thumbnail of a page, once drawn.
     pub fn get(&self, page: usize) -> Option<&Thumb<T>> {
         self.drawn.get(&page)

@@ -24,7 +24,7 @@ use crate::icons::{self, IconSize};
 use crate::keymap;
 use crate::marks::{self, MarkKind};
 use crate::menu::{EDIT_BAR, Entry, STANDARD_BAR, VIEW_BAR};
-use crate::panelstate::{self, Choice, Line, LineKind, PropertyState, StripState};
+use crate::panelstate::{self, Choice, Line, LineKind, PER_FRAME, PropertyState, StripState};
 use crate::printjob::Raster;
 use crate::render::library_error;
 use crate::shell::{Edit, Mode, Prop, Tool};
@@ -134,6 +134,8 @@ struct State {
     /// The cells of the thumbnail strip as the window has them, and what each was written from.
     thumb_rows: Rc<VecModel<ThumbSlot>>,
     thumb_sigs: Vec<ThumbSig>,
+    /// Whether thumbnails in view are still to be drawn (a few a tick, so scrolling stays smooth).
+    thumbs_owed: bool,
     /// The property list's editing state, and the lines the window has.
     props: PropertyState,
     prop_lines: Vec<Line>,
@@ -187,6 +189,7 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
         thumbs: StripState::new(),
         thumb_rows: Rc::new(VecModel::default()),
         thumb_sigs: Vec::new(),
+        thumbs_owed: false,
         props: PropertyState::new(),
         prop_lines: Vec::new(),
         choice: None,
@@ -216,7 +219,8 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
     if let Ok(mut state) = state.try_borrow_mut() {
         sync(&window, &mut state);
     }
-    // a print job under way prints one sheet a tick, so that its window can be answered
+    // a print job under way prints one sheet a tick, so that its window can be answered;
+    // thumbnails still owed are drawn a few a tick
     let ticker = slint::Timer::default();
     {
         let (weak, state) = (window.as_weak(), Rc::clone(&state));
@@ -230,6 +234,8 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
                 if state.ctl.printing.is_some() {
                     state.ctl.step_print();
                     sync(&window, &mut state);
+                } else if state.thumbs_owed {
+                    thumbnails(&window, &mut state);
                 }
             },
         );
@@ -386,11 +392,26 @@ fn wire(window: &MainWindow, state: &Rc<RefCell<State>>) {
         let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
             return;
         };
-        match index {
-            0 => state.fit = Some(Fit::Width),
-            1 => state.fit = Some(Fit::Page),
-            _ => {}
+        if let Some(fit) = usize::try_from(index)
+            .ok()
+            .and_then(|index| Fit::ALL.get(index))
+        {
+            state.fit = Some(*fit);
         }
+        sync(&window, &mut state);
+    });
+
+    let (state_for, weak) = (Rc::clone(state), window.as_weak());
+    window.on_zoom_submit(move || {
+        let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
+            return;
+        };
+        let text = window.get_zoom_box();
+        if let Some(fit) = state.ctl.submit_zoom_box(&text) {
+            state.fit = Some(fit);
+        }
+        // Enter leaves the box, so that it shows the zoom again
+        window.invoke_focus_keys();
         sync(&window, &mut state);
     });
 
@@ -1381,17 +1402,20 @@ fn status_bar(window: &MainWindow, state: &mut State) {
     })
     .collect();
     window.set_page_steps(ModelRc::new(VecModel::from(steps)));
-    window.set_zoom_label(state.ctl.zoom_label().into());
+    // the zoom box too, except while it is being typed in
+    if !window.get_typing() {
+        window.set_zoom_box(state.ctl.zoom_label().into());
+    }
     window.set_continuous(state.ctl.checked(Action::ContinuousScrolling) == Some(true));
     let percents: Vec<SharedString> = ZOOM_STEPS
         .iter()
         .map(|percent| SharedString::from(format!("{percent}%")))
         .collect();
     window.set_zoom_steps(ModelRc::new(VecModel::from(percents)));
-    let fits: Vec<ToolItem> = ["Fit width", "Fit page"]
+    let fits: Vec<ToolItem> = Fit::ALL
         .into_iter()
-        .map(|label| ToolItem {
-            label: label.into(),
+        .map(|fit| ToolItem {
+            label: fit.label().into(),
             ..ToolItem::default()
         })
         .collect();
@@ -1619,6 +1643,7 @@ fn thumbnails(window: &MainWindow, state: &mut State) {
         window.set_thumbs_strip_height(0.0);
         state.thumb_rows.set_vec(Vec::new());
         state.thumb_sigs.clear();
+        state.thumbs_owed = false;
         return;
     };
     let row = thumbs::row_height();
@@ -1635,10 +1660,11 @@ fn thumbnails(window: &MainWindow, state: &mut State) {
     }
     let seen = thumbs::visible_rows(count, row, offset, height);
     let near = seen.start.saturating_sub(1)..(seen.end + 1).min(count);
-    let mut budget = near.len();
-    let mut rows = Vec::new();
-    let mut sigs = Vec::new();
-    for page in near {
+    // the pages in view first, then the one either side
+    let mut order: Vec<usize> = seen.clone().collect();
+    order.extend(near.clone().filter(|page| !seen.contains(page)));
+    let mut budget = PER_FRAME;
+    for page in order {
         state
             .thumbs
             .refresh(&mut state.ctl.shell, page, &mut budget, |raster| {
@@ -1649,6 +1675,13 @@ fn thumbnails(window: &MainWindow, state: &mut State) {
                 );
                 Image::from_rgb8(buffer)
             });
+    }
+    state.thumbs_owed = near
+        .clone()
+        .any(|page| !state.thumbs.is_fresh(&state.ctl.shell, page));
+    let mut rows = Vec::new();
+    let mut sigs = Vec::new();
+    for page in near {
         let drawn = state.thumbs.get(page);
         let size = state.thumbs.size_of(page);
         sigs.push((page, page == current, drawn.is_some(), size));

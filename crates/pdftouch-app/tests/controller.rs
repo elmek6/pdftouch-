@@ -175,6 +175,24 @@ fn the_zoom_list_sets_the_zoom_and_names_it() {
 }
 
 #[test]
+fn the_zoom_box_takes_a_percentage_or_a_fit_and_ignores_the_rest() {
+    let mut ctl = controller();
+    ctl.perform(Action::New);
+    assert_eq!(ctl.submit_zoom_box(" 150% "), None);
+    assert_eq!(ctl.zoom_label(), "150%");
+    assert_eq!(ctl.submit_zoom_box("62,5"), None);
+    assert_eq!(ctl.zoom_label(), "62%");
+    ctl.submit_zoom_box("lots");
+    ctl.submit_zoom_box("NaN");
+    ctl.submit_zoom_box("inf");
+    assert_eq!(ctl.zoom_label(), "62%");
+    ctl.submit_zoom_box("100000");
+    assert_eq!(ctl.zoom_label(), "400%");
+    assert_eq!(ctl.submit_zoom_box("fit page"), Some(Fit::Page));
+    assert_eq!(ctl.submit_zoom_box("Fit width"), Some(Fit::Width));
+}
+
+#[test]
 fn a_held_paste_chord_pastes_once_and_a_text_box_keeps_the_keys() {
     let mut ctl = controller();
     ctl.perform(Action::New);

@@ -329,6 +329,26 @@ impl Controller {
         self.shell.set_zoom(f64::from(percent) / 100.0);
     }
 
+    /// Enter in the zoom box: a fit by its name (handed back, since only the window knows its
+    /// room) or a percentage such as `150`, `150%` or `62,5`; anything else is ignored and
+    /// the box shows the zoom again.
+    pub fn submit_zoom_box(&mut self, text: &str) -> Option<Fit> {
+        let text = text.trim();
+        if let Some(fit) = Fit::ALL
+            .into_iter()
+            .find(|fit| fit.label().eq_ignore_ascii_case(text))
+        {
+            return Some(fit);
+        }
+        let number = text.trim_end_matches('%').trim().replace(',', ".");
+        if let Ok(percent) = number.parse::<f64>()
+            && percent.is_finite()
+        {
+            self.shell.set_zoom(percent / 100.0);
+        }
+        None
+    }
+
     /// The page box shows the page we are on (called while it is not being typed in).
     pub fn sync_page_box(&mut self) {
         let page = self.shell.current().map_or(0, |open| open.page);

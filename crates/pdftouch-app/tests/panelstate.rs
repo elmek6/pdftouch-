@@ -37,6 +37,8 @@ fn the_strip_draws_a_few_thumbnails_a_frame_and_keeps_them() {
         "a blank sheet until it is drawn"
     );
 
+    assert!(!strip.is_fresh(&shell, 0), "owed until drawn");
+    assert!(strip.is_fresh(&shell, 5), "no such page, nothing owed");
     let mut budget = PER_FRAME;
     strip.refresh(&mut shell, 0, &mut budget, |raster| {
         (raster.width, raster.height)
@@ -46,6 +48,7 @@ fn the_strip_draws_a_few_thumbnails_a_frame_and_keeps_them() {
         assert_eq!(budget, PER_FRAME - 1);
         let drawn = strip.get(0).expect("the page is drawn");
         assert_eq!(drawn.size, drawn.image);
+        assert!(strip.is_fresh(&shell, 0));
         strip.refresh(&mut shell, 0, &mut budget, |_| panic!("drawn twice"));
         assert_eq!(budget, PER_FRAME - 1);
     }
