@@ -1380,6 +1380,8 @@ component FormDialog inherits Rectangle {
 
 export component MainWindow inherits Window {
     in property <string> window-title: "PDF Touch+";
+    // the title after the program's name, for the drawn title bar ("- [a.pdf]")
+    in property <string> caption-rest;
     title: window-title;
     // Python's look: Fusion with the system font, 9 pt = 12 px
     default-font-family: "Segoe UI";
@@ -2267,7 +2269,7 @@ export component MainWindow inherits Window {
 
                     // what is left: the document's title when the tabs are not here
                     Text {
-                        text: root.tabs.length > 0 && !root.tabs-vertical ? "" : root.window-title;
+                        text: root.tabs.length > 0 && !root.tabs-vertical ? "" : root.caption-rest;
                         vertical-alignment: center;
                         color: Colors.text-weak;
                         overflow: elide;

@@ -96,6 +96,8 @@ pub struct OpenDoc {
     selection: Vec<usize>,
     /// The picture file this document was made from, when it is one.
     pub image: Option<ImageSource>,
+    /// Whether the window has fitted it to its width yet (each document once, when first shown).
+    pub fitted: bool,
 }
 
 impl OpenDoc {
@@ -107,6 +109,7 @@ impl OpenDoc {
             zoom: 1.0,
             selection: Vec::new(),
             image: None,
+            fitted: false,
         }
     }
 

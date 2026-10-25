@@ -116,8 +116,6 @@ struct State {
     seen_page: Option<usize>,
     /// A Fit command waiting for the page area's size.
     fit: Option<Fit>,
-    /// How many documents were open when the last one was fitted to the window's width.
-    docs_fitted: usize,
     /// What the pointer is doing with the page.
     pointer: Pointer,
     /// The pointer shape the page asks for.
@@ -164,6 +162,20 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
     let mut ctl = Controller::new(Store::open());
     ctl.open_files(files);
     if let Some(saved) = ctl.shell.store().window() {
+        // a size stored on a larger screen, or while maximized, is cut to the work area; a
+        // window that nearly fills it starts in its corner rather than hanging off the screen
+        let area = crate::appicon::work_area();
+        let saved = match area {
+            Some((_, _, width, height)) => saved.fit_into((width, height)),
+            None => saved,
+        };
+        if let Some((left, top, width, height)) = area
+            && (saved.width > 0.9 * width || saved.height > 0.9 * height)
+        {
+            window
+                .window()
+                .set_position(slint::LogicalPosition::new(left, top));
+        }
         window
             .window()
             .set_size(slint::LogicalSize::new(saved.width, saved.height));
@@ -181,7 +193,6 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
         row_sigs: Vec::new(),
         seen_page: None,
         fit: None,
-        docs_fitted: 0,
         pointer: Pointer::new(),
         cursor: None,
         modifiers: Modifiers::default(),
@@ -891,16 +902,24 @@ fn carry_out(window: &MainWindow, state: &mut State) {
 /// Write the whole window again from what the controller says now.
 fn sync(window: &MainWindow, state: &mut State) {
     carry_out(window, state);
-    fit_page(window, state);
     state.ctl.open_wanted_dialogs();
     dialogs(window, state);
     if let Some(title) = state.ctl.new_title() {
+        // the drawn title bar names the program already
+        let rest = title
+            .strip_prefix(WINDOW_TITLE)
+            .unwrap_or(&title)
+            .trim_start();
+        window.set_caption_rest(rest.into());
         window.set_window_title(title.into());
     }
     colors(window, state);
     menu_bar(window, state);
     tab_strip(window, state);
     toolbars(window, state);
+    // the zoom fits the room left once the tabs, bars and panels have their say
+    panels_shown(window, state);
+    fit_page(window, state);
     status_bar(window, state);
     page(window, state);
     overlay(window, state);
@@ -910,14 +929,15 @@ fn sync(window: &MainWindow, state: &mut State) {
 
 /// A Fit command waits for the size of the page area, which is in the window.
 fn fit_page(window: &MainWindow, state: &mut State) {
-    // a document just opened is as wide as the window, as in the Python version; before the
-    // page area has a size this waits for the first layout
-    let open = state.ctl.shell.docs().len();
-    if window.get_area_width() > 0.0 {
-        if open > state.docs_fitted && state.fit.is_none() {
-            state.fit = Some(Fit::Width);
-        }
-        state.docs_fitted = open;
+    // a document is as wide as the window when first shown, as in the Python version (also
+    // the ones opened together behind it); before the page area has a size this waits for
+    // the first layout
+    if window.get_area_width() > 0.0
+        && let Some(open) = state.ctl.shell.current_mut()
+        && !std::mem::replace(&mut open.fitted, true)
+        && state.fit.is_none()
+    {
+        state.fit = Some(Fit::Width);
     }
     let Some(fit) = state.fit.take() else { return };
     let Some(facts) = state.ctl.shell.facts() else {
@@ -1661,11 +1681,15 @@ fn page(window: &MainWindow, state: &mut State) {
 
 /// The thumbnails on the right and the property list on the left, while a document is open.
 fn side_panels(window: &MainWindow, state: &mut State) {
+    thumbnails(window, state);
+    properties(window, state);
+}
+
+/// Which side panels take room from the page.
+fn panels_shown(window: &MainWindow, state: &State) {
     let open = state.ctl.shell.current().is_some();
     window.set_thumbs_shown(open && state.ctl.show_thumbs);
     window.set_props_shown(open && state.ctl.show_props && state.ctl.shell.mode() == Mode::Edit);
-    thumbnails(window, state);
-    properties(window, state);
 }
 
 /// The cells of the thumbnail strip in or near view, drawn if they are not yet; the strip

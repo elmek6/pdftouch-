@@ -1,4 +1,5 @@
-//! The program's icon for the title bar, and the system menu behind it.
+//! The program's icon for the title bar, the system menu behind it, and the screen's work
+//! area the window is fitted into.
 //!
 //! Slint reads no `.ico` files, so the title bar's picture is taken out of the icon file the
 //! executable carries (`assets/app/pdftouch.ico`, the Python edition's program icon): a
@@ -107,6 +108,48 @@ pub fn show_system_menu(window: &slint::Window) {
 /// Without Windows there is no system menu.
 #[cfg(not(windows))]
 pub fn show_system_menu(_window: &slint::Window) {}
+
+/// The primary screen's work area (without the task bar) in points: left, top, width, height.
+#[cfg(windows)]
+pub fn work_area() -> Option<(f32, f32, f32, f32)> {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::Graphics::Gdi::{GetDC, GetDeviceCaps, LOGPIXELSX, ReleaseDC};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETWORKAREA, SystemParametersInfoW};
+    let mut area = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    // SAFETY: the calls only fill the rectangle given and read the screen's dots per inch;
+    // the screen's device context is released again.
+    let dpi = unsafe {
+        if SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut area).cast(), 0) == 0 {
+            return None;
+        }
+        let screen = GetDC(std::ptr::null_mut());
+        if screen.is_null() {
+            return None;
+        }
+        let dpi = GetDeviceCaps(screen, LOGPIXELSX as i32);
+        ReleaseDC(std::ptr::null_mut(), screen);
+        dpi
+    };
+    let scale = if dpi > 0 { dpi as f32 / 96.0 } else { 1.0 };
+    let point = |value: i32| value as f32 / scale;
+    Some((
+        point(area.left),
+        point(area.top),
+        point(area.right - area.left),
+        point(area.bottom - area.top),
+    ))
+}
+
+/// Without Windows the work area is not known.
+#[cfg(not(windows))]
+pub fn work_area() -> Option<(f32, f32, f32, f32)> {
+    None
+}
 
 #[cfg(test)]
 mod tests {

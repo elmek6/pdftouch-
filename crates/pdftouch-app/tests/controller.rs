@@ -3,7 +3,7 @@
 
 use pdftouch_app::action::Action;
 use pdftouch_app::controller::{Answer, CloseTarget, Controller, Dialog, Effect};
-use pdftouch_app::store::Store;
+use pdftouch_app::store::{Store, WindowState};
 use pdftouch_app::theme::ThemeKind;
 use pdftouch_app::view::Fit;
 
@@ -118,6 +118,31 @@ fn a_command_whose_stage_is_to_come_says_so_instead_of_failing() {
         ctl.perform(action);
         assert!(ctl.shell.status().contains("comes with stage"));
     }
+}
+
+#[test]
+fn a_stored_window_is_cut_to_the_screen_it_opens_on() {
+    let stored = WindowState {
+        width: 1920.0,
+        height: 996.0,
+        maximized: true,
+    };
+    let fitted = stored.fit_into((1280.0, 680.0));
+    assert_eq!(
+        (fitted.width, fitted.height, fitted.maximized),
+        (1280.0, 680.0, true)
+    );
+    // never below the window's minimum, and an unknown or broken room changes nothing
+    let tiny = stored.fit_into((300.0, 200.0));
+    assert_eq!((tiny.width, tiny.height), WindowState::MIN);
+    assert_eq!(stored.fit_into((f32::NAN, 0.0)), stored);
+    // a window that fits stays as it is
+    let small = WindowState {
+        width: 900.0,
+        height: 600.0,
+        maximized: false,
+    };
+    assert_eq!(small.fit_into((1920.0, 1040.0)), small);
 }
 
 #[test]

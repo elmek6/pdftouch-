@@ -57,15 +57,20 @@ temizlendi; `SLINT_YAKINLIK.md` (görsel yakınlık yan dalı, birleşti) buraya
   (Python `show_find`, `Shell::find_seed`). Arama Python'la karşılaştırıldı
   (`tools/karsilastir_arama.py`, Türkçe i ve `a|ab` sözcük sınırı düzeltildi).
 - **Gözle denendi (2026-10-25):** bul çubuğu + seçenekleri, Esc, koyu tema (başlık, sekme, menü,
-  ikonlar, özellik listesi, bul çubuğu), özellik grubu daraltma + oklar, dönüşümlü satırlar.
+  ikonlar, özellik listesi, bul çubuğu), özellik grubu daraltma + oklar, dönüşümlü satırlar;
+  Ctrl+Tab, dikey sekme, Ctrl+F'nin seçili metni alması (çubuk zaten açıksa almaz, Python gibi),
+  büyüt/geri al düğmesi. Bu turda düzeltilen: dikey sekmede başlıkta "PDF Touch+" iki kezdi;
+  birlikte açılan belgelerden yalnızca sonuncusu genişliğe sığıyordu (`OpenDoc::fitted`);
+  sığdırma sekme/panel yerleşmeden hesaplanıyordu (dikey sekmede sayfa taşıyordu); kayıtlı
+  pencere boyutu çalışma alanına kırpılıyor (`WindowState::fit_into`, geri alınca ekrandan taşıyordu).
 
 ## Kalan işler (kolaydan zora)
 
-1. **Pencerede gözle deneme turu** (kalanlar): dikey sekme, küçült / kenardan boyut / Windows
-   snap / çift tıkla büyüt, sürükle-bırak, Go to odak, Ctrl+Tab, hover/pasif durumlar, yazdırma
-   önizlemesinde sürükleme (Auto-Center kapalı), gerçek yazdırma, Ctrl+F'nin seçili metni alması
-   (testli, pencerede denenmedi). Not: `SetCursorPos` ile hover artık tetikleniyor (ipucu ve
-   Open'ın bekleme listesi çıktı).
+1. **Pencerede gözle deneme turu** (kalanlar): küçült / kenardan boyut / Windows snap, başlığa
+   **çift tıkla büyüt** (sentetik tıkla güvenilmez sonuç: `WindowMoveArea` ilk basışta pencere
+   taşımayı başlatıyor, ikinci tık bazen bir sonraki olaya kadar işlenmiyor gibi; elle denenmeli),
+   sürükle-bırak, Go to odak, hover/pasif durumlar, yazdırma önizlemesinde sürükleme (Auto-Center
+   kapalı), gerçek yazdırma. Not: `SetCursorPos` ile hover tetikleniyor.
 2. **Yüksek DPI:** küçük resimler artık ekran ölçeğinde çiziliyor (`StripState::set_density`,
    `Shell::thumbnail_at`; 2026-10-25, testli, pencerede gözle denenmedi). Gizli öğenin yer kaplaması
    (`visible: false` ama `width` duruyor) başka yerde varsa `width: 0` düzeltmesi.
@@ -80,7 +85,11 @@ temizlendi; `SLINT_YAKINLIK.md` (görsel yakınlık yan dalı, birleşti) buraya
    cümleleri), `lib.rs` belge yorumu; `DURUM.md` Maliyet (satır, derleme süresi, exe, RAM);
    `Derle.bat` baştan sona, program elle denenir; `main`'e birleştirme **kullanıcı onayıyla**.
 
-**Devir notu (2026-10-25 gece, ikinci 60 dk'lık oturum):** `12a3f73` Open bekleme listesi,
+**Devir notu (2026-10-25 gece, üçüncü oturum):** dikey sekme, Ctrl+Tab, Ctrl+F seçili metin,
+büyüt düğmesi denendi; dört düzeltme tek commit'te (yukarıda "Gözle denendi"). Kalan iş 1'in
+kalanından devam.
+
+**Önceki devir notu (ikinci 60 dk'lık oturum):** `12a3f73` Open bekleme listesi,
 `750df90` arama karşılaştırması + Türkçe i + sözcük sınırı, `8d73e09` ağaç okları + koyu "No
 matches", son commit Ctrl+F seçili metin. Yeni agent için önerilen sıra:
 1. Kalan iş 1'in kalanları (yukarıda). Pencere deneme aracı aşağıda; ipucu: menüler ayrı OS

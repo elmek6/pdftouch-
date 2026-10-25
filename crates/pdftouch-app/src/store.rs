@@ -154,6 +154,23 @@ impl WindowState {
     pub const MIN: (f32, f32) = (640.0, 420.0);
     /// The largest size believed; a stored size beyond it is a damaged one.
     pub const MAX: f32 = 20_000.0;
+
+    /// The same window no larger than `room` (the screen's work area, or a smaller screen
+    /// than the one it was closed on), and never smaller than `MIN`.
+    pub fn fit_into(self, room: (f32, f32)) -> Self {
+        let fit = |value: f32, room: f32, least: f32| {
+            if room.is_finite() && room > 0.0 {
+                value.min(room).max(least)
+            } else {
+                value
+            }
+        };
+        Self {
+            width: fit(self.width, room.0, Self::MIN.0),
+            height: fit(self.height, room.1, Self::MIN.1),
+            ..self
+        }
+    }
 }
 
 impl Store {
