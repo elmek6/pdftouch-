@@ -260,6 +260,31 @@ component ToolButton inherits Rectangle {
         }
     }
 
+    // Python's HOVER_MENU_DELAY: resting on a button with a list opens the list; a press or
+    // leaving cancels, and it opens once per visit
+    property <bool> rested;
+    Timer {
+        interval: 600ms;
+        running: item.menu && item.enabled && touch.has-hover && !touch.pressed && !root.rested;
+        triggered => {
+            root.rested = true;
+            root.arrow(root.absolute-position.x, root.absolute-position.y + root.height);
+        }
+    }
+
+    changed has-hover-any => {
+        if (!root.has-hover-any) {
+            root.rested = false;
+        }
+    }
+    property <bool> has-hover-any: touch.has-hover;
+    changed pressed-any => {
+        if (root.pressed-any) {
+            root.rested = true;
+        }
+    }
+    property <bool> pressed-any: touch.pressed;
+
     if item.menu: Rectangle {
         x: root.width - root.arrow-width;
         width: root.arrow-width;
