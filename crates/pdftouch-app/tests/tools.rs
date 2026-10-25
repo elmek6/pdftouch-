@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use pdftouch_app::shell::{NewText, Shell, TextStyle, Tool};
+use pdftouch_app::shell::{Mode, NewText, Shell, TextStyle, Tool};
 use pdftouch_core::editor::Rgb;
 use pdftouch_core::insert::Point;
 use pdftouch_core::pagerange::PageSize;
@@ -188,4 +188,25 @@ fn a_font_file_that_is_not_a_font_is_refused() {
         "the same font is not listed twice"
     );
     assert_eq!(shell.font_faces().len(), 1);
+}
+
+#[test]
+fn ctrl_f_starts_from_the_one_selected_line_of_text_in_edit_mode() {
+    let mut shell = shell_with_font("seed");
+    let new = text(&mut shell, "AB BA", 20.0);
+    shell
+        .add_text(Point::new(100.0, 700.0), &new)
+        .expect("text");
+    if !shell.editable() {
+        eprintln!("pdfium.dll yok, bu test atlandi (vendor/pdfium.dll)");
+        return;
+    }
+    shell.set_mode(Mode::View);
+    shell.select(&[0]);
+    assert_eq!(shell.find_seed(), None, "View mode seeds nothing");
+    shell.set_mode(Mode::Edit);
+    shell.select(&[0]);
+    assert_eq!(shell.find_seed().as_deref(), Some("AB BA"));
+    shell.select(&[]);
+    assert_eq!(shell.find_seed(), None, "nothing selected");
 }

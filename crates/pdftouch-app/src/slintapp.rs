@@ -1398,6 +1398,13 @@ fn toolbars(window: &MainWindow, state: &mut State) {
         .into(),
     );
     if std::mem::take(&mut state.ctl.focus_find) {
+        let seed = state.ctl.find_seed.take();
+        if let Some(seed) = seed.filter(|_| !window.get_find_bar_shown()) {
+            window.set_find_text(seed.as_str().into());
+            state.ctl.find_text = seed;
+            state.ctl.find_options = find_options(window);
+            state.ctl.submit_find(false);
+        }
         window.invoke_focus_find();
     }
 }

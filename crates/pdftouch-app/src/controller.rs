@@ -261,6 +261,8 @@ pub struct Controller {
     pub focus_page_box: bool,
     /// Whether the search box is to take the keyboard (Ctrl+F).
     pub focus_find: bool,
+    /// What Ctrl+F puts in the search box when the find bar is not open yet.
+    pub find_seed: Option<String>,
     /// What is typed in the page box of the status bar.
     pub page_box: String,
     /// What is typed in the search box of the toolbar.
@@ -309,6 +311,7 @@ impl Controller {
             tabs_layout,
             focus_page_box: false,
             focus_find: false,
+            find_seed: None,
             page_box: String::new(),
             find_text: String::new(),
             find_options: FindOptions::default(),
@@ -850,7 +853,10 @@ impl Controller {
                 self.shell.set_mode(next);
                 self.effects.push(Effect::CancelPointer);
             }
-            Action::Find => self.focus_find = true,
+            Action::Find => {
+                self.find_seed = self.shell.find_seed();
+                self.focus_find = true;
+            }
             Action::FindNext => self.shell.find_step(1),
             Action::FindPrevious => self.shell.find_step(-1),
             Action::PageThumbnails => {

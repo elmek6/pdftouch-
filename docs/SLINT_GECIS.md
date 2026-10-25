@@ -52,22 +52,27 @@ temizlendi; `SLINT_YAKINLIK.md` (görsel yakınlık yan dalı, birleşti) buraya
   da araç çubuğu kutusuna yazınca açılır; yazarken 250 ms sonra arar; Regular expression / Match
   case / Whole words; "3 of 12", kırmızı "No matches"; Esc/✕ kapatır, vurgular silinir). Pencerede
   denendi. Y5 (çubuk altı `#d4d4d4`, ayırıcı `#c8c8c8`) zaten vardı. **Y7**: Open düğmesinde 11 px
-  ok (`ToolItem.menu`), tıklanınca Recent Files listesi; pencerede denendi.
+  ok (`ToolItem.menu`), tıklanınca Recent Files listesi; 600 ms bekleyince de açılır (Python
+  `HOVER_MENU_DELAY`). Ctrl+F, Edit kipinde seçili tek satırlık metin nesnesinin metnini arar
+  (Python `show_find`, `Shell::find_seed`). Arama Python'la karşılaştırıldı
+  (`tools/karsilastir_arama.py`, Türkçe i ve `a|ab` sözcük sınırı düzeltildi).
+- **Gözle denendi (2026-10-25):** bul çubuğu + seçenekleri, Esc, koyu tema (başlık, sekme, menü,
+  ikonlar, özellik listesi, bul çubuğu), özellik grubu daraltma + oklar, dönüşümlü satırlar.
 
 ## Kalan işler (kolaydan zora)
 
-1. **Pencerede gözle deneme turu** (belge açık hâl fareyle büyük ölçüde denenmedi): özellik grubu
-   daraltma, dönüşümlü satırlar, koyu tema (ikonlar, başlık/menü/sekme renkleri), dikey sekme,
-   küçült / kenardan boyut / Windows snap / çift tıkla büyüt, sürükle-bırak, Find/Go to odak,
-   Ctrl+Tab, ipuçları (gerçek fareyle; sahte girdi hover'ı tetiklemiyor), hover/pasif durumlar,
-   yazdırma önizlemesinde sürükleme (Auto-Center kapalı), gerçek yazdırma.
+1. **Pencerede gözle deneme turu** (kalanlar): dikey sekme, küçült / kenardan boyut / Windows
+   snap / çift tıkla büyüt, sürükle-bırak, Go to odak, Ctrl+Tab, hover/pasif durumlar, yazdırma
+   önizlemesinde sürükleme (Auto-Center kapalı), gerçek yazdırma, Ctrl+F'nin seçili metni alması
+   (testli, pencerede denenmedi). Not: `SetCursorPos` ile hover artık tetikleniyor (ipucu ve
+   Open'ın bekleme listesi çıktı).
 2. **Yüksek DPI:** küçük resimler artık ekran ölçeğinde çiziliyor (`StripState::set_density`,
    `Shell::thumbnail_at`; 2026-10-25, testli, pencerede gözle denenmedi). Gizli öğenin yer kaplaması
    (`visible: false` ama `width` duruyor) başka yerde varsa `width: 0` düzeltmesi.
-3. **Görsel kalanlar (Python ölçütü):** Open düğmesinde fare bekleyince Recent listesinin kendiliğinden
-   açılması (Python `HOVER_MENU_DELAY`; okla açılma 2026-10-25'te yapıldı), bul çubuğu koyu tema
-   renkleri gözle denenmedi, durum çubuğu kutularının biçimi (Slint `LineEdit`),
+3. **Görsel kalanlar (Python ölçütü):** durum çubuğu kutularının biçimi (Slint `LineEdit`),
    başlık sekmelerinde klavye gezintisi, diyalogların Fusion görünümüyle karşılaştırılması.
+   Segoe UI'da olmayan karakterler (▸ ▾ gibi) Slint software renderer'da **hiç çizilmez**: ok
+   gerekiyorsa `Path` kullan (özellik ağacındakiler düzeltildi; başka yerde kaldıysa bakılmalı).
 4. **Bilinen Slint kısıtları (sapma):** seçili nesne çizgisi kesikli değil (`Rectangle` kesik kenar
    bilmez); sekme sürükle-sırala yok (egui'de de yoktu).
 5. **S7 kesme:** eşitlik listesi tamamsa egui ikilisi, `eframe` ve egui'li kod/testler silinir;
@@ -75,19 +80,16 @@ temizlendi; `SLINT_YAKINLIK.md` (görsel yakınlık yan dalı, birleşti) buraya
    cümleleri), `lib.rs` belge yorumu; `DURUM.md` Maliyet (satır, derleme süresi, exe, RAM);
    `Derle.bat` baştan sona, program elle denenir; `main`'e birleştirme **kullanıcı onayıyla**.
 
-**Devir notu (2026-10-25 akşam, 60 dk'lık oturum):** `a17141a` arama seçenekleri
-(`pdftouch_pdfium::FindOptions/FindPattern`), `82d5a20` bul çubuğu, `727af17` çubuk ikonları,
-`95564ea` Y7. Yeni agent için önerilen sıra:
-1. Kalan iş 1 (gözle deneme turu); pencere deneme aracı aşağıda, betik her oturumda scratchpad'e
-   yeniden yazılır (~40 satır PowerShell).
-2. Open düğmesinde fare bekleyince Recent'in açılması (Kalan iş 3'ün ilk kalemi). Slint tuzağı:
-   `Timer.restart()` hiç başlamamış zamanlayıcıya bir şey yapmaz; `running = true` + `restart()`
-   (bkz. `find-timer`).
-3. Arama için Python karşılaştırma betiği (`tools/karsilastir_arama.py`, avare işi olabilir):
-   Python `core/search.py > compile_pattern` ile `FindPattern::matches` aynı metinde aynı aralıkları
-   vermeli. Bilinen fark adayı: "Whole words" Rust'ta look-around yerine "reddet, bir karakter
-   ileriden yeniden ara"; seçenekli (`a|ab`) desenlerde Python geri izleyip başka uzunluk bulabilir.
-4. egui'de ayrı bul çubuğu yok (yalnızca araç çubuğunda üç kutu); S7'de egui silineceği için yapılmaz.
+**Devir notu (2026-10-25 gece, ikinci 60 dk'lık oturum):** `12a3f73` Open bekleme listesi,
+`750df90` arama karşılaştırması + Türkçe i + sözcük sınırı, `8d73e09` ağaç okları + koyu "No
+matches", son commit Ctrl+F seçili metin. Yeni agent için önerilen sıra:
+1. Kalan iş 1'in kalanları (yukarıda). Pencere deneme aracı aşağıda; ipucu: menüler ayrı OS
+   penceresi, `Get-Process ... MainWindowHandle` menü açıkken menüyü döndürür (menüyü klavyeyle
+   gez: `{UP}{RIGHT}{DOWN}{ENTER}`; View menüsünün son alt menüsü Theme: Light, Dark).
+2. Kalan iş 2 (yüksek DPI gözle) ve 3 (görsel kalanlar).
+3. Bul çubuğu ayrıntısı: Esc yalnızca bul çubuğu kutusu odaktayken kapatır (Python da öyle);
+   "Whole words" vb. seçenekler program kapanınca unutulur (Python'da da saklanmıyor mu bakılmadı).
+4. egui'de ayrı bul çubuğu yok; S7'de egui silineceği için yapılmaz. Sonra S7 (kullanıcı onayıyla).
 
 ## Eşitlik listesi (S7 öncesi hepsi gözle denenmiş olmalı)
 

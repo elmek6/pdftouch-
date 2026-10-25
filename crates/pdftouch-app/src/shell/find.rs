@@ -8,6 +8,7 @@
 //! search is started; the hits are kept until the document or the search changes.
 
 use pdftouch_core::clipboard::DocumentId;
+use pdftouch_core::interpreter::ObjectData;
 use pdftouch_pdfium::{FindOptions, FindPattern};
 
 use super::Shell;
@@ -164,6 +165,25 @@ impl Shell {
     /// How the last search read its query.
     pub fn find_options(&self) -> FindOptions {
         self.find.options
+    }
+
+    /// What Ctrl+F starts searching for (Python's `show_find`): in Edit mode, the text of the
+    /// one selected text object, when it is a single short line.
+    pub fn find_seed(&mut self) -> Option<String> {
+        let [index] = *self.selection() else {
+            return None;
+        };
+        if self.mode != Mode::Edit {
+            return None;
+        }
+        let (page, open) = self.require_mut().ok()?;
+        let object = open.document.editor(page).ok()?.object(index).ok()?;
+        let ObjectData::Text(text) = &object.data else {
+            return None;
+        };
+        let line = text.text.trim();
+        (!line.is_empty() && !line.contains('\n') && line.chars().count() < 80)
+            .then(|| line.to_owned())
     }
 
     /// What was last searched for.
