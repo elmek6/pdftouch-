@@ -1339,6 +1339,7 @@ fn tool_row(state: &mut State, entries: &[Entry]) -> (Vec<ToolItem>, Vec<Action>
                     on: state.ctl.tool_on(action)
                         || (action == Action::EditMode && state.ctl.shell.mode() == Mode::Edit),
                     icon,
+                    menu: action == Action::Open,
                 });
                 actions.push(action);
             }

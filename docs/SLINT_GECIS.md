@@ -51,7 +51,8 @@ temizlendi; `SLINT_YAKINLIK.md` (görsel yakınlık yan dalı, birleşti) buraya
 - **Bul çubuğu** (2026-10-25): Python `findbar.py` gibi sayfaların altında sarı çubuk (Ctrl+F ya
   da araç çubuğu kutusuna yazınca açılır; yazarken 250 ms sonra arar; Regular expression / Match
   case / Whole words; "3 of 12", kırmızı "No matches"; Esc/✕ kapatır, vurgular silinir). Pencerede
-  denendi. Y5 (çubuk altı `#d4d4d4`, ayırıcı `#c8c8c8`) zaten vardı.
+  denendi. Y5 (çubuk altı `#d4d4d4`, ayırıcı `#c8c8c8`) zaten vardı. **Y7**: Open düğmesinde 11 px
+  ok (`ToolItem.menu`), tıklanınca Recent Files listesi; pencerede denendi.
 
 ## Kalan işler (kolaydan zora)
 
@@ -63,9 +64,9 @@ temizlendi; `SLINT_YAKINLIK.md` (görsel yakınlık yan dalı, birleşti) buraya
 2. **Yüksek DPI:** küçük resimler artık ekran ölçeğinde çiziliyor (`StripState::set_density`,
    `Shell::thumbnail_at`; 2026-10-25, testli, pencerede gözle denenmedi). Gizli öğenin yer kaplaması
    (`visible: false` ama `width` duruyor) başka yerde varsa `width: 0` düzeltmesi.
-3. **Görsel kalanlar (Python ölçütü):** menülü araç düğmesinin 11 px ok alanı (Y7: Open düğmesinin
-   oku Recent Files listesini açar; Python `MenuButtonPopup` + üzerinde bekleyince açılma),  bul
-   çubuğu koyu tema renkleri gözle denenmedi, durum çubuğu kutularının biçimi (Slint `LineEdit`),
+3. **Görsel kalanlar (Python ölçütü):** Open düğmesinde fare bekleyince Recent listesinin kendiliğinden
+   açılması (Python `HOVER_MENU_DELAY`; okla açılma 2026-10-25'te yapıldı), bul çubuğu koyu tema
+   renkleri gözle denenmedi, durum çubuğu kutularının biçimi (Slint `LineEdit`),
    başlık sekmelerinde klavye gezintisi, diyalogların Fusion görünümüyle karşılaştırılması.
 4. **Bilinen Slint kısıtları (sapma):** seçili nesne çizgisi kesikli değil (`Rectangle` kesik kenar
    bilmez); sekme sürükle-sırala yok (egui'de de yoktu).

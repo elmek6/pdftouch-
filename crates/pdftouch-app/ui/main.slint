@@ -41,6 +41,8 @@ export struct ToolItem {
     // the mode button wears the colour of its mode (transparent: an ordinary button)
     tint: color,
     tint-text: color,
+    // a drop-down arrow on the right (Python's `MenuButtonPopup`: Open lists the recent files)
+    menu: bool,
 }
 
 /// What the unsaved-changes question was answered with.
@@ -224,7 +226,10 @@ component HoverTip inherits Rectangle {
 component ToolButton inherits Rectangle {
     in property <ToolItem> item;
     callback clicked();
-    width: label.preferred-width > 0 ? max(30px, label.preferred-width + 12px) : 30px;
+    // the arrow was clicked: where the list opens, in the window
+    callback arrow(length, length);
+    property <length> arrow-width: item.menu ? 11px : 0px;
+    width: (label.preferred-width > 0 ? max(30px, label.preferred-width + 12px) : 30px) + arrow-width;
     height: 30px;
     border-radius: 2px;
     border-width: 1px;
@@ -232,6 +237,7 @@ component ToolButton inherits Rectangle {
     border-color: touch.has-hover && item.enabled ? Colors.hover-edge : item.on && item.tint.alpha == 0 ? Colors.button-edge : transparent;
     Image {
         source: item.icon;
+        x: (root.width - root.arrow-width - self.width) / 2;
         width: 24px;
         height: 24px;
         opacity: item.enabled ? 1.0 : 0.31;
@@ -247,15 +253,36 @@ component ToolButton inherits Rectangle {
 
     touch := TouchArea {
         enabled: item.enabled;
+        width: root.width - root.arrow-width;
+        x: 0px;
         clicked => {
             root.clicked();
+        }
+    }
+
+    if item.menu: Rectangle {
+        x: root.width - root.arrow-width;
+        width: root.arrow-width;
+        border-width: 1px;
+        border-color: arrow-touch.has-hover ? Colors.hover-edge : transparent;
+        Path {
+            width: 7px;
+            height: 4px;
+            commands: "M 0 0 L 7 0 L 3.5 4 Z";
+            fill: Colors.text;
+        }
+
+        arrow-touch := TouchArea {
+            clicked => {
+                root.arrow(root.absolute-position.x, root.absolute-position.y + root.height);
+            }
         }
     }
 
     HoverTip {
         width: parent.width;
         height: parent.height;
-        hovered: touch.has-hover && !touch.pressed;
+        hovered: (touch.has-hover && !touch.pressed);
         text: item.tip;
     }
 
@@ -281,6 +308,7 @@ component ToolSeparator inherits Rectangle {
 component ToolRow inherits Rectangle {
     in property <[ToolItem]> tools;
     callback picked(int);
+    callback arrow(length, length);
     height: 34px;
     HorizontalLayout {
         padding: 2px;
@@ -298,6 +326,9 @@ component ToolRow inherits Rectangle {
                 item: tool;
                 clicked => {
                     root.picked(index);
+                }
+                arrow(x, y) => {
+                    root.arrow(x, y);
                 }
             }
         }
@@ -1338,6 +1369,8 @@ export component MainWindow inherits Window {
     in property <[ListItem]> documents;
     callback command(int);
     callback open-recent(int);
+    property <length> recent-x;
+    property <length> recent-y;
     callback switch-document(int);
 
     // toolbars
@@ -2305,6 +2338,11 @@ export component MainWindow inherits Window {
                             picked(index) => {
                                 root.tool(0, index);
                             }
+                            arrow(x, y) => {
+                                root.recent-x = x - root.absolute-position.x;
+                                root.recent-y = y - root.absolute-position.y;
+                                recent-list.show();
+                            }
                         }
 
                         HorizontalLayout {
@@ -2836,6 +2874,38 @@ export component MainWindow inherits Window {
                             height: 5px;
                             commands: "M 0 0 L 8 0 L 4 5 Z";
                             fill: root.has-document ? Colors.text : Colors.text-disabled;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // the recent files under the arrow of Open
+    recent-list := PopupWindow {
+        x: root.recent-x;
+        y: root.recent-y;
+        Rectangle {
+            background: Colors.menu;
+            border-color: Colors.button-edge;
+            border-width: 1px;
+            VerticalLayout {
+                padding: 2px;
+                for file[index] in root.recent: Rectangle {
+                    height: 24px;
+                    min-width: recent-text.preferred-width + 24px;
+                    background: recent-area.has-hover && file.enabled ? Colors.hover : transparent;
+                    recent-text := Text {
+                        text: file.title;
+                        color: file.enabled ? Colors.text : Colors.text-disabled;
+                        x: 10px;
+                        horizontal-alignment: left;
+                    }
+
+                    recent-area := TouchArea {
+                        enabled: file.enabled;
+                        clicked => {
+                            root.open-recent(index);
                         }
                     }
                 }
