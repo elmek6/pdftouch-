@@ -1,10 +1,15 @@
 //! What a text search looks for: the query and how it is read.
 //!
-//! The Python original's `core/search.py` turns every search into one regular expression:
-//! a plain query is escaped, "whole words" wraps it in `(?<!\w)(?:…)(?!\w)`, and letter
-//! case is ignored unless asked for. The `regex` crate has no look-around, so here a match
-//! that touches a word character on either side is passed over and the search goes on one
-//! character after the place it started.
+//! The Python original's `core/search.py > compile_pattern` turns every search into one
+//! regular expression: a plain query is escaped, "whole words" wraps it in
+//! `(?<!\w)(?:…)(?!\w)`, and letter case is ignored unless asked for. The `regex` crate has
+//! no look-around, so here the characters around a whole word are matched too
+//! (`(?:\A|\W)(…)(?:\W|\z)`) and only the group in the middle is the match: like Python,
+//! `a|ab` then finds `ab` in "ab c".
+//!
+//! Python's `re` takes `i`, `I`, `İ` and `ı` for one another when case is ignored; Unicode
+//! simple case folding (the `regex` crate's) keeps `İ` and `ı` apart, so each of the four
+//! in the pattern is widened to all four ([`turkish_i`]).
 
 use std::ops::Range;
 
@@ -25,21 +30,36 @@ pub struct FindOptions {
 #[derive(Debug, Clone)]
 pub struct FindPattern {
     regex: Regex,
-    whole_word: bool,
+    /// For whole words: `regex` with a non-word character in front instead of
+    /// "the start of the text", for every search but the first.
+    later: Option<Regex>,
 }
+
+/// Not a word character: Python's `\W` (a word character is a letter, a digit or `_`).
+const NOT_WORD: &str = r"[^\p{L}\p{N}_]";
 
 impl FindPattern {
     /// Read `query` as `options` say. A regular expression that does not parse is an error.
     pub fn new(query: &str, options: FindOptions) -> Result<Self, regex::Error> {
-        let body = if options.regex {
+        let mut body = if options.regex {
             query.to_owned()
         } else {
             regex::escape(query)
         };
+        if !options.match_case {
+            body = turkish_i(&body);
+        }
         let flags = if options.match_case { "" } else { "(?i)" };
+        if !options.whole_word {
+            return Ok(Self {
+                regex: Regex::new(&format!("{flags}((?:{body}))"))?,
+                later: None,
+            });
+        }
+        let word = |before: &str| format!(r"{flags}{before}((?:{body}))(?:{NOT_WORD}|\z)");
         Ok(Self {
-            regex: Regex::new(&format!("{flags}(?:{body})"))?,
-            whole_word: options.whole_word,
+            regex: Regex::new(&word(&format!(r"(?:\A|{NOT_WORD})")))?,
+            later: Some(Regex::new(&word(NOT_WORD))?),
         })
     }
 
@@ -49,10 +69,16 @@ impl FindPattern {
         let mut found = Vec::new();
         let mut from = 0;
         while found.len() < limit && from <= text.len() {
-            let Some(hit) = self.regex.find_at(text, from) else {
+            // a whole word looks at the character before it too
+            let before = text.get(..from).and_then(|head| head.chars().next_back());
+            let (regex, look) = match (&self.later, before) {
+                (Some(later), Some(before)) => (later, from - before.len_utf8()),
+                _ => (&self.regex, from),
+            };
+            let Some(hit) = regex.captures_at(text, look).and_then(|caps| caps.get(1)) else {
                 break;
             };
-            if hit.is_empty() || (self.whole_word && !stands_alone(text, hit.range())) {
+            if hit.is_empty() {
                 // try again from the next character
                 let step = text
                     .get(hit.start()..)
@@ -68,13 +94,86 @@ impl FindPattern {
     }
 }
 
-/// Whether the text right before and right after `range` is not a word character
-/// (Python's `\w`: a letter, a digit or `_`).
-fn stands_alone(text: &str, range: Range<usize>) -> bool {
-    let word = |c: char| c.is_alphanumeric() || c == '_';
-    let before = text
-        .get(..range.start)
-        .and_then(|head| head.chars().next_back());
-    let after = text.get(range.end..).and_then(|tail| tail.chars().next());
-    !before.is_some_and(word) && !after.is_some_and(word)
+/// The four letters Python's `re` takes for one another when case is ignored.
+const TURKISH_I: &str = "iIİı";
+
+/// `pattern` with every literal `i`, `I`, `İ` and `ı` standing for all four, and every class
+/// range that holds `i` or `I` holding `İ` and `ı` too. Escapes (with the `{…}` after `\p`,
+/// `\x`, `\u`), group flags such as `(?i)` and group names are left as they are.
+fn turkish_i(pattern: &str) -> String {
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut out = String::with_capacity(pattern.len());
+    let mut class = 0usize; // how deep in `[…]`
+    let mut at = 0;
+    // copy chars up to and with `end`
+    let through = |out: &mut String, at: &mut usize, end: char| {
+        while let Some(&c) = chars.get(*at) {
+            out.push(c);
+            *at += 1;
+            if c == end {
+                break;
+            }
+        }
+    };
+    while let Some(&c) = chars.get(at) {
+        let next = chars.get(at + 1).copied();
+        let range_end = chars
+            .get(at + 2)
+            .copied()
+            .filter(|&last| class > 0 && next == Some('-') && last != ']' && last != '\\');
+        if c == '\\' {
+            out.push(c);
+            at += 1;
+            if let Some(escaped) = next {
+                out.push(escaped);
+                at += 1;
+                if matches!(escaped, 'p' | 'P' | 'x' | 'u' | 'U') && chars.get(at) == Some(&'{') {
+                    through(&mut out, &mut at, '}');
+                }
+            }
+        } else if c == '(' && class == 0 && next == Some('?') {
+            out.push_str("(?");
+            at += 2;
+            if matches!(chars.get(at), Some('P' | '<')) {
+                through(&mut out, &mut at, '>');
+            } else {
+                while let Some(&flag) = chars
+                    .get(at)
+                    .filter(|f| f.is_ascii_alphabetic() || **f == '-')
+                {
+                    out.push(flag);
+                    at += 1;
+                }
+            }
+        } else if c == '[' && class > 0 && next == Some(':') {
+            through(&mut out, &mut at, ']');
+        } else if c == '[' {
+            class += 1;
+            out.push(c);
+            at += 1;
+        } else if c == ']' && class > 0 {
+            class -= 1;
+            out.push(c);
+            at += 1;
+        } else if let Some(last) = range_end {
+            out.extend([c, '-', last]);
+            if (c..=last).contains(&'i') || (c..=last).contains(&'I') {
+                out.push_str("İı");
+            }
+            at += 3;
+        } else if TURKISH_I.contains(c) {
+            if class > 0 {
+                out.push_str(TURKISH_I);
+            } else {
+                out.push('[');
+                out.push_str(TURKISH_I);
+                out.push(']');
+            }
+            at += 1;
+        } else {
+            out.push(c);
+            at += 1;
+        }
+    }
+    out
 }

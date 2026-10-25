@@ -20,6 +20,7 @@ python tools\karsilastir_insert.py     %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_clipboard.py %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_gomme.py     %TEMP%\pdftouch-dogrulama
 python tools\karsilastir_belge.py     %TEMP%\pdftouch-dogrulama
+python tools\karsilastir_arama.py     %TEMP%\pdftouch-dogrulama
 ```
 
 Verilen klasöre vaka dosyaları yazılır (`corpus*`), sonra Rust tarafı
@@ -41,6 +42,7 @@ karsilastir_insert.py       -> "FARK YOK"
 karsilastir_clipboard.py    -> "FARK YOK"
 karsilastir_gomme.py        -> "bilinen sapma (docs/DURUM.md): 6 satir" + "GERCEK FARK YOK"
 karsilastir_belge.py        -> "bilinen sapma (docs/DURUM.md): 10 satir" + "GERCEK FARK YOK"
+karsilastir_arama.py        -> "bilinen sapma (docs/DURUM.md): 196 satir" + "GERCEK FARK YOK"
 ```
 
 Bilinen sapmalar `docs/DURUM.md`'de listelidir ve lexer betiğindeki
@@ -167,3 +169,4 @@ sayılmıştır, gerçek fark yoktur.
 | `karsilastir_gomme.py` (B0/2'de eklendi) | 7 font + 11 vaka / 304 satır | 6 bilinen sapma satırı; **GERCEK FARK YOK** |
 | `karsilastir_belge.py` (B0/3'te eklendi) | 17 vaka / 633 satır | 10 bilinen sapma satırı; **GERCEK FARK YOK** |
 | `karsilastir_render.py` (B0/4'te eklendi) | 14 vaka / 273 satır | **FARK YOK** |
+| `karsilastir_arama.py` (2026-10-25, `dump_arama`) | 8.488 vaka | 196 bilinen sapma satırı; **GERCEK FARK YOK** |

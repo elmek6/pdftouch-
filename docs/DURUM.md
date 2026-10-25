@@ -181,6 +181,10 @@ Rust satırları boş satır ve belge yorumu dahil; Python ile karşılaştırma
 13. **Boşluk kümesi** (`parse_page_range`): Python `strip()` U+001C–U+001F'i kırpar, Rust kırpmaz.
 14. **Slint zoom kutusu** sığdırma kipinde yüzde yazar (Python "Fit width"); sürekli kaydırmada
     her sayfanın kendi seçimi yok (yalnızca geçerli sayfa etkileşimli); renk seçici hex + 10 hazır renk.
+15. **Arama deseni** (`FindPattern`): Rust `regex` geri başvuru ve look-around bilmez (Python bulur,
+    Rust "geçersiz desen" der); "Whole words" ile `(?i)` ortada kalınca Python 3.11+ hata verir, Rust
+    arar. `karsilastir_arama.py` bilinen sapma sayar. (Türkçe i/İ/ı/I eşitliği ve `a|ab` sözcük
+    sınırı Python gibi yapıldı.)
 
 ## A5'ten sonra düzeltilecek (Python'la aynı bırakıldı; ikisinde birlikte düzeltilmeli)
 
