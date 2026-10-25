@@ -75,6 +75,20 @@ temizlendi; `SLINT_YAKINLIK.md` (görsel yakınlık yan dalı, birleşti) buraya
    cümleleri), `lib.rs` belge yorumu; `DURUM.md` Maliyet (satır, derleme süresi, exe, RAM);
    `Derle.bat` baştan sona, program elle denenir; `main`'e birleştirme **kullanıcı onayıyla**.
 
+**Devir notu (2026-10-25 akşam, 60 dk'lık oturum):** `a17141a` arama seçenekleri
+(`pdftouch_pdfium::FindOptions/FindPattern`), `82d5a20` bul çubuğu, `727af17` çubuk ikonları,
+`95564ea` Y7. Yeni agent için önerilen sıra:
+1. Kalan iş 1 (gözle deneme turu); pencere deneme aracı aşağıda, betik her oturumda scratchpad'e
+   yeniden yazılır (~40 satır PowerShell).
+2. Open düğmesinde fare bekleyince Recent'in açılması (Kalan iş 3'ün ilk kalemi). Slint tuzağı:
+   `Timer.restart()` hiç başlamamış zamanlayıcıya bir şey yapmaz; `running = true` + `restart()`
+   (bkz. `find-timer`).
+3. Arama için Python karşılaştırma betiği (`tools/karsilastir_arama.py`, avare işi olabilir):
+   Python `core/search.py > compile_pattern` ile `FindPattern::matches` aynı metinde aynı aralıkları
+   vermeli. Bilinen fark adayı: "Whole words" Rust'ta look-around yerine "reddet, bir karakter
+   ileriden yeniden ara"; seçenekli (`a|ab`) desenlerde Python geri izleyip başka uzunluk bulabilir.
+4. egui'de ayrı bul çubuğu yok (yalnızca araç çubuğunda üç kutu); S7'de egui silineceği için yapılmaz.
+
 ## Eşitlik listesi (S7 öncesi hepsi gözle denenmiş olmalı)
 
 Foxit menü sırası ve tüm `Ready` komutlar · View/Edit kipi · çoklu belge + sekmeler (yatay/dikey) ·
