@@ -658,9 +658,17 @@ component PropPanel inherits Rectangle {
             for line[index] in root.lines: Rectangle {
                 height: 24px;
                 background: line.kind == PropKind.header ? Colors.tree-header : line.editing ? Colors.selected : row-touch.has-hover ? Colors.hover : Math.mod(index, 2) == 1 ? Colors.tree-alt : transparent;
+                // the branch arrow of Python's tree (the font has no ▸ ▾)
+                if line.kind == PropKind.header: Path {
+                    x: line.folded ? 8px : 6px;
+                    width: line.folded ? 5px : 8px;
+                    height: line.folded ? 8px : 5px;
+                    commands: line.folded ? "M 0 0 L 5 4 L 0 8 Z" : "M 0 0 L 8 0 L 4 5 Z";
+                    fill: Colors.text-weak;
+                }
                 if line.kind == PropKind.header: Text {
-                    x: 6px;
-                    text: (line.folded ? "▸ " : "▾ ") + line.label;
+                    x: 20px;
+                    text: line.label;
                     font-weight: 700;
                     vertical-alignment: center;
                     color: Colors.text;
@@ -699,13 +707,13 @@ component PropPanel inherits Rectangle {
                             color: line.kind == PropKind.info ? Colors.text-weak : Colors.text;
                             font-size: 13px;
                         }
-                        if line.kind == PropKind.choice: Text {
-                            x: parent.width - 12px;
-                            width: 12px;
-                            height: parent.height;
-                            text: "▾";
-                            vertical-alignment: center;
-                            color: Colors.text-weak;
+                        if line.kind == PropKind.choice: Path {
+                            x: parent.width - 10px;
+                            y: (parent.height - 4px) / 2;
+                            width: 7px;
+                            height: 4px;
+                            commands: "M 0 0 L 7 0 L 3.5 4 Z";
+                            fill: Colors.text-weak;
                         }
                         if line.editing: Rectangle {
                             y: 2px;
@@ -2773,7 +2781,7 @@ export component MainWindow inherits Window {
                             min-width: 130px;
                             text: root.find-progress;
                             vertical-alignment: center;
-                            color: root.find-missed ? #c00000 : Colors.text-weak;
+                            color: root.find-missed ? (Colors.dark ? Colors.error : #c00000) : Colors.text-weak;
                         }
 
                         Rectangle {
