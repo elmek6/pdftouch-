@@ -15,6 +15,16 @@ Bu dosya geçiş bitince `DURUM.md`'ye tek satıra özetlenip silinir.
 > test kapısı + yerel commit, çökmeme kuralları, string anahtar yasağı) uygula.
 > Başlık çubuğu: yerel. Renderer: software. Lisans: <GPLv3 / royalty-free> (kullanıcı seçecek).
 
+### Devir (2026-10-25)
+Son iş: S4 grup daraltma + Y12 liste renkleri (`bb0215e`). Sıradaki kalemler, kolaydan zora:
+1. Pencerede gözle dene: özellik grubu daraltma, dönüşümlü satırlar, koyu tema, dikey sekme, küçült/snap/kenardan boyut, sürükle-bırak, Find/Go to odak, ipuçları (gerçek fare).
+2. S5: About ve Help > Shortcuts gerçek pencere (`FormDialog`; About'ta FatCow atfı; Shortcuts `Action` listesinden).
+3. Başlık sekmeleri klavye gezintisi (Ctrl+Tab / Ctrl+Shift+Tab, `accessible-label`).
+4. Durum çubuğu zoom kutusu düzenlenebilir (Python: yazılabilir açılır kutu).
+5. Küçük resim çizimine kare başı bütçe (`PER_FRAME` gibi).
+6. S6 kalanı: hover/pasif durumlar, ikon tonlama (`Pixels::lifted`), yüksek DPI, erişilebilirlik adları.
+7. S7 kesme (egui silinir) — yalnız eşitlik listesi tamamlanınca ve `main`'e birleştirme kullanıcı onayıyla.
+
 ### Yapılanlar (commit'ler: `git log slint-gecis`)
 - Branch `slint-gecis` açıldı; plan yazıldı; **S0** (scratchpad denemesi) → GO, software renderer.
 - **S1a**: komut mantığı `controller.rs`'e (egui'siz) taşındı.
