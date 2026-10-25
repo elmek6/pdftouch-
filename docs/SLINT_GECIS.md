@@ -66,11 +66,13 @@ temizlendi; `SLINT_YAKINLIK.md` (görsel yakınlık yan dalı, birleşti) buraya
 
 ## Kalan işler (kolaydan zora)
 
-1. **Pencerede gözle deneme turu** (kalanlar): sürükle-bırak, yazdırma önizlemesinde sürükleme
-   (Auto-Center kapalı), gerçek yazdırma, Windows snap sağ (elle doğrulanmalı — sentetik
-   `keybd_event` tutarsız). Doğrulandı (2026-10-25, dördüncü oturum): küçült/geri yükle, kenardan
-   boyutlandırma, başlığa çift tıkla büyüt/geri yükle, Windows snap sol, Go to odak, Open hover'ı.
-   Not: `SetCursorPos` ile hover tetikleniyor.
+1. ~~Pencerede gözle deneme turu~~ **bitti (2026-10-25, beşinci oturum)**: (a) Explorer'dan
+   sürükle-bırak (OLE `DoDragDrop`) belgeyi açıyor; (b) önizlemede sürükleme (Auto-Center kapalı)
+   sayfayı kâğıt içinde kenetleyerek taşıyor, Position X/Y güncelleniyor; (c) "Microsoft Print to
+   PDF" ile gerçek yazdırma: tek sayfa, A4, sürüklenen konumda; (d) snap sağ/sol/geri ve Win+Up/Down
+   (`SendInput` ile tutarlı; başlığı sağ kenara sürüklemek de oturtuyor). Bu turda düzeltilen: kayıt
+   yokken ilk pencere Windows'un yerinde açılıp görev çubuğunun altına taşıyordu (artık Python'un
+   1280×860'ı çalışma alanına kırpılır, `WindowState::FIRST`); "Printed 1 sheets." → "1 sheet".
 2. **Yüksek DPI:** küçük resimler artık ekran ölçeğinde çiziliyor (`StripState::set_density`,
    `Shell::thumbnail_at`; 2026-10-25, testli, pencerede gözle denenmedi). Gizli öğenin yer kaplaması
    (`visible: false` ama `width` duruyor) başka yerde varsa `width: 0` düzeltmesi.
@@ -102,13 +104,13 @@ listesini doğru açıyor.
 hover ekran görüntüsünde kullanıcının gerçek son dosya adları (kişisel veri dahil) göründü —
 görüntü hemen silindi, sohbete yalnızca sorunun kendisi bildirildi. **Sonraki ajanlar: pencere
 deneme turunda Open düğmesine 600 ms'den uzun hover yapmayın / ekran görüntüsü alıyorsanız önce
-Esc ile kapatın**, Recent Files içeriğini ekrana basmayın. Kalan: sürükle-bırak, yazdırma önizleme
-sürükleme, gerçek yazıcı — elle denenmeli (otomasyon güvenilir sonuç vermiyor / donanım gerektirir).
+Esc ile kapatın**, Recent Files içeriğini ekrana basmayın. (Beşinci oturumda çözüldü: program
+`LOCALAPPDATA` scratchpad'e çevrilerek açılır, ayarlar izole olur — aşağıdaki araç bölümü.)
 
 **Önceki devir notu (ikinci 60 dk'lık oturum):** `12a3f73` Open bekleme listesi,
 `750df90` arama karşılaştırması + Türkçe i + sözcük sınırı, `8d73e09` ağaç okları + koyu "No
 matches", son commit Ctrl+F seçili metin. Yeni agent için önerilen sıra:
-1. Kalan iş 1'in kalanları (yukarıda). Pencere deneme aracı aşağıda; ipucu: menüler ayrı OS
+1. ~~Kalan iş 1~~ (bitti, beşinci oturum). Pencere deneme aracı aşağıda; ipucu: menüler ayrı OS
    penceresi, `Get-Process ... MainWindowHandle` menü açıkken menüyü döndürür (menüyü klavyeyle
    gez: `{UP}{RIGHT}{DOWN}{ENTER}`; View menüsünün son alt menüsü Theme: Light, Dark).
 2. Kalan iş 2 (yüksek DPI gözle) ve 3 (görsel kalanlar).
@@ -130,6 +132,15 @@ pencere boyutunun saklanması · exe ikonu · Help > About/Shortcuts.
 - Scratchpad'e PowerShell betiği: `SetProcessDPIAware` **şart** (yoksa 150%'de görüntü kırpık),
   `GetWindowRect` + `PrintWindow(h, dc, 2)` ile **yalnızca uygulama penceresi** (tam ekran yok),
   `SetCursorPos` + `mouse_event` ile tık, `SendKeys` ile tuş.
+- Program `$env:LOCALAPPDATA = "<scratchpad>\lad"` ile başlatılır: ayarlar ve Recent Files
+  kullanıcınınkinden ayrı kalır (kişisel veri ekrana gelmez, ilk açılış da denenebilir).
+- Sürükle-bırak: betikte bir WinForms penceresi `MouseDown`'da `DoDragDrop(FileDropList)` çağırır,
+  ayrı bir runspace `SetCursorPos` + `mouse_event` ile basıp uygulamaya taşır ve bırakır.
+- Snap: `keybd_event` yerine `SendInput` (Win + ok, genişletilmiş bayrak). Snap Assist açılınca
+  sonraki tuşu yutar: her adımdan sonra Esc + `SetForegroundWindow`. Makinede iki ekran var
+  (ikincisi solda, -1920): sağ yarıda Win+Sağ pencereyi öteki ekrana geçirir.
+- Gerçek yazdırma: varsayılan yazıcı "Microsoft Print to PDF"; açılan "Save Print Output As"
+  penceresinin ekran görüntüsü alınmaz, Alt+N ile scratchpad yolu yazılıp Enter.
 - Deneme PDF'i kodla üretilir (ör. 60 sayfa, sayfa no + mavi çubuk); kişisel veri kullanılmaz.
 - Python'la yan yana bakmak için: `pythonw -m pdfedit a.pdf` (çalışma dizini `Phyton\PDFTouch\src`,
   `PYTHONDONTWRITEBYTECODE=1`).

@@ -1257,7 +1257,11 @@ impl Controller {
                 false
             }
             (Step::Done(total), _) => {
-                self.shell.say(format!("Printed {total} sheets."));
+                self.shell.say(if total == 1 {
+                    "Printed 1 sheet.".to_owned()
+                } else {
+                    format!("Printed {total} sheets.")
+                });
                 false
             }
             (Step::More(..), None) => false,

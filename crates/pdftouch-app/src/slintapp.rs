@@ -161,9 +161,15 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
     let window = MainWindow::new()?;
     let mut ctl = Controller::new(Store::open());
     ctl.open_files(files);
-    if let Some(saved) = ctl.shell.store().window() {
+    {
         // a size stored on a larger screen, or while maximized, is cut to the work area; a
         // window that nearly fills it starts in its corner rather than hanging off the screen
+        // (the first window too: left to Windows it opened partly below the taskbar)
+        let saved = ctl
+            .shell
+            .store()
+            .window()
+            .unwrap_or(crate::store::WindowState::FIRST);
         let area = crate::appicon::work_area();
         let saved = match area {
             Some((_, _, width, height)) => saved.fit_into((width, height)),

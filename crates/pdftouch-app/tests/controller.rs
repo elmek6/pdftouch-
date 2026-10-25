@@ -143,6 +143,11 @@ fn a_stored_window_is_cut_to_the_screen_it_opens_on() {
         maximized: false,
     };
     assert_eq!(small.fit_into((1920.0, 1040.0)), small);
+    // the first window (nothing stored) is Python's size and is cut the same way: on a 1920 x
+    // 1027 work area at 150 % it is 1280 x 685 points, not 1280 x 860 hanging off the screen
+    let first = WindowState::FIRST.fit_into((1280.0, 684.67));
+    assert_eq!((first.width, first.height), (1280.0, 684.67));
+    assert!(!first.maximized);
 }
 
 #[test]

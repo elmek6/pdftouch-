@@ -55,7 +55,7 @@ sürümü çalışan yedek olarak duruyor.
 
 ## Sıradaki adımlar
 
-1. **Slint geçişi** — `docs/SLINT_GECIS.md > Kalan işler` (önce pencerede gözle deneme turu).
+1. **Slint geçişi** — `docs/SLINT_GECIS.md > Kalan işler` (pencere deneme turu 2026-10-25'te bitti; sırada yüksek DPI ve görsel kalanlar).
 2. Slint eşitliği tamamlanınca **S7**: egui silinir, `pdftouch-slint` → `pdftouch`, AGENTS.md
    güncellenir, `main`'e birleştirme **kullanıcı onayıyla**. O zamana kadar `Derle.bat`
    kısayolları egui `pdftouch.exe`'yi açar.

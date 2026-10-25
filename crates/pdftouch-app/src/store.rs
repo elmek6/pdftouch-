@@ -154,6 +154,12 @@ impl WindowState {
     pub const MIN: (f32, f32) = (640.0, 420.0);
     /// The largest size believed; a stored size beyond it is a damaged one.
     pub const MAX: f32 = 20_000.0;
+    /// The window before one was ever stored (Python `resize(1280, 860)`).
+    pub const FIRST: Self = Self {
+        width: 1280.0,
+        height: 860.0,
+        maximized: false,
+    };
 
     /// The same window no larger than `room` (the screen's work area, or a smaller screen
     /// than the one it was closed on), and never smaller than `MIN`.
