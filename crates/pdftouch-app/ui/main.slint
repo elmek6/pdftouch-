@@ -186,6 +186,9 @@ export global Colors {
     out property <color> tree: dark ? #1e1e1e : #ffffff;
     out property <color> tree-alt: dark ? #262626 : #f6f6f6;
     out property <color> tree-header: dark ? #303030 : #ececec;
+    // the find bar under the pages (Python's `#findBar`)
+    out property <color> find-bar: dark ? #36321f : #f7f3d8;
+    out property <color> find-bar-line: dark ? #5a5236 : #d6cf9c;
 }
 
 /// The small note that appears when the mouse rests on something (drawn by `MainWindow`).
@@ -1349,8 +1352,42 @@ export component MainWindow inherits Window {
     in property <bool> has-document;
     in property <string> find-progress;
     in property <[ToolItem]> find-steps;
+    // whether the search has nothing to show (the count is then red, as in Python)
+    in property <bool> find-missed;
+    in-out property <bool> find-bar-shown;
     callback find-submit(bool);
     callback find-step(int);
+    callback find-closed();
+    // typing searches after a short pause (Python's find bar: 250 ms)
+    find-timer := Timer {
+        interval: 250ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.find-submit(false);
+        }
+    }
+    function find-typed() {
+        root.find-bar-shown = true;
+        // `restart` alone does nothing to a timer that is not running
+        find-timer.running = true;
+        find-timer.restart();
+    }
+    function find-enter(backwards: bool) {
+        if (find-timer.running) {
+            // typed and pressed Enter at once: search first
+            find-timer.running = false;
+            root.find-submit(false);
+        } else {
+            root.find-submit(backwards);
+        }
+    }
+    function close-find-bar() {
+        find-timer.running = false;
+        root.find-bar-shown = false;
+        root.find-closed();
+        root.focus-keys();
+    }
 
     // the page
     in property <[PageSlot]> pages;
@@ -1447,13 +1484,14 @@ export component MainWindow inherits Window {
     callback unsaved-answered(UnsavedAnswer);
     // key text, control, shift, alt, a text box has the keyboard -> handled
     callback key(string, bool, bool, bool, bool) -> bool;
-    out property <bool> typing: find-edit.has-focus || page-edit.has-focus || zoom-edit.has-focus || root.prop-typing;
+    out property <bool> typing: find-edit.has-focus || bar-edit.has-focus || page-edit.has-focus || zoom-edit.has-focus || root.prop-typing;
     // the keyboard goes back to the window's own keys (after a box was left)
     public function focus-keys() {
         key-scope.focus();
     }
     // Find and Go to Page put the keyboard into their boxes
     public function focus-find() {
+        root.find-bar-shown = true;
         find-edit.focus();
         find-edit.select-all();
     }
@@ -2274,13 +2312,16 @@ export component MainWindow inherits Window {
                             spacing: 6px;
                             alignment: end;
                             find-edit := LineEdit {
-                                width: 170px;
+                                width: 180px;
                                 enabled: root.has-document;
                                 placeholder-text: "Find…";
                                 accessible-label: "Find";
                                 text <=> root.find-text;
+                                edited => {
+                                    root.find-typed();
+                                }
                                 accepted => {
-                                    root.find-submit(false);
+                                    root.find-enter(false);
                                 }
                             }
 
@@ -2290,42 +2331,9 @@ export component MainWindow inherits Window {
                                 y: (parent.height - self.height) / 2;
                                 clicked => {
                                     root.find-text = "";
+                                    root.find-submit(false);
                                     root.focus-keys();
                                 }
-                            }
-
-                            CheckBox {
-                                text: "Regex";
-                                enabled: root.has-document;
-                                checked <=> root.find-regex;
-                            }
-
-                            CheckBox {
-                                text: "Match case";
-                                enabled: root.has-document;
-                                checked <=> root.find-case;
-                            }
-
-                            CheckBox {
-                                text: "Whole words";
-                                enabled: root.has-document;
-                                checked <=> root.find-word;
-                            }
-
-                            for step[index] in root.find-steps: BarButton {
-                                text: step.label;
-                                tip: step.tip;
-                                enabled: step.enabled;
-                                y: (parent.height - self.height) / 2;
-                                clicked => {
-                                    root.find-step(index);
-                                }
-                            }
-
-                            Text {
-                                text: root.find-progress;
-                                vertical-alignment: center;
-                                color: Colors.text-weak;
                             }
                         }
                     }
@@ -2610,6 +2618,112 @@ export component MainWindow inherits Window {
                     }
                     scrolled => {
                         root.thumbs-scrolled();
+                    }
+                }
+            }
+
+            // the find bar (Ctrl+F, or typing in the box of the toolbar): Python's `FindBar`
+            Rectangle {
+                height: root.find-bar-shown ? 33px : 0px;
+                visible: root.find-bar-shown;
+                clip: true;
+                background: Colors.find-bar;
+                Rectangle {
+                    y: 0px;
+                    height: 1px;
+                    background: Colors.find-bar-line;
+                }
+
+                FocusScope {
+                    key-pressed(event) => {
+                        if (event.text == Key.Escape) {
+                            root.close-find-bar();
+                            return accept;
+                        }
+                        reject
+                    }
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        padding-top: 4px;
+                        padding-bottom: 4px;
+                        spacing: 6px;
+                        Text {
+                            text: "Find:";
+                            vertical-alignment: center;
+                            color: Colors.text;
+                        }
+
+                        bar-edit := LineEdit {
+                            width: 260px;
+                            enabled: root.has-document;
+                            placeholder-text: "Text to find (Enter: next)";
+                            accessible-label: "Text to find";
+                            text <=> root.find-text;
+                            edited => {
+                                root.find-typed();
+                            }
+                            accepted => {
+                                root.find-enter(false);
+                            }
+                        }
+
+                        for step[index] in root.find-steps: BarButton {
+                            text: step.label;
+                            tip: step.tip;
+                            enabled: step.enabled;
+                            y: (parent.height - self.height) / 2;
+                            clicked => {
+                                root.find-step(index);
+                            }
+                        }
+
+                        CheckBox {
+                            text: "Regular expression";
+                            enabled: root.has-document;
+                            checked <=> root.find-regex;
+                            toggled => {
+                                root.find-submit(false);
+                            }
+                        }
+
+                        CheckBox {
+                            text: "Match case";
+                            enabled: root.has-document;
+                            checked <=> root.find-case;
+                            toggled => {
+                                root.find-submit(false);
+                            }
+                        }
+
+                        CheckBox {
+                            text: "Whole words";
+                            enabled: root.has-document;
+                            checked <=> root.find-word;
+                            toggled => {
+                                root.find-submit(false);
+                            }
+                        }
+
+                        Text {
+                            min-width: 130px;
+                            text: root.find-progress;
+                            vertical-alignment: center;
+                            color: root.find-missed ? #c00000 : Colors.text-weak;
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                        }
+
+                        BarButton {
+                            text: "✕";
+                            tip: "Close (Esc)";
+                            y: (parent.height - self.height) / 2;
+                            clicked => {
+                                root.close-find-bar();
+                            }
+                        }
                     }
                 }
             }

@@ -349,6 +349,15 @@ fn wire(window: &MainWindow, state: &Rc<RefCell<State>>) {
     });
 
     let (state_for, weak) = (Rc::clone(state), window.as_weak());
+    window.on_find_closed(move || {
+        let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
+            return;
+        };
+        state.ctl.shell.find_clear();
+        sync(&window, &mut state);
+    });
+
+    let (state_for, weak) = (Rc::clone(state), window.as_weak());
     window.on_page_submit(move || {
         let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
             return;
@@ -1372,13 +1381,16 @@ fn toolbars(window: &MainWindow, state: &mut State) {
         })
         .collect();
     window.set_find_steps(ModelRc::new(VecModel::from(steps)));
+    // Python's find bar: "3 of 12", or a red "No matches"
+    let progress = state.ctl.shell.find_progress();
+    window.set_find_missed(matches!(progress, Some((_, 0))));
     window.set_find_progress(
-        state
-            .ctl
-            .shell
-            .find_progress()
-            .map_or_else(String::new, |(at, total)| format!("{at} / {total}"))
-            .into(),
+        match progress {
+            None => String::new(),
+            Some((_, 0)) => "No matches".to_owned(),
+            Some((at, total)) => format!("{at} of {total}"),
+        }
+        .into(),
     );
     if std::mem::take(&mut state.ctl.focus_find) {
         window.invoke_focus_find();

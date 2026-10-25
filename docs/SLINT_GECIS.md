@@ -48,6 +48,10 @@ temizlendi; `SLINT_YAKINLIK.md` (görsel yakınlık yan dalı, birleşti) buraya
 - **S6 (çoğu)** sürükle-bırak, Find/Go to odak, Ctrl+Tab, zoom kutusu yazılabilir, ikon tonlama,
   erişilebilirlik adları, Alt+harf menü, başlıkta program ikonu + sistem menüsü, açılışta
   genişliğe sığdırma, koordinat etiketi + "Continuous scrolling" kutusu.
+- **Bul çubuğu** (2026-10-25): Python `findbar.py` gibi sayfaların altında sarı çubuk (Ctrl+F ya
+  da araç çubuğu kutusuna yazınca açılır; yazarken 250 ms sonra arar; Regular expression / Match
+  case / Whole words; "3 of 12", kırmızı "No matches"; Esc/✕ kapatır, vurgular silinir). Pencerede
+  denendi. Y5 (çubuk altı `#d4d4d4`, ayırıcı `#c8c8c8`) zaten vardı.
 
 ## Kalan işler (kolaydan zora)
 
@@ -59,9 +63,10 @@ temizlendi; `SLINT_YAKINLIK.md` (görsel yakınlık yan dalı, birleşti) buraya
 2. **Yüksek DPI:** küçük resimler artık ekran ölçeğinde çiziliyor (`StripState::set_density`,
    `Shell::thumbnail_at`; 2026-10-25, testli, pencerede gözle denenmedi). Gizli öğenin yer kaplaması
    (`visible: false` ama `width` duruyor) başka yerde varsa `width: 0` düzeltmesi.
-3. **Görsel kalanlar (Python ölçütü):** araç çubuğu ölçüleri (Y5: çubuk altı 1 px `#d4d4d4`, ayırıcı
-   `#c8c8c8`), menülü araç düğmesinin 11 px ok alanı (Y7), ayrı bul çubuğu (`#f7f3d8`, üst çizgi
-   `#d6cf9c`; şimdi araç çubuğunda), durum çubuğu kutularının biçimi (Slint `LineEdit`),
+3. **Görsel kalanlar (Python ölçütü):** menülü araç düğmesinin 11 px ok alanı (Y7: Open düğmesinin
+   oku Recent Files listesini açar; Python `MenuButtonPopup` + üzerinde bekleyince açılma), bul
+   çubuğundaki önceki/sonraki düğmeleri Python'da `resultset_previous/next` ikonlu (şimdi `<` `>`),
+   bul çubuğu koyu tema renkleri gözle denenmedi, durum çubuğu kutularının biçimi (Slint `LineEdit`),
    başlık sekmelerinde klavye gezintisi, diyalogların Fusion görünümüyle karşılaştırılması.
 4. **Bilinen Slint kısıtları (sapma):** seçili nesne çizgisi kesikli değil (`Rectangle` kesik kenar
    bilmez); sekme sürükle-sırala yok (egui'de de yoktu).
