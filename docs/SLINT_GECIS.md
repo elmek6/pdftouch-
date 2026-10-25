@@ -56,9 +56,9 @@ temizlendi; `SLINT_YAKINLIK.md` (görsel yakınlık yan dalı, birleşti) buraya
    küçült / kenardan boyut / Windows snap / çift tıkla büyüt, sürükle-bırak, Find/Go to odak,
    Ctrl+Tab, ipuçları (gerçek fareyle; sahte girdi hover'ı tetiklemiyor), hover/pasif durumlar,
    yazdırma önizlemesinde sürükleme (Auto-Center kapalı), gerçek yazdırma.
-2. **Yüksek DPI:** küçük resimler 1× çizilip 150%'de gerilerek büyütülüyor (sondaki sayfalarda yazı
-   gölgeli göründü) → `window.scale_factor()` ölçeğinde çiz. Gizli öğenin yer kaplaması (`visible:
-   false` ama `width` duruyor) başka yerde varsa `width: 0` düzeltmesi.
+2. **Yüksek DPI:** küçük resimler artık ekran ölçeğinde çiziliyor (`StripState::set_density`,
+   `Shell::thumbnail_at`; 2026-10-25, testli, pencerede gözle denenmedi). Gizli öğenin yer kaplaması
+   (`visible: false` ama `width` duruyor) başka yerde varsa `width: 0` düzeltmesi.
 3. **Görsel kalanlar (Python ölçütü):** araç çubuğu ölçüleri (Y5: çubuk altı 1 px `#d4d4d4`, ayırıcı
    `#c8c8c8`), menülü araç düğmesinin 11 px ok alanı (Y7), ayrı bul çubuğu (`#f7f3d8`, üst çizgi
    `#d6cf9c`; şimdi araç çubuğunda), durum çubuğu kutularının biçimi (Slint `LineEdit`),

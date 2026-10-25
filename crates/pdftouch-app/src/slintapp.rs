@@ -1648,6 +1648,9 @@ fn thumbnails(window: &MainWindow, state: &mut State) {
         state.thumbs_owed = false;
         return;
     };
+    state
+        .thumbs
+        .set_density(f64::from(window.window().scale_factor()));
     let row = thumbs::row_height();
     window.set_thumbs_strip_height(row * count as f32);
     let height = window.get_thumbs_view_height();

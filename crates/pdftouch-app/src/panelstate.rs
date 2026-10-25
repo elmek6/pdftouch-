@@ -27,7 +27,8 @@ pub struct Thumb<T> {
     key: Key,
     /// The picture, in the interface's own kind.
     pub image: T,
-    /// The size it was drawn at, in pixels.
+    /// The size it is shown at, in the interface's pixels (its picture may hold more: see
+    /// [`StripState::set_density`]).
     pub size: (usize, usize),
 }
 
@@ -41,6 +42,8 @@ pub struct StripState<T> {
     shown: Option<usize>,
     /// Where to scroll next frame.
     scroll_to: Option<f32>,
+    /// Picture pixels to each interface pixel.
+    density: f64,
 }
 
 impl<T> Default for StripState<T> {
@@ -50,6 +53,7 @@ impl<T> Default for StripState<T> {
             document: None,
             shown: None,
             scroll_to: None,
+            density: 1.0,
         }
     }
 }
@@ -74,6 +78,16 @@ impl<T> StripState<T> {
         Some((count, current))
     }
 
+    /// Draw the thumbnails with `density` picture pixels to each interface pixel (the
+    /// screen's scale). A change draws them all again; a density that is not a positive
+    /// number is ignored.
+    pub fn set_density(&mut self, density: f64) {
+        if density.is_finite() && density > 0.0 && density != self.density {
+            self.density = density;
+            self.drawn.clear();
+        }
+    }
+
     /// Where to scroll this frame, once.
     pub fn take_scroll(&mut self) -> Option<f32> {
         self.scroll_to.take()
@@ -94,12 +108,13 @@ impl<T> StripState<T> {
         if self.drawn.get(&page).is_some_and(|thumb| thumb.key == key) || *budget == 0 {
             return;
         }
-        let Some(bitmap) = shell.thumbnail(page) else {
+        let Some(bitmap) = shell.thumbnail_at(page, self.density) else {
             return;
         };
         *budget -= 1;
         let raster = Raster::of(&bitmap);
-        let size = (raster.width, raster.height);
+        let shown = |pixels: usize| ((pixels as f64 / self.density).round() as usize).max(1);
+        let size = (shown(raster.width), shown(raster.height));
         self.drawn.insert(
             page,
             Thumb {

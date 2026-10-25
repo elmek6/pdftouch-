@@ -487,6 +487,17 @@ impl Shell {
     /// A page drawn small, its longest side [`crate::thumbs::SIZE`] pixels; `None` without
     /// the renderer.
     pub fn thumbnail(&mut self, page: usize) -> Option<Bitmap> {
+        self.thumbnail_at(page, 1.0)
+    }
+
+    /// A thumbnail drawn with `density` pixels to each of its own (the screen's scale, so that
+    /// a 150% screen shows it sharp); a density that is not a positive number counts as one.
+    pub fn thumbnail_at(&mut self, page: usize, density: f64) -> Option<Bitmap> {
+        let density = if density.is_finite() && density > 0.0 {
+            density.min(4.0)
+        } else {
+            1.0
+        };
         let open = self.current_mut()?;
         if page >= open.document.page_count() {
             return None;
@@ -495,7 +506,7 @@ impl Shell {
         let viewer = viewer.pdfium()?;
         let (width, height) = viewer.page_size(page, file);
         let fit = thumbs::fit(width, height);
-        Some(viewer.render(page, fit.scale, true, file))
+        Some(viewer.render(page, fit.scale * density, true, file))
     }
 
     /// The size of every page of the current document in points, as the page is shown (turned,

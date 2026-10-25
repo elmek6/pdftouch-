@@ -139,6 +139,8 @@ cargo fmt --check
 ```
 Kullanıcı komut satırı kullanmak istemiyor: her değişiklikten sonra `Derle.bat` çalışmalı.
 `Derle.bat` hiçbir yerde tuş beklemez (kullanıcı kararı 2026-10-25); `pause` eklenmez.
+Çift tıklanınca kendini QuickEdit kapalı yeni pencerede yeniden başlatır (pencereye tıklamak
+çıktıyı dondurmasın). Ajan otomatik çalıştırırken `Derle.bat --qe < nul` kullanır (yeni pencere açılmaz).
 `cargo` PATH'te değilse: `$env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"`.
 Uzun komutlara `timeout 90` ekle.
 

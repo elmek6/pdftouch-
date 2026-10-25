@@ -1,4 +1,13 @@
 @echo off
+rem Konsolun QuickEdit kipi kapali yeni pencerede yeniden basla: QuickEdit acikken pencereye
+rem tiklamak onu "Select" kipine alir ve cikti yazan her sureci (cargo) bir tusa basilana kadar
+rem dondurur. Ayar pencere acilirken okunur, calisan pencerede degistirilemez; o yuzden bu
+rem pencerenin basligina ozel anahtar (HKCU\Console\<baslik>) yazilir, genel ayara dokunulmaz.
+if not "%~1"=="--qe" (
+    reg add "HKCU\Console\PDF Touch+ Derle" /v QuickEdit /t REG_DWORD /d 0 /f >nul 2>&1
+    start "PDF Touch+ Derle" cmd /c ""%~f0" --qe"
+    exit /b 0
+)
 rem Bicim denetimi + clippy + testler; gecerse release derlemesi, dagitim klasoru,
 rem kisayollar ve program acilir. Hicbir yerde tus beklenmez.
 chcp 65001 >nul

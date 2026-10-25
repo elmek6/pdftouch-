@@ -52,6 +52,24 @@ fn the_strip_draws_a_few_thumbnails_a_frame_and_keeps_them() {
         strip.refresh(&mut shell, 0, &mut budget, |_| panic!("drawn twice"));
         assert_eq!(budget, PER_FRAME - 1);
     }
+    if shell.editable() {
+        // on a 150% screen the picture holds more pixels, the cell keeps its size
+        let shown = strip.get(0).expect("drawn").size;
+        strip.set_density(1.5);
+        assert!(!strip.is_fresh(&shell, 0), "a new scale draws again");
+        let mut budget = PER_FRAME;
+        strip.refresh(&mut shell, 0, &mut budget, |raster| {
+            (raster.width, raster.height)
+        });
+        let sharp = strip.get(0).expect("drawn again");
+        assert_eq!(sharp.size, shown);
+        assert!(sharp.image.0 > shown.0 && sharp.image.1 > shown.1);
+        strip.set_density(f64::NAN);
+        assert!(
+            strip.is_fresh(&shell, 0),
+            "a senseless scale changes nothing"
+        );
+    }
     // no budget, no drawing
     let mut none = 0;
     let mut other = StripState::<u8>::new();
