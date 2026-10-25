@@ -61,6 +61,13 @@ pub const SHORTCUT_NOTES: &[(&str, &str)] = &[
         "Actual size / fit page / fit width",
     ),
     ("Ctrl+A / Esc", "Select all objects / select nothing"),
+    ("F11", "Full screen"),
+    ("F1", "This list"),
+];
+
+/// What the mouse and the keys do to the objects on the page: no menu command carries these.
+pub const POINTER_NOTES: &[(&str, &str)] = &[
+    ("Ctrl+wheel", "Zoom in / out"),
     ("Tab", "Select the next object"),
     (
         "Arrow keys (Shift: ten times)",
@@ -78,8 +85,6 @@ pub const SHORTCUT_NOTES: &[(&str, &str)] = &[
         "Shift while dragging",
         "One direction only / keep the shape when resizing",
     ),
-    ("F11", "Full screen"),
-    ("F1", "This list"),
 ];
 
 /// A window that waits for an answer.

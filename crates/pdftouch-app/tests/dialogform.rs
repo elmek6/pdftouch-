@@ -2,7 +2,7 @@
 //! does to the state the commands left.
 
 use pdftouch_app::action::Action;
-use pdftouch_app::controller::{Controller, Dialog};
+use pdftouch_app::controller::{CloseTarget, Controller, Dialog};
 use pdftouch_app::dialogform::{
     Event, Id, Kind, Previews, color_of_hex, form_of, handle, hex_of, number_of, wrap_text,
 };
@@ -46,10 +46,10 @@ fn no_window_waiting_is_no_form_and_a_notice_is_not_one() {
     let mut ctl = controller();
     let mut previews = Previews::new();
     assert!(form_of(&mut ctl, &mut previews).is_none());
-    ctl.perform(Action::About);
+    ctl.dialog = Some(Dialog::Unsaved(CloseTarget::Quit));
     assert!(form_of(&mut ctl, &mut previews).is_none());
     assert!(
-        matches!(ctl.dialog, Some(Dialog::About)),
+        matches!(ctl.dialog, Some(Dialog::Unsaved(CloseTarget::Quit))),
         "the window waits on"
     );
 }
@@ -189,4 +189,52 @@ fn box_numbers_stay_in_their_range_and_a_bad_number_is_ignored() {
         }
         _ => panic!("the window is open"),
     }
+}
+
+#[test]
+fn about_is_a_form_that_carries_the_icon_attribution_and_only_closes() {
+    let mut ctl = controller();
+    ctl.perform(Action::About);
+    let form = form_of(&mut ctl, &mut Previews::new()).expect("About is a form");
+    assert!(form.close);
+    assert!(form.ok.is_empty());
+    assert!(
+        form.fields
+            .iter()
+            .any(|field| field.text.contains("FatCow"))
+    );
+    assert!(
+        form.fields
+            .iter()
+            .any(|field| field.text.contains(env!("CARGO_PKG_VERSION")))
+    );
+    handle(&mut ctl, Event::Ok);
+    assert!(ctl.dialog.is_none());
+}
+
+#[test]
+fn shortcuts_lists_every_key_of_the_menus_from_the_action_list() {
+    let mut ctl = controller();
+    ctl.perform(Action::Shortcuts);
+    let form = form_of(&mut ctl, &mut Previews::new()).expect("Shortcuts is a form");
+    assert!(form.close);
+    let text: String = form.fields.iter().map(|field| field.text.clone()).collect();
+    for action in Action::all() {
+        for chord in action.shortcuts() {
+            assert!(
+                text.contains(&chord.label()),
+                "{action:?}: {}",
+                chord.label()
+            );
+        }
+    }
+    assert!(
+        form.fields
+            .iter()
+            .any(|field| field.kind == Kind::Group && field.label == "File")
+    );
+    handle(&mut ctl, Event::Select(Id::Text, 0));
+    assert!(matches!(ctl.dialog, Some(Dialog::Shortcuts)));
+    handle(&mut ctl, Event::Cancel);
+    assert!(ctl.dialog.is_none());
 }

@@ -17,9 +17,7 @@ use slint::{
 };
 
 use crate::action::Action;
-use crate::controller::{
-    Answer, Controller, Dialog, Effect, ICON_LICENSE, SHORTCUT_NOTES, WINDOW_TITLE, ZOOM_STEPS,
-};
+use crate::controller::{Answer, Controller, Dialog, Effect, WINDOW_TITLE, ZOOM_STEPS};
 use crate::dialogform::{self, Event as FormEvent, Form, Kind as FormKind, PRESETS, Previews};
 use crate::gesture::{Cursor, Gesture, PageFrame, Pointer};
 use crate::icons::{self, IconSize};
@@ -38,9 +36,15 @@ use crate::theme::{Palette, Rgb};
 use crate::thumbs;
 use crate::view::{self, Fit, Modifiers, Point, ResizeCursor};
 
+// the code Slint writes from `ui/main.slint` is not ours: the no-panic check of `Derle.bat` is
+// for the code written by hand
 #[allow(
     missing_docs,
     clippy::all,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
     clippy::todo,
     clippy::print_stdout,
     clippy::dbg_macro,
@@ -589,15 +593,6 @@ fn wire(window: &MainWindow, state: &Rc<RefCell<State>>) {
     });
 
     let (state_for, weak) = (Rc::clone(state), window.as_weak());
-    window.on_notice_closed(move || {
-        let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
-            return;
-        };
-        state.ctl.dialog = None;
-        sync(&window, &mut state);
-    });
-
-    let (state_for, weak) = (Rc::clone(state), window.as_weak());
     window.on_key(move |text, ctrl, shift, alt, typing| {
         let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
             return false;
@@ -898,15 +893,9 @@ fn fit_page(window: &MainWindow, state: &mut State) {
 /// say so and are dropped, so that no command leaves the window waiting for nothing.
 fn dialogs(window: &MainWindow, state: &mut State) {
     window.set_unsaved_open(false);
-    window.set_notice_open(false);
     if write_form(window, state) {
         return;
     }
-    let notice = |window: &MainWindow, title: &str, text: String| {
-        window.set_notice_title(title.into());
-        window.set_notice_text(text.into());
-        window.set_notice_open(true);
-    };
     match &state.ctl.dialog {
         None => {}
         Some(Dialog::Unsaved(target)) => {
@@ -914,25 +903,6 @@ fn dialogs(window: &MainWindow, state: &mut State) {
             let list: Vec<String> = names.iter().map(|name| format!("• {name}")).collect();
             window.set_unsaved_text(list.join("\n").into());
             window.set_unsaved_open(true);
-        }
-        Some(Dialog::About) => {
-            let mut text = format!(
-                "PDF object editor.\nVersion {}\n\n{}\n\nPages are drawn with PDFium \
-                 (pdfium.dll, BSD-3-Clause).",
-                env!("CARGO_PKG_VERSION"),
-                ICON_LICENSE.trim()
-            );
-            if let Some(trouble) = library_error() {
-                text.push_str(&format!("\n\n{trouble}"));
-            }
-            notice(window, WINDOW_TITLE, text);
-        }
-        Some(Dialog::Shortcuts) => {
-            let lines: Vec<String> = SHORTCUT_NOTES
-                .iter()
-                .map(|(keys, what)| format!("{keys}\t{what}"))
-                .collect();
-            notice(window, "Shortcuts", lines.join("\n"));
         }
         Some(_) => {
             state.ctl.dialog = None;
@@ -988,6 +958,7 @@ fn write_form(window: &MainWindow, state: &mut State) -> bool {
     window.set_form_title(now.title.clone().into());
     window.set_form_ok(now.ok.clone().into());
     window.set_form_ok_enabled(now.ok_enabled);
+    window.set_form_close(now.close);
     window.set_form_width(now.width);
     window.set_form_has_focus_field(now.fields.iter().any(|field| field.focus));
     window.set_form_open(true);

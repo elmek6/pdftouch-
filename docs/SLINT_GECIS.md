@@ -17,8 +17,8 @@ Bu dosya geçiş bitince `DURUM.md`'ye tek satıra özetlenip silinir.
 
 ### Devir (2026-10-25)
 Son iş: S4 grup daraltma + Y12 liste renkleri (`bb0215e`). Sıradaki kalemler, kolaydan zora:
-1. Pencerede gözle dene: özellik grubu daraltma, dönüşümlü satırlar, koyu tema, dikey sekme, küçült/snap/kenardan boyut, sürükle-bırak, Find/Go to odak, ipuçları (gerçek fare).
-2. S5: About ve Help > Shortcuts gerçek pencere (`FormDialog`; About'ta FatCow atfı; Shortcuts `Action` listesinden).
+1. Pencerede gözle dene (2026-10-25: yalnız boş pencere + diyaloglar klavyeyle denendi; belge açık hâli fareyle **hâlâ denenmedi**): özellik grubu daraltma, dönüşümlü satırlar, koyu tema, dikey sekme, küçült/snap/kenardan boyut, sürükle-bırak, Find/Go to odak, ipuçları (gerçek fare).
+2. ~~S5: About ve Help > Shortcuts gerçek pencere~~ — bitti (2026-10-25): `dialogform` formları (`Form.close`: tek "Close" düğmesi), Shortcuts menü menü `Action::shortcuts()`'tan + `POINTER_NOTES`; `NoticeDialog` silindi. Pencerede F1, Help > About, Esc denendi.
 3. Başlık sekmeleri klavye gezintisi (Ctrl+Tab / Ctrl+Shift+Tab, `accessible-label`).
 4. Durum çubuğu zoom kutusu düzenlenebilir (Python: yazılabilir açılır kutu).
 5. Küçük resim çizimine kare başı bütçe (`PER_FRAME` gibi).

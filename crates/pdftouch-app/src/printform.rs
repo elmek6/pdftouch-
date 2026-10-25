@@ -92,6 +92,7 @@ pub fn progress(done: usize, total: usize) -> Form {
         side: Vec::new(),
         ok: String::new(),
         ok_enabled: false,
+        close: false,
         width: 320.0,
     }
 }
@@ -269,6 +270,7 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
         side,
         ok: if dialog.setup { "Save" } else { "Print" }.to_owned(),
         ok_enabled: refusal.is_none(),
+        close: false,
         width: 740.0,
     }
 }

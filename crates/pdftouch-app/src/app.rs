@@ -17,7 +17,8 @@ use pdftouch_core::editor::Rgb;
 use crate::action::{Action, Chord, Key};
 use crate::colour;
 use crate::controller::{
-    AddTextAnswer, Answer, Controller, Dialog, Effect, ICON_LICENSE, SHORTCUT_NOTES, ZOOM_STEPS,
+    AddTextAnswer, Answer, Controller, Dialog, Effect, ICON_LICENSE, POINTER_NOTES, SHORTCUT_NOTES,
+    ZOOM_STEPS,
 };
 use crate::icons::{self, IconSize};
 use crate::menu::{CONTEXT_MENU, EDIT_BAR, Entry, Menu, STANDARD_BAR, Submenu, VIEW_BAR};
@@ -1085,7 +1086,7 @@ impl PdfTouch {
                         .num_columns(2)
                         .spacing([16.0, 4.0])
                         .show(ui, |ui| {
-                            for (keys, what) in SHORTCUT_NOTES {
+                            for (keys, what) in SHORTCUT_NOTES.iter().chain(POINTER_NOTES) {
                                 ui.label(RichText::new(*keys).strong());
                                 ui.label(*what);
                                 ui.end_row();

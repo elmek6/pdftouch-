@@ -832,61 +832,6 @@ component UnsavedDialog inherits Rectangle {
     }
 }
 
-/// A message over everything, for windows that are not in this interface yet.
-component NoticeDialog inherits Rectangle {
-    in property <string> title;
-    in property <string> text;
-    callback closed();
-    background: #00000066;
-    TouchArea { }
-
-    Rectangle {
-        width: min(460px, parent.width - 32px);
-        height: box.preferred-height + 32px;
-        background: Colors.menu;
-        border-color: Colors.button-edge;
-        border-width: 1px;
-        border-radius: 4px;
-        box := VerticalLayout {
-            padding: 16px;
-            spacing: 12px;
-            Text {
-                text: root.title;
-                font-size: 17px;
-                color: Colors.text;
-            }
-
-            Text {
-                text: root.text;
-                wrap: word-wrap;
-                color: Colors.text;
-            }
-
-            HorizontalLayout {
-                alignment: end;
-                Rectangle {
-                    width: 90px;
-                    height: 28px;
-                    border-radius: 2px;
-                    border-width: 1px;
-                    border-color: ok.has-hover ? Colors.hover-edge : Colors.button-edge;
-                    background: ok.pressed ? Colors.pressed : ok.has-hover ? Colors.hover : Colors.button;
-                    Text {
-                        text: "OK";
-                        color: Colors.text;
-                    }
-
-                    ok := TouchArea {
-                        clicked => {
-                            root.closed();
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 /// What a field of a form is (`dialogform::Kind`).
 export enum FieldKind {
     note,
@@ -1225,6 +1170,8 @@ component FormDialog inherits Rectangle {
     in property <[FormField]> side-fields;
     in property <string> ok-text;
     in property <bool> ok-enabled;
+    // a window that only shows things: its one button says Close
+    in property <bool> close-only;
     in property <length> form-width: 440px;
     in property <[color]> presets;
     // some field takes the keyboard by itself; otherwise the window does
@@ -1351,7 +1298,7 @@ component FormDialog inherits Rectangle {
                         }
                     }
                     Button {
-                        text: @tr("Cancel");
+                        text: root.close-only ? @tr("Close") : @tr("Cancel");
                         clicked => {
                             root.cancelled();
                         }
@@ -1477,6 +1424,7 @@ export component MainWindow inherits Window {
     in property <[FormField]> form-side;
     in property <string> form-ok;
     in property <bool> form-ok-enabled;
+    in property <bool> form-close;
     in property <length> form-width: 440px;
     in property <[color]> form-presets;
     in property <bool> form-has-focus-field;
@@ -1491,10 +1439,6 @@ export component MainWindow inherits Window {
     in property <bool> unsaved-open;
     in property <string> unsaved-text;
     callback unsaved-answered(UnsavedAnswer);
-    in property <bool> notice-open;
-    in property <string> notice-title;
-    in property <string> notice-text;
-    callback notice-closed();
     // key text, control, shift, alt, a text box has the keyboard -> handled
     callback key(string, bool, bool, bool, bool) -> bool;
     out property <bool> typing: find-edit.has-focus || page-edit.has-focus || root.prop-typing;
@@ -2797,6 +2741,7 @@ export component MainWindow inherits Window {
         side-fields: root.form-side;
         ok-text: root.form-ok;
         ok-enabled: root.form-ok-enabled;
+        close-only: root.form-close;
         form-width: root.form-width;
         presets: root.form-presets;
         has-focus-field: root.form-has-focus-field;
@@ -2831,15 +2776,6 @@ export component MainWindow inherits Window {
         text: root.unsaved-text;
         answered(answer) => {
             root.unsaved-answered(answer);
-        }
-    }
-    if root.notice-open: NoticeDialog {
-        width: root.width;
-        height: root.height;
-        title: root.notice-title;
-        text: root.notice-text;
-        closed => {
-            root.notice-closed();
         }
     }
 }

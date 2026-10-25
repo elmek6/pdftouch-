@@ -8,8 +8,13 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use crate::action::Action;
 use crate::colour;
-use crate::controller::{AddText, AddTextAnswer, Controller, Dialog, EditObjectState};
+use crate::controller::{
+    AddText, AddTextAnswer, Controller, Dialog, EditObjectState, ICON_LICENSE, POINTER_NOTES,
+    WINDOW_TITLE,
+};
+use crate::menu::Menu;
 use crate::pagedialog::{BoxFields, Choice, PageDialog, PageKind, degrees_text};
 use crate::password::Step;
 use crate::printjob::Raster;
@@ -334,6 +339,9 @@ pub struct Form {
     pub ok: String,
     /// Whether that button can be pressed.
     pub ok_enabled: bool,
+    /// The window only shows things: its one button closes it (and says so) instead of
+    /// cancelling.
+    pub close: bool,
     /// How wide the window is, in pixels.
     pub width: f32,
 }
@@ -535,11 +543,20 @@ fn unwrapped_form(ctl: &mut Controller, previews: &mut Previews) -> Option<Form>
                 .collect(),
                 ok: "OK".to_owned(),
                 ok_enabled: true,
+                close: false,
                 width: 380.0,
                 side: Vec::new(),
             };
             ctl.dialog = Some(Dialog::Password(dialog));
             Some(form)
+        }
+        Dialog::About => {
+            ctl.dialog = Some(Dialog::About);
+            Some(about_form())
+        }
+        Dialog::Shortcuts => {
+            ctl.dialog = Some(Dialog::Shortcuts);
+            Some(shortcuts_form())
         }
         Dialog::Settings(state) => {
             let mut fields = vec![
@@ -586,6 +603,7 @@ fn unwrapped_form(ctl: &mut Controller, previews: &mut Previews) -> Option<Form>
                 fields,
                 ok: "OK".to_owned(),
                 ok_enabled: true,
+                close: false,
                 width: 460.0,
                 side: Vec::new(),
             })
@@ -608,6 +626,7 @@ fn unwrapped_form(ctl: &mut Controller, previews: &mut Previews) -> Option<Form>
                 ],
                 ok: "OK".to_owned(),
                 ok_enabled: true,
+                close: false,
                 width: 460.0,
                 side: Vec::new(),
             };
@@ -654,6 +673,7 @@ fn unwrapped_form(ctl: &mut Controller, previews: &mut Previews) -> Option<Form>
                 fields,
                 ok: "OK".to_owned(),
                 ok_enabled: true,
+                close: false,
                 width: 460.0,
                 side: Vec::new(),
             };
@@ -674,6 +694,79 @@ fn unwrapped_form(ctl: &mut Controller, previews: &mut Previews) -> Option<Form>
             ctl.dialog = Some(other);
             None
         }
+    }
+}
+
+/// Help > About: the program, its version and whose work it carries (the icons' licence asks
+/// for the attribution).
+fn about_form() -> Form {
+    let mut fields = vec![
+        Field::note(format!(
+            "PDF object editor.\nVersion {}",
+            env!("CARGO_PKG_VERSION")
+        )),
+        Field::group("Icons"),
+        Field::note(paragraphs(ICON_LICENSE)),
+        Field::group("Pages"),
+        Field::note("Pages are drawn with PDFium (pdfium.dll, BSD-3-Clause)."),
+    ];
+    if let Some(trouble) = crate::render::library_error() {
+        fields.push(Field::error(trouble));
+    }
+    Form {
+        title: WINDOW_TITLE.to_owned(),
+        fields,
+        side: Vec::new(),
+        ok: String::new(),
+        ok_enabled: false,
+        close: true,
+        width: 560.0,
+    }
+}
+
+/// A text file's paragraphs, each on one line: the window breaks them where they fit.
+fn paragraphs(text: &str) -> String {
+    text.replace("\r\n", "\n")
+        .trim()
+        .split("\n\n")
+        .map(|paragraph| paragraph.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+/// Help > Shortcuts: every command that has keys, menu by menu, read from the same list as the
+/// menus, and then what the mouse and keys do on the page.
+fn shortcuts_form() -> Form {
+    let mut fields = Vec::new();
+    for menu in Menu::ALL {
+        let rows: Vec<Field> = menu
+            .commands()
+            .into_iter()
+            .filter_map(|action: Action| {
+                let keys: Vec<String> = action.shortcuts().iter().map(|c| c.label()).collect();
+                (!keys.is_empty())
+                    .then(|| Field::note(format!("{}  —  {}", keys.join(" / "), action.label())))
+            })
+            .collect();
+        if !rows.is_empty() {
+            fields.push(Field::group(menu.label()));
+            fields.extend(rows);
+        }
+    }
+    fields.push(Field::group("On the page"));
+    fields.extend(
+        POINTER_NOTES
+            .iter()
+            .map(|(keys, what)| Field::note(format!("{keys}  —  {what}"))),
+    );
+    Form {
+        title: "Shortcuts".to_owned(),
+        fields,
+        side: Vec::new(),
+        ok: String::new(),
+        ok_enabled: false,
+        close: true,
+        width: 560.0,
     }
 }
 
@@ -714,6 +807,7 @@ fn add_text_form(state: &AddText, problem: Option<String>) -> Form {
         fields,
         ok: "Insert".to_owned(),
         ok_enabled: ready,
+        close: false,
         width: 480.0,
         side: Vec::new(),
     }
@@ -882,6 +976,7 @@ fn page_form(dialog: &PageDialog, ctl: &mut Controller, previews: &mut Previews)
         fields,
         ok: dialog.ok_text().to_owned(),
         ok_enabled: true,
+        close: false,
         width: 440.0,
         side: Vec::new(),
     }
@@ -901,6 +996,10 @@ pub fn handle(ctl: &mut Controller, event: Event) {
         return;
     };
     match dialog {
+        Dialog::About | Dialog::Shortcuts => match event {
+            Event::Ok | Event::Cancel => {}
+            _ => ctl.dialog = Some(dialog),
+        },
         Dialog::Print(dialog) => crate::printform::handle(ctl, dialog, event),
         Dialog::Password(mut dialog) => match event {
             Event::Text(Id::Password, text) => {
