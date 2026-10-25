@@ -15,14 +15,15 @@ Bu dosya geçiş bitince `DURUM.md`'ye tek satıra özetlenip silinir.
 > test kapısı + yerel commit, çökmeme kuralları, string anahtar yasağı) uygula.
 > Başlık çubuğu: yerel. Renderer: software. Lisans: <GPLv3 / royalty-free> (kullanıcı seçecek).
 
-### Devir (2026-10-25)
-Son iş: S4 grup daraltma + Y12 liste renkleri (`bb0215e`). Sıradaki kalemler, kolaydan zora:
-1. Pencerede gözle dene (2026-10-25: yalnız boş pencere + diyaloglar klavyeyle denendi; belge açık hâli fareyle **hâlâ denenmedi**): özellik grubu daraltma, dönüşümlü satırlar, koyu tema, dikey sekme, küçült/snap/kenardan boyut, sürükle-bırak, Find/Go to odak, ipuçları (gerçek fare).
-2. ~~S5: About ve Help > Shortcuts gerçek pencere~~ — bitti (2026-10-25): `dialogform` formları (`Form.close`: tek "Close" düğmesi), Shortcuts menü menü `Action::shortcuts()`'tan + `POINTER_NOTES`; `NoticeDialog` silindi. Pencerede F1, Help > About, Esc denendi.
-3. ~~Başlık sekmeleri klavye gezintisi~~ — bitti (2026-10-25): `Action::NextDocument`/`PreviousDocument` (Ctrl+Tab / Ctrl+Shift+Tab, Window menüsü, başa sarar), `Shell::cycle`; sekmenin `accessible-label`'ı zaten vardı. Testli; pencerede tuşla **denenmedi**.
-4. Durum çubuğu zoom kutusu düzenlenebilir (Python: yazılabilir açılır kutu).
-5. Küçük resim çizimine kare başı bütçe (`PER_FRAME` gibi).
-6. S6 kalanı: hover/pasif durumlar, ikon tonlama (`Pixels::lifted`), yüksek DPI, erişilebilirlik adları.
+### Devir (2026-10-25, ikinci oturum sonu)
+Son işler: zoom kutusu + küçük resim bütçesi (`2cc3708`), kutulara erişilebilirlik adı. Sıradaki kalemler, kolaydan zora:
+1. Pencerede gözle dene (belge açık hâli fareyle **hâlâ büyük ölçüde denenmedi**): özellik grubu daraltma, dönüşümlü satırlar, koyu tema (ikonlar açılıyor mu), dikey sekme, küçült/snap/kenardan boyut, sürükle-bırak, Find/Go to odak, Ctrl+Tab, ipuçları.
+   **Pencere denemesi aracı:** scratchpad'e PowerShell betiği yazılır (`SetProcessDPIAware` şart, yoksa 150% ölçekte görüntü kırpık gelir): `GetWindowRect` + `PrintWindow(h, dc, 2)` ile yalnız pencere görüntüsü, `SetCursorPos`+`mouse_event` ile tık, `SendKeys` ile tuş. Çok sayfalı deneme PDF'i Python ile ham PDF yazılarak üretilir (60 sayfa, sayfa no + mavi çubuk).
+2. ~~S5 About/Shortcuts~~, ~~Ctrl+Tab~~ — bitti (`58fe879`, `e2ae30e`).
+3. ~~Durum çubuğu zoom kutusu düzenlenebilir~~ — bitti (2026-10-25): `Controller::submit_zoom_box` (Python `_zoom_text`: "150", "150%", "62,5", "Fit width/page"; geçersiz yazı yok sayılır), yanında `Path` ile çizilmiş açılır ok (fontta ▾ yok). Pencerede 75 / ok listesi / "fit page" denendi. Sapma: Python sığdırma kipinde kutuda "Fit width" yazar, bizde yüzde yazar.
+4. ~~Küçük resim kare başı bütçe~~ — bitti (2026-10-25): `PER_FRAME` (3), görünürler önce, kalanlar 15 ms tikte (`State::thumbs_owed`, `StripState::is_fresh`). 60 sayfada açılış ve Ctrl+End denendi. **Gözlem:** sondaki küçük resimlerde (56–60) sayı yazısı hafif çift/gölgeli göründü, baştakilerde değil — incelenmedi. Olası neden: `Shell::thumbnail` 1× ölçekte çizer, `ThumbPanel` 150% ekranda `image-fit: fill` ile büyütür → küçük resmi pencere ölçeğiyle (`window.scale_factor()`) çizmek yüksek DPI kalemine girer.
+5. Hata düzeltildi: durum çubuğundaki gizli sayfa adım düğmeleri (`visible: false`) yerleşimde yer kaplıyordu → `width: 0`. Aynı desen başka yerde varsa aynı düzeltme.
+6. S6 kalanı: ikon tonlama **zaten bağlı** (`icon()` `lifted`, tema değişince `state.icons.clear()`); erişilebilirlik adları düğme/sekme/küçük resim/kutularda var. Kalan: hover/pasif durumların gözle denetimi, yüksek DPI (150%'de pencere düzgün görünüyor), seçili nesne çizgisi kesikli değil.
 7. S7 kesme (egui silinir) — yalnız eşitlik listesi tamamlanınca ve `main`'e birleştirme kullanıcı onayıyla.
 
 ### Yapılanlar (commit'ler: `git log slint-gecis`)

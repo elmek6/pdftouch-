@@ -916,6 +916,7 @@ component FieldView inherits VerticalLayout {
             text: field.text;
             input-type: field.kind == FieldKind.password ? InputType.password : InputType.text;
             placeholder-text: field.hint;
+            accessible-label: field.label != "" ? field.label : field.hint;
             enabled: field.enabled;
             horizontal-stretch: field.narrow ? 0 : 1;
             min-width: field.narrow ? 100px : 200px;
@@ -1050,6 +1051,7 @@ component FieldView inherits VerticalLayout {
                 text: field.text;
                 width: 100px;
                 horizontal-stretch: 0;
+                accessible-label: "Color (hex)";
                 edited(value) => {
                     root.text-edited(value);
                 }
@@ -2273,6 +2275,7 @@ export component MainWindow inherits Window {
                                 width: 170px;
                                 enabled: root.has-document;
                                 placeholder-text: "Find…";
+                                accessible-label: "Find";
                                 text <=> root.find-text;
                                 accepted => {
                                     root.find-submit(false);
@@ -2650,6 +2653,7 @@ export component MainWindow inherits Window {
 
                     page-edit := LineEdit {
                         width: 52px;
+                        accessible-label: "Page number";
                         enabled: root.has-document;
                         horizontal-alignment: center;
                         text <=> root.page-box;
@@ -2680,6 +2684,7 @@ export component MainWindow inherits Window {
 
                     zoom-edit := LineEdit {
                         width: 64px;
+                        accessible-label: "Zoom";
                         enabled: root.has-document;
                         horizontal-alignment: center;
                         text <=> root.zoom-box;
