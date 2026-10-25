@@ -9,5 +9,5 @@ The 16 px and 24 px files here are downscaled copies of the original 32 px icons
 with the user's approval from the Python edition. Foxit icons are not part of this set and
 must not be copied.
 
-The program icon `assets/app/pdftouch.ico` is FatCow's `file_extension_pdf` (16 and 32 px), from the
-official 3.9.2 ICO archive, same license as above.
+The program icon `assets/app/pdftouch.ico` is the Python edition's own program icon
+(`src/assets/pdftouch.png`, 256 px), resized to 16-256 px; it is not a FatCow icon.

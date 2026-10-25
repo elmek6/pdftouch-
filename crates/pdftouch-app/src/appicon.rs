@@ -1,7 +1,8 @@
 //! The program's icon for the title bar, and the system menu behind it.
 //!
-//! Slint reads no `.ico` files, so the 16 px picture is taken out of the icon file the
-//! executable carries (`assets/app/pdftouch.ico`): a Windows icon holds plain bitmaps.
+//! Slint reads no `.ico` files, so the title bar's picture is taken out of the icon file the
+//! executable carries (`assets/app/pdftouch.ico`, the Python edition's program icon): a
+//! Windows icon holds plain bitmaps.
 
 /// The icon file of the program.
 const ICON: &[u8] = include_bytes!("../../../assets/app/pdftouch.ico");
@@ -57,9 +58,13 @@ pub fn rgba_of(file: &[u8], size: usize) -> Option<Vec<u8>> {
     None
 }
 
-/// The 16 px picture of the program's icon, as RGBA.
+/// The size of the title bar's picture: drawn at 16 px, so that it stays sharp on screens
+/// scaled up to 200%.
+pub const TITLE_SIZE: usize = 32;
+
+/// The title bar's picture of the program's icon, `TITLE_SIZE` pixels square, as RGBA.
 pub fn title_rgba() -> Option<Vec<u8>> {
-    rgba_of(ICON, 16)
+    rgba_of(ICON, TITLE_SIZE)
 }
 
 /// Show the window's system menu (Restore, Move, Size, Minimise, Maximise, Close) at the
@@ -108,9 +113,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_program_icon_has_a_sixteen_pixel_picture() {
-        let pixels = title_rgba().expect("16 px picture");
-        assert_eq!(pixels.len(), 16 * 16 * 4);
+    fn the_program_icon_has_a_title_bar_picture() {
+        let pixels = title_rgba().expect("title bar picture");
+        assert_eq!(pixels.len(), TITLE_SIZE * TITLE_SIZE * 4);
+        assert!(rgba_of(ICON, 16).is_some());
         assert!(pixels.as_chunks::<4>().0.iter().any(|pixel| pixel[3] > 0));
     }
 

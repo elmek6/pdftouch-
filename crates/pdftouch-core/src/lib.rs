@@ -4,8 +4,6 @@
 //! range of every instruction, an interpreter extracts the visible objects in exactly the
 //! order PDFium reports them, and an editor rewrites only the bytes of the instructions it
 //! touches. Every other byte of the stream stays identical.
-//!
-//! Modules land here one stage at a time; see `docs/RUST_GECIS.md`.
 
 pub mod clipboard;
 pub mod editor;

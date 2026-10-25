@@ -213,7 +213,9 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
     wire(&window, &state);
     drop_target(&window, &state);
     if let Some(rgba) = crate::appicon::title_rgba() {
-        let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, 16, 16);
+        let side = crate::appicon::TITLE_SIZE as u32;
+        let buffer =
+            slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, side, side);
         window.set_app_icon(slint::Image::from_rgba8(buffer));
     }
     if let Ok(mut state) = state.try_borrow_mut() {

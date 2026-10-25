@@ -1,6 +1,6 @@
 @echo off
-rem Bicim denetimi + clippy + testler; gecerse release derlemesi yapilir.
-rem Arayuz (Yol B) geldiginde exe uretilir, kisayollar yenilenir ve program acilir.
+rem Bicim denetimi + clippy + testler; gecerse release derlemesi, dagitim klasoru,
+rem kisayollar ve program acilir. Hicbir yerde tus beklenmez.
 chcp 65001 >nul
 cd /d "%~dp0"
 
@@ -72,9 +72,8 @@ if errorlevel 1 (
 
 if not exist "%EXE%" (
     echo.
-    echo Her sey yesil. Henuz bir program yok: arayuz Yol B'de yazilacak,
-    echo simdilik yalnizca cekirdek kutuphane derleniyor. Ayrinti: docs\RUST_GECIS.md
-    goto :bitti
+    echo Derleme bitti ama program yok: "%EXE%"
+    goto :dur
 )
 
 rem pdfium.dll exe'nin yaninda olmali (pdfium-render dinamik baglanir).
@@ -107,14 +106,9 @@ tasklist /FI "IMAGENAME eq pdftouch.exe" | "%SystemRoot%\System32\find.exe" /I "
 if errorlevel 1 exit /b 1
 exit /b 0
 
-:bitti
-echo.
-echo Pencereyi kapatmak icin bir tusa basin...
-pause >nul
-exit /b 0
-
+rem Hata: tus beklenmez; mesaj okunabilsin diye pencere 30 sn acik kalir, sonra kendiliginden kapanir.
 :dur
 echo.
-echo Pencereyi kapatmak icin bir tusa basin...
-pause >nul
+echo Pencere 30 sn sonra kendiliginden kapanacak.
+ping -n 31 127.0.0.1 >nul
 exit /b 1
