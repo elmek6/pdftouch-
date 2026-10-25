@@ -20,8 +20,10 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+mod search;
+
 pub use pdfium_render::prelude::Pdfium;
-pub use regex::Regex;
+pub use search::{FindOptions, FindPattern};
 
 use pdfium_render::prelude::{
     PdfBitmapFormat, PdfDocument, PdfPageObjectCommon, PdfPageObjectType, PdfPageObjectsCommon,
@@ -276,12 +278,12 @@ impl<'a> PdfiumViewer<'a> {
             .collect()
     }
 
-    /// Search one page for a regular expression, with the same hit shape as [`Self::find`].
+    /// Search one page for a pattern, with the same hit shape as [`Self::find`].
     ///
     /// The page text is read character by character and the pattern is matched against it,
     /// so a match may run over a line end. Empty matches are skipped; at most [`MAX_HITS`]
     /// are returned.
-    pub fn find_regex(&self, page: usize, pattern: &Regex) -> Vec<Vec<[f64; 4]>> {
+    pub fn find_pattern(&self, page: usize, pattern: &FindPattern) -> Vec<Vec<[f64; 4]>> {
         let Some(loaded) = self.pdfium_page(page) else {
             return Vec::new();
         };
@@ -310,15 +312,9 @@ impl<'a> PdfiumViewer<'a> {
             });
         }
         let mut hits = Vec::new();
-        for found in pattern.find_iter(&flat) {
-            if hits.len() >= MAX_HITS {
-                break;
-            }
-            if found.is_empty() {
-                continue;
-            }
-            let first = starts.partition_point(|&at| at < found.start());
-            let last = starts.partition_point(|&at| at < found.end());
+        for found in pattern.matches(&flat, MAX_HITS) {
+            let first = starts.partition_point(|&at| at < found.start);
+            let last = starts.partition_point(|&at| at < found.end);
             let mut segments: Vec<[f64; 4]> = Vec::new();
             for rect in boxes.get(first..last).unwrap_or_default().iter().flatten() {
                 match segments.last_mut() {

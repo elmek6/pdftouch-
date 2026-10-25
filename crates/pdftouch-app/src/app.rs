@@ -484,11 +484,27 @@ impl PdfTouch {
             self.ctl.submit_find(backwards);
             field.request_focus();
         }
-        ui.add_enabled(
-            has_document,
-            egui::Checkbox::new(&mut self.ctl.find_regex, "Regex"),
-        )
-        .on_hover_text("Treat the text as a regular expression (letter case is ignored)");
+        let options = &mut self.ctl.find_options;
+        for (value, label, tip) in [
+            (
+                &mut options.regex,
+                "Regex",
+                r"The text is a regular expression, e.g. \d{4}-\d{2} or colou?r",
+            ),
+            (
+                &mut options.match_case,
+                "Match case",
+                "Upper and lower case letters differ",
+            ),
+            (
+                &mut options.whole_word,
+                "Whole words",
+                "Only matches that are whole words",
+            ),
+        ] {
+            ui.add_enabled(has_document, egui::Checkbox::new(value, label))
+                .on_hover_text(tip);
+        }
         for (action, glyph) in [(Action::FindPrevious, "<"), (Action::FindNext, ">")] {
             if ui
                 .add_enabled(self.ctl.enabled(action), egui::Button::new(glyph))

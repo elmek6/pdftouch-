@@ -8,6 +8,7 @@
 //! search is started; the hits are kept until the document or the search changes.
 
 use pdftouch_core::clipboard::DocumentId;
+use pdftouch_pdfium::{FindOptions, FindPattern};
 
 use super::Shell;
 
@@ -49,8 +50,8 @@ pub struct Hit {
 pub struct Find {
     /// What was searched for.
     query: String,
-    /// Whether `query` was a regular expression.
-    regex: bool,
+    /// How `query` was read.
+    options: FindOptions,
     /// The document it was searched in.
     document: Option<DocumentId>,
     /// Every hit, in page order.
@@ -88,24 +89,17 @@ impl Shell {
     /// Search the current document for `query` and show the first hit at or after the
     /// page being shown. An empty query clears the search.
     ///
-    /// With `regex` the query is a regular expression (letter case ignored); one that does
-    /// not parse is said so in the status line and finds nothing.
-    pub fn find(&mut self, query: &str, regex: bool) {
+    /// `options` say how the query is read (Python's `SearchOptions`); a regular
+    /// expression that does not parse is said so in the status line and finds nothing.
+    pub fn find(&mut self, query: &str, options: FindOptions) {
         self.find = Find::default();
         let query = query.trim();
         if query.is_empty() {
             return;
         }
-        let pattern = if regex {
-            match pdftouch_pdfium::Regex::new(&format!("(?i){query}")) {
-                Ok(pattern) => Some(pattern),
-                Err(_) => {
-                    self.say(format!("\"{query}\" is not a valid regular expression."));
-                    return;
-                }
-            }
-        } else {
-            None
+        let Ok(pattern) = FindPattern::new(query, options) else {
+            self.say(format!("\"{query}\" is not a valid regular expression."));
+            return;
         };
         let Some(open) = self.current_mut() else {
             return;
@@ -119,11 +113,7 @@ impl Shell {
             let (viewer, _) = open.document.viewer_and_file();
             if let Some(viewer) = viewer.pdfium() {
                 'pages: for page in 0..count {
-                    let found = match &pattern {
-                        Some(pattern) => viewer.find_regex(page, pattern),
-                        None => viewer.find(page, query),
-                    };
-                    for rects in found {
+                    for rects in viewer.find_pattern(page, &pattern) {
                         if hits.len() >= MAX_TOTAL_HITS {
                             capped = true;
                             break 'pages;
@@ -140,7 +130,7 @@ impl Shell {
         let found = hits.len();
         self.find = Find {
             query: query.to_owned(),
-            regex,
+            options,
             document: Some(document),
             hits,
             current,
@@ -171,9 +161,9 @@ impl Shell {
         self.say(format!("Match {} of {}.", next + 1, length));
     }
 
-    /// Whether the last search was a regular expression.
-    pub fn find_is_regex(&self) -> bool {
-        self.find.regex
+    /// How the last search read its query.
+    pub fn find_options(&self) -> FindOptions {
+        self.find.options
     }
 
     /// What was last searched for.

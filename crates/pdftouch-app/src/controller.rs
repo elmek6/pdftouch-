@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use pdftouch_core::editor::Rgb;
 use pdftouch_core::insert::Point as PagePoint;
 use pdftouch_core::pagerange::PageSize;
+use pdftouch_pdfium::FindOptions;
 use pdftouch_settings::Setting;
 
 use crate::action::Action;
@@ -264,8 +265,8 @@ pub struct Controller {
     pub page_box: String,
     /// What is typed in the search box of the toolbar.
     pub find_text: String,
-    /// Whether the search box holds a regular expression.
-    pub find_regex: bool,
+    /// How the search box is read: regular expression, letter case, whole words.
+    pub find_options: FindOptions,
     /// Whether a paste chord was down in the last frame, so a held key pastes once.
     paste_was_down: bool,
     /// The document whose tab was current in the last frame.
@@ -310,7 +311,7 @@ impl Controller {
             focus_find: false,
             page_box: String::new(),
             find_text: String::new(),
-            find_regex: false,
+            find_options: FindOptions::default(),
             paste_was_down: false,
             last_tab: None,
             effects: Vec::new(),
@@ -370,13 +371,13 @@ impl Controller {
     /// for already, step to the next hit (the previous one when `backwards`).
     pub fn submit_find(&mut self, backwards: bool) {
         let same = self.find_text.trim() == self.shell.find_query()
-            && self.find_regex == self.shell.find_is_regex()
+            && self.find_options == self.shell.find_options()
             && self.shell.find_progress().is_some();
         if same {
             self.shell.find_step(if backwards { -1 } else { 1 });
         } else {
             let text = self.find_text.clone();
-            self.shell.find(&text, self.find_regex);
+            self.shell.find(&text, self.find_options);
         }
     }
 

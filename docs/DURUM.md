@@ -75,8 +75,9 @@ Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
   `unwrap/expect/panic/unreachable` yakalar).
 - **Tek örnek yok:** Explorer'da çok dosya seçilince her dosya ayrı süreç açar (pencereye
   sürüklenenler aynı pencerede açılır).
-- **Arama:** büyük/küçük harf ve "tam sözcük" seçeneği yok (`PdfSearchOptions` hazır); Python'da
-  arama yok → karşılaştırma betiği yok.
+- **Arama:** Regex / Match case / Whole words var (`pdftouch_pdfium::FindPattern`, Python
+  `core/search.py > compile_pattern` kuralı; 2026-10-25). Python ile karşılaştırma betiği yok
+  (Python metni `get_text_range`, Rust karakter karakter okur; satır kutusu birleştirme eşiği farklı).
 - **egui'de sürekli kaydırma yok** (kullanıcı kararı 2026-10-21: hazır kütüphane yok); Slint'te var.
 - **Python'a taşınan, Python deposunda commit edilmemiş:** sekme şeridi + View/Edit kipi
   (2026-10-21, kullanıcı isteğiyle; `main_window.py`).

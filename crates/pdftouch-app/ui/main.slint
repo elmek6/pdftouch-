@@ -1344,6 +1344,8 @@ export component MainWindow inherits Window {
     callback tool(int, int);
     in-out property <string> find-text;
     in-out property <bool> find-regex;
+    in-out property <bool> find-case;
+    in-out property <bool> find-word;
     in property <bool> has-document;
     in property <string> find-progress;
     in property <[ToolItem]> find-steps;
@@ -2296,6 +2298,18 @@ export component MainWindow inherits Window {
                                 text: "Regex";
                                 enabled: root.has-document;
                                 checked <=> root.find-regex;
+                            }
+
+                            CheckBox {
+                                text: "Match case";
+                                enabled: root.has-document;
+                                checked <=> root.find-case;
+                            }
+
+                            CheckBox {
+                                text: "Whole words";
+                                enabled: root.has-document;
+                                checked <=> root.find-word;
                             }
 
                             for step[index] in root.find-steps: BarButton {

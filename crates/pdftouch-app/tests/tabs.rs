@@ -2,6 +2,13 @@
 
 use pdftouch_app::shell::{Mode, Shell};
 use pdftouch_app::tabs::{TAB_MAX, TAB_MIN, TabsLayout, shortened, tab_width};
+use pdftouch_pdfium::FindOptions;
+
+const REGEX: FindOptions = FindOptions {
+    regex: true,
+    match_case: false,
+    whole_word: false,
+};
 
 #[test]
 fn a_layout_is_read_back_from_its_label_and_a_stranger_is_the_default() {
@@ -39,7 +46,7 @@ fn a_bare_shell_edits_and_view_mode_blocks_selection() {
     shell.set_mode(Mode::View);
     assert_eq!(shell.mode(), Mode::View);
     // nothing open: nothing to find, and asking is harmless
-    shell.find("anything", false);
+    shell.find("anything", FindOptions::default());
     assert_eq!(shell.find_progress(), None);
     shell.find_step(1);
     shell.set_mode(Mode::Edit);
@@ -76,7 +83,7 @@ fn view_mode_selects_nothing_and_a_search_without_text_finds_nothing() {
         "nothing is selectable while reading"
     );
 
-    shell.find("hello", false);
+    shell.find("hello", FindOptions::default());
     assert_eq!(shell.find_progress(), Some((0, 0)));
     shell.find_step(1);
     assert_eq!(shell.find_progress(), Some((0, 0)));
@@ -89,9 +96,9 @@ fn view_mode_selects_nothing_and_a_search_without_text_finds_nothing() {
 #[test]
 fn a_bad_regular_expression_is_said_and_finds_nothing() {
     let mut shell = Shell::new();
-    shell.find("(unclosed", true);
+    shell.find("(unclosed", REGEX);
     assert_eq!(shell.find_progress(), None);
     assert!(shell.status().contains("not a valid regular expression"));
-    shell.find("h.llo", true);
+    shell.find("h.llo", REGEX);
     assert_eq!(shell.find_progress(), None, "no document, no search");
 }

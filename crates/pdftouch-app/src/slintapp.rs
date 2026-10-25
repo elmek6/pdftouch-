@@ -16,6 +16,8 @@ use slint::{
     SharedPixelBuffer, SharedString, VecModel,
 };
 
+use pdftouch_pdfium::FindOptions;
+
 use crate::action::Action;
 use crate::controller::{Answer, Controller, Dialog, Effect, WINDOW_TITLE, ZOOM_STEPS};
 use crate::dialogform::{self, Event as FormEvent, Form, Kind as FormKind, PRESETS, Previews};
@@ -325,7 +327,7 @@ fn wire(window: &MainWindow, state: &Rc<RefCell<State>>) {
             return;
         };
         state.ctl.find_text = window.get_find_text().to_string();
-        state.ctl.find_regex = window.get_find_regex();
+        state.ctl.find_options = find_options(&window);
         state.ctl.submit_find(backwards);
         sync(&window, &mut state);
     });
@@ -336,7 +338,7 @@ fn wire(window: &MainWindow, state: &Rc<RefCell<State>>) {
             return;
         };
         state.ctl.find_text = window.get_find_text().to_string();
-        state.ctl.find_regex = window.get_find_regex();
+        state.ctl.find_options = find_options(&window);
         let action = [Action::FindPrevious, Action::FindNext]
             .get(usize::try_from(index).unwrap_or(usize::MAX))
             .copied();
@@ -720,6 +722,15 @@ fn wire(window: &MainWindow, state: &Rc<RefCell<State>>) {
 }
 
 /// The direction an arrow key's text is, as -1, 0 or 1 on each axis.
+/// The three boxes beside the search field.
+fn find_options(window: &MainWindow) -> FindOptions {
+    FindOptions {
+        regex: window.get_find_regex(),
+        match_case: window.get_find_case(),
+        whole_word: window.get_find_word(),
+    }
+}
+
 fn arrow(text: &str) -> Option<(f64, f64)> {
     match text {
         "\u{F702}" => Some((-1.0, 0.0)),
