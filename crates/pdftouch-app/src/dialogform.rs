@@ -133,6 +133,8 @@ pub enum Kind {
     Error,
     /// The title of a group of fields.
     Group,
+    /// A thin line between two groups.
+    Rule,
     /// One line to type in.
     Text,
     /// One line to type in, shown as dots.
@@ -269,6 +271,10 @@ impl Field {
             narrow: true,
             ..Self::text(id, label, format_number(value))
         }
+    }
+
+    pub(crate) fn rule() -> Self {
+        Self::new(Id::Text, Kind::Rule)
     }
 
     pub(crate) fn choice(
@@ -572,6 +578,7 @@ fn unwrapped_form(ctl: &mut Controller, previews: &mut Previews) -> Option<Form>
                     ),
                     state.explorer,
                 ),
+                Field::rule(),
                 Field::group("PDF viewer"),
                 Field::check(
                     Id::Viewer,
@@ -583,10 +590,11 @@ fn unwrapped_form(ctl: &mut Controller, previews: &mut Previews) -> Option<Form>
                      PDF Touch+ for .pdf in Default apps:",
                 ),
                 Field::button(Id::DefaultApps, "Open Windows Default apps"),
+                Field::rule(),
                 Field::group("Open documents"),
-                Field::radio(
+                Field::choice(
                     Id::Tabs,
-                    "Where the tabs of the open documents sit:",
+                    "Tabs:",
                     TabsLayout::ALL
                         .iter()
                         .map(|layout| layout.label().to_owned())
@@ -596,10 +604,11 @@ fn unwrapped_form(ctl: &mut Controller, previews: &mut Previews) -> Option<Form>
                         .position(|layout| *layout == state.tabs)
                         .unwrap_or(0),
                 ),
+                Field::rule(),
                 Field::group("Appearance"),
-                Field::radio(
+                Field::choice(
                     Id::Theme,
-                    "Theme (also in View > Theme):",
+                    "Theme:",
                     ThemeKind::ALL
                         .iter()
                         .map(|kind| kind.label().to_owned())
@@ -1054,7 +1063,7 @@ pub fn handle(ctl: &mut Controller, event: Event) {
                 ctl.dialog = Some(Dialog::Settings(state));
             }
             Event::Press(Id::DefaultApps) => {
-                let _ = std::process::Command::new("cmd")
+                let _ = shellreg::quiet("cmd")
                     .args(["/c", "start", "", shellreg::DEFAULT_APPS_PAGE])
                     .spawn();
                 ctl.dialog = Some(Dialog::Settings(state));

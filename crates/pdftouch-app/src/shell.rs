@@ -479,6 +479,20 @@ impl Shell {
             .map(|viewer| viewer.render(page, scale, true, file))
     }
 
+    /// The selected objects of the page shown, drawn alone on a see-through ground at
+    /// `scale`: the picture a dragged selection's ghost is cut from.
+    pub fn render_selection(&mut self, scale: f64) -> Option<pdftouch_pdfium::Pixels> {
+        let open = self.current_mut()?;
+        let (page, keep) = (open.page, open.selection.clone());
+        if keep.is_empty() {
+            return None;
+        }
+        let (viewer, file) = open.document.viewer_and_file();
+        viewer
+            .pdfium()
+            .and_then(|viewer| viewer.render_objects(page, &keep, scale, file))
+    }
+
     /// What a thumbnail of a page is made from: the document and the page's version
     /// (the fourth invariant). A thumbnail drawn for the same key is still right.
     pub fn thumbnail_key(&self, page: usize) -> Option<(DocumentId, PageVersion)> {

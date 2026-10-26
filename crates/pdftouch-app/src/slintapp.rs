@@ -103,6 +103,8 @@ struct State {
     icons: HashMap<(Action, IconSize), Option<Image>>,
     /// The pictures of the pages near the view and what each was drawn for.
     images: HashMap<usize, (PageKey, Image)>,
+    /// The selected objects drawn alone, for the ghost of a drag, and what that was drawn for.
+    ghost: Option<((PageKey, Vec<usize>), Image)>,
     /// The size of each page in points, and what that was read for.
     sizes: Option<(SizesKey, Vec<(f64, f64)>)>,
     /// How the pages lie, as of the last time they were written.
@@ -193,6 +195,7 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
         tools: [Vec::new(), Vec::new()],
         icons: HashMap::new(),
         images: HashMap::new(),
+        ghost: None,
         sizes: None,
         laid: None,
         rows: Rc::new(VecModel::default()),
@@ -1086,6 +1089,7 @@ fn form_field(field: &dialogform::Field) -> FormField {
             FormKind::Note => FieldKind::Note,
             FormKind::Error => FieldKind::Error,
             FormKind::Group => FieldKind::Group,
+            FormKind::Rule => FieldKind::Rule,
             FormKind::Text => FieldKind::Text,
             FormKind::Password => FieldKind::Password,
             FormKind::Multiline => FieldKind::Multiline,
@@ -1971,7 +1975,20 @@ fn overlay(window: &MainWindow, state: &mut State) {
         .map_or(1.0, |(_, image)| {
             f64::from(image.size().width) / page.0.max(1.0)
         });
-    let marks: Vec<ui::Mark> = marks::marks(&what, page)
+    let marks = marks::marks(&what, page);
+    if marks.iter().any(|mark| mark.kind == MarkKind::Ghost) {
+        ghost_picture(state, frame.facts.index, frame.facts.size.0);
+    } else {
+        state.ghost = None;
+    }
+    window.set_ghost(
+        state
+            .ghost
+            .as_ref()
+            .map(|(_, image)| image.clone())
+            .unwrap_or_default(),
+    );
+    let marks: Vec<ui::Mark> = marks
         .into_iter()
         .map(|mark| {
             let (kind, rect) = (mark.kind, mark.rect);
@@ -2006,6 +2023,29 @@ fn overlay(window: &MainWindow, state: &mut State) {
         })
         .collect();
     window.set_marks(ModelRc::new(VecModel::from(marks)));
+}
+
+/// Draw the selection alone at the page picture's own scale, unless it already is: a ghost
+/// shows the dragged objects, not what lies over or under them. Without it the ghost is cut
+/// from the page picture.
+fn ghost_picture(state: &mut State, page: usize, points_wide: f64) {
+    let Some((drawn, image)) = state.images.get(&page) else {
+        state.ghost = None;
+        return;
+    };
+    let key = (*drawn, state.ctl.shell.selection().to_vec());
+    if state.ghost.as_ref().is_some_and(|(made, _)| *made == key) {
+        return;
+    }
+    let scale = f64::from(image.size().width) / points_wide.max(1.0);
+    state.ghost = state.ctl.shell.render_selection(scale).and_then(|pixels| {
+        let buffer = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
+            &pixels.rgba,
+            u32::try_from(pixels.width).ok()?,
+            u32::try_from(pixels.height).ok()?,
+        );
+        Some((key, Image::from_rgba8(buffer)))
+    });
 }
 
 fn ui_kind(kind: MarkKind) -> ui::MarkKind {

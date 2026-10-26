@@ -13,7 +13,6 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use pdftouch_settings::{Setting, SettingKey};
 
@@ -315,7 +314,7 @@ fn parse_registry(dump: &str) -> Vec<(String, Vec<String>)> {
 
 /// Ask Windows for the Python version's settings; `None` when there are none.
 fn query_qsettings() -> Option<String> {
-    let output = Command::new("reg")
+    let output = crate::shellreg::quiet("reg")
         .args(["query", QSETTINGS_KEY])
         .output()
         .ok()?;

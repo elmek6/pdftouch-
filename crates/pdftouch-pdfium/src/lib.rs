@@ -26,8 +26,9 @@ pub use pdfium_render::prelude::Pdfium;
 pub use search::{FindOptions, FindPattern};
 
 use pdfium_render::prelude::{
-    PdfBitmapFormat, PdfDocument, PdfPageObjectCommon, PdfPageObjectType, PdfPageObjectsCommon,
-    PdfPoints, PdfRenderConfig, PdfSearchDirection, PdfSearchOptions, PdfiumError,
+    PdfBitmapFormat, PdfColor, PdfDocument, PdfPageContentRegenerationStrategy,
+    PdfPageObjectCommon, PdfPageObjectType, PdfPageObjectsCommon, PdfPoints, PdfRenderConfig,
+    PdfSearchDirection, PdfSearchOptions, PdfiumError,
 };
 
 use pdftouch_core::kinds::Kind;
@@ -343,6 +344,48 @@ impl<'a> PdfiumViewer<'a> {
         let objects = loaded.objects();
         let object = objects.iter().nth(index)?;
         let bitmap = object.as_image_object()?.get_raw_bitmap().ok()?;
+        let width = usize::try_from(bitmap.width()).ok()?;
+        let height = usize::try_from(bitmap.height()).ok()?;
+        let rgba = bitmap.as_rgba_bytes();
+        (width > 0 && height > 0 && rgba.len() == width.checked_mul(height)?.checked_mul(4)?)
+            .then_some(Pixels {
+                width,
+                height,
+                rgba,
+            })
+    }
+
+    /// The page drawn with only the objects `keep` on a see-through ground, at `scale`
+    /// pixels per point: what the objects look like by themselves, for the ghost of a drag.
+    /// Drawn from a copy, so the page shown is untouched. `None` when PDFium cannot draw it.
+    pub fn render_objects(
+        &self,
+        page: usize,
+        keep: &[usize],
+        scale: f64,
+        file: &PdfFile,
+    ) -> Option<Pixels> {
+        let (data, at) = match file.single_page(page).ok().flatten() {
+            Some(data) => (data, 0),
+            None => (file.bytes().ok()?, i32::try_from(page).ok()?),
+        };
+        let copy = self.load(data)?;
+        let mut loaded = copy.pages().get(at).ok()?;
+        loaded.set_content_regeneration_strategy(PdfPageContentRegenerationStrategy::Manual);
+        let count = loaded.objects().len();
+        // from the end, so that the indices still to look at stay where they were
+        for index in (0..count).rev() {
+            if !keep.contains(&index) {
+                loaded.objects_mut().remove_object_at_index(index).ok()?;
+            }
+        }
+        let config = PdfRenderConfig::new()
+            .scale_page_by_factor(scale as f32)
+            .set_format(PdfBitmapFormat::BGRA)
+            .set_clear_color(PdfColor::new(0, 0, 0, 0))
+            .render_annotations(false)
+            .render_form_data(false);
+        let bitmap = loaded.render_with_config(&config).ok()?;
         let width = usize::try_from(bitmap.width()).ok()?;
         let height = usize::try_from(bitmap.height()).ok()?;
         let rgba = bitmap.as_rgba_bytes();

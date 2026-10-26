@@ -556,14 +556,15 @@ impl Controller {
         if !action.ready() {
             return false;
         }
+        // View mode is read-only: nothing that changes the document, pasting included
+        if action.edits() && self.shell.mode() == Mode::View {
+            return false;
+        }
         if action == Action::Paste {
             return self.shell.current().is_some() && self.shell.can_paste();
         }
         if action == Action::AddImageClipboard {
             return self.shell.current().is_some() && self.shell.clipboard_has_image();
-        }
-        if action.edits() && self.shell.mode() == Mode::View {
-            return false;
         }
         let open = self.shell.current();
         // a picture is one canvas: it has no pages to add, take away or reshape

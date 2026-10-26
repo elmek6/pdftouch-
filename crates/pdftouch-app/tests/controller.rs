@@ -31,6 +31,9 @@ fn a_new_document_opens_and_editing_waits_for_the_edit_mode() {
     assert!(ctl.enabled(Action::Save));
     // the window opens for reading, so editing commands are greyed out
     assert!(!ctl.enabled(Action::AddText));
+    // reading is read-only: whatever the clipboard holds, nothing is pasted
+    assert!(!ctl.enabled(Action::Paste));
+    assert!(!ctl.enabled(Action::AddImageClipboard));
     ctl.perform(Action::EditMode);
     assert_eq!(ctl.take_effects(), [Effect::CancelPointer]);
     assert!(ctl.enabled(Action::AddText));

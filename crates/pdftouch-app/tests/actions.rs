@@ -161,8 +161,6 @@ fn what_this_stage_carries_out_is_what_it_says_it_does() {
             Action::Find,
             Action::FindNext,
             Action::FindPrevious,
-            Action::Theme(ThemeKind::Light),
-            Action::Theme(ThemeKind::Dark),
             Action::Filter(Kind::Text),
             Action::Filter(Kind::Path),
             Action::Filter(Kind::Image),
@@ -193,15 +191,14 @@ fn an_icon_name_is_the_one_the_python_version_uses() {
 }
 
 #[test]
-fn the_view_menu_offers_both_themes_as_commands() {
-    let themes: Vec<Action> = Menu::View
-        .commands()
-        .into_iter()
-        .filter(|action| matches!(action, Action::Theme(_)))
-        .collect();
-    let wanted: Vec<Action> = ThemeKind::ALL.into_iter().map(Action::Theme).collect();
-    assert_eq!(themes, wanted);
-    for action in themes {
+fn the_theme_is_chosen_in_settings_not_in_the_view_menu() {
+    assert!(
+        Menu::View
+            .commands()
+            .iter()
+            .all(|action| !matches!(action, Action::Theme(_)))
+    );
+    for action in ThemeKind::ALL.into_iter().map(Action::Theme) {
         assert!(action.ready(), "{action:?}");
         assert!(action.shortcuts().is_empty(), "{action:?}");
         assert_eq!(action.icon(), None, "{action:?}");

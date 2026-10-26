@@ -239,8 +239,20 @@ pub fn parse_query(output: &str) -> Option<String> {
     })
 }
 
+/// A console program run without flashing a console window of its own.
+pub fn quiet(program: &str) -> Command {
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
 fn run(args: &[String]) -> Result<std::process::Output, String> {
-    Command::new("reg")
+    quiet("reg")
         .args(args)
         .output()
         .map_err(|error| format!("reg.exe could not be run: {error}"))

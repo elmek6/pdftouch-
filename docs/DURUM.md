@@ -55,6 +55,7 @@ durumda teslim et"); `slint-gecis` = Slint + egui yan yana, `slint-yakinlik` —
 | Avare AV-1…AV-8, AV-18 | `ff3fcea`, `95faa1a`, `fecae88`, `86dd7a6` | `pdftouch-print`, `-settings`, `pagerange`, çökmeme borcu |
 | Slint geçişi S0–S6 (kabuk, sekmeler, sürekli kaydırma, paneller, diyaloglar, bul çubuğu) | `slint-gecis` dalı | pencere-siz testler + pencerede gözle deneme turları |
 | **S7** egui silindi, tek ikili `pdftouch` (Slint); takılı kalan araç çubuğu ipucu düzeltildi | `s7-egui-sil` dalı | `Derle.bat` temiz, pencere + yüksek DPI denendi |
+| Kullanıcı turu: tek arama kutusu (alt bul çubuğu kalktı, `.*`/`Aa`/`ab` düğmeleri), View > Theme yok, Settings açılır liste + ayırıcı, `reg.exe`/`cmd` konsolsuz, View kipinde yapıştırma kapalı, hayalet yalnızca seçili nesneyi gösterir | 2026-10-26 | `Derle.bat` + pencerede |
 | Avare AV-9, 10, 11, 13–17: yazdırma, ayar, tek sayfa, piksel, görünüm, şerit betikleri; 3 küçük uyum düzeltmesi (dizi olmayan `/Annots`, küçük resimde yarım piksel, tutamaç arama sırası) | 2026-10-26 | 19 betiğin hepsi `exit=0` (`tools/README.md`) |
 
 ## Sıradaki adımlar
@@ -90,7 +91,7 @@ Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
   konur (Python: görünür alanın ortası); özellik panelinde döndürme/metin kipi/font satırı
   doğrudan açılır kutu, spin okları yok, nesneye çift tık Edit Object açar; Print'te Status/Type
   satırları yok, dpi formda sunulmaz (aygıt dpi'ı, en çok 300); Settings Explorer, görüntüleyici,
-  sekme yeri ve tema (2026-10-26, kullanıcı isteği; View > Theme de duruyor) taşır; pencere konumu saklanmaz (yalnızca boyut).
+  sekme yeri ve tema (açılır liste; 2026-10-26 kullanıcı isteğiyle View > Theme kaldırıldı) taşır; pencere konumu saklanmaz (yalnızca boyut).
 - **Sınırlar:** yazdırılan sayfa en çok 64 milyon piksel (`MAX_PIXELS`), kopyaları program dizer;
   resim belgesi BMP/GIF(ilk kare)/TIFF(ilk sayfa)/WebP/PNG/JPEG açar, PNG ya da JPEG kaydeder;
   pano bitmap'i yalnızca 24/32 bit; kaplama sınırı `MAX_OVERLAYS = 40`.
@@ -241,6 +242,9 @@ göstergedir. Ölçüm 2026-10-26, S7 sonrası (yalnızca Slint):
     başı (0), Rust sonu (1) der — bilerek (`tests/strip.rs`). `karsilastir_serit.py` sayar.
 18. **Lastik bant, eni ya da boyu olmayan nesne** (tam yatay/dikey çizgi): Qt `QRectF.contains` böyle
     kutuyu hiç içermez, Python bantla seçemez; Rust seçer — bilerek. `karsilastir_gorunum.py` sayar.
+19. **Sürükleme hayaleti** yalnızca seçili nesneleri gösterir (PDFium'da kopya sayfadan öteki
+    nesneler silinip şeffaf zeminde çizilir, `render_objects`); Python sayfa resminden kesit alır,
+    üstteki/alttaki nesneler de görünür. Bul çubuğu Python'daki gibi altta değil, araç çubuğunda.
 
 ## A5'ten sonra düzeltilecek (Python'la aynı bırakıldı; ikisinde birlikte düzeltilmeli)
 

@@ -188,9 +188,6 @@ export global Colors {
     out property <color> tree: dark ? #1e1e1e : #ffffff;
     out property <color> tree-alt: dark ? #262626 : #f6f6f6;
     out property <color> tree-header: dark ? #303030 : #ececec;
-    // the find bar under the pages (Python's `#findBar`)
-    out property <color> find-bar: dark ? #36321f : #f7f3d8;
-    out property <color> find-bar-line: dark ? #5a5236 : #d6cf9c;
 }
 
 /// The small note that appears when the mouse rests on something (drawn by `MainWindow`).
@@ -411,6 +408,60 @@ component BarButton inherits Rectangle {
     accessible-enabled: root.enabled;
     accessible-action-default => {
         root.clicked();
+    }
+}
+
+/// A search option shown as a small picture that stays pressed while it is on.
+component FindToggle inherits Rectangle {
+    in property <string> glyph;
+    in property <string> tip;
+    // the picture is underlined (whole words)
+    in property <bool> underline;
+    in property <bool> enabled: true;
+    in-out property <bool> checked;
+    callback toggled();
+    width: 26px;
+    height: 22px;
+    border-radius: 2px;
+    border-width: 1px;
+    background: root.checked ? Colors.selected : touch.has-hover && root.enabled ? Colors.hover : transparent;
+    border-color: root.checked ? Colors.accent : touch.has-hover && root.enabled ? Colors.hover-edge : transparent;
+    glyph-text := Text {
+        text: root.glyph;
+        font-size: 12px;
+        font-weight: 700;
+        color: root.enabled ? Colors.text : Colors.text-disabled;
+    }
+
+    if root.underline: Rectangle {
+        y: glyph-text.y + glyph-text.height - 2px;
+        width: glyph-text.width + 4px;
+        height: 1px;
+        background: root.enabled ? Colors.text : Colors.text-disabled;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled();
+        }
+    }
+
+    HoverTip {
+        width: parent.width;
+        height: parent.height;
+        hovered: touch.has-hover && !touch.pressed;
+        text: root.tip;
+    }
+
+    accessible-role: checkbox;
+    accessible-label: root.tip;
+    accessible-checked: root.checked;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        root.checked = !root.checked;
+        root.toggled();
     }
 }
 
@@ -908,6 +959,7 @@ export enum FieldKind {
     note,
     error,
     group,
+    rule,
     text,
     password,
     multiline,
@@ -974,6 +1026,14 @@ component FieldView inherits VerticalLayout {
         color: Colors.text;
         height: 26px;
         vertical-alignment: bottom;
+    }
+    if field.kind == FieldKind.rule: VerticalLayout {
+        padding-top: 8px;
+        padding-bottom: 2px;
+        Rectangle {
+            height: 1px;
+            background: Colors.separator;
+        }
     }
     if field.kind == FieldKind.text || field.kind == FieldKind.password: HorizontalLayout {
         spacing: 8px;
@@ -1481,6 +1541,8 @@ export component MainWindow inherits Window {
     out property <length> area-width: page-view.visible-width;
     out property <length> area-height: page-view.visible-height;
     in property <[Mark]> marks;
+    // the dragged objects drawn alone, page-sized; empty: ghosts are cut from the page
+    in property <image> ghost;
     in property <PageCursor> page-cursor;
     // which page, what the pointer did, where on that page (from its corner), and shift, control, alt
     callback page-event(int, PageEvent, length, length, bool, bool, bool) -> bool;
@@ -1559,7 +1621,7 @@ export component MainWindow inherits Window {
     callback unsaved-answered(UnsavedAnswer);
     // key text, control, shift, alt, a text box has the keyboard -> handled
     callback key(string, bool, bool, bool, bool) -> bool;
-    out property <bool> typing: find-edit.has-focus || bar-edit.has-focus || page-edit.has-focus || zoom-edit.has-focus || root.prop-typing;
+    out property <bool> typing: find-edit.has-focus || page-edit.has-focus || zoom-edit.has-focus || root.prop-typing;
     // the keyboard goes back to the window's own keys (after a box was left)
     public function focus-keys() {
         key-scope.focus();
@@ -2054,22 +2116,6 @@ export component MainWindow inherits Window {
                 icon: root.items[63].icon;
                 activated => { root.command(63); }
             }
-            MenuSeparator {}
-            Menu {
-                title: "Theme";
-                MenuItem {
-                    title: root.items[64].title;
-                    enabled: root.items[64].enabled;
-                    icon: root.items[64].icon;
-                    activated => { root.command(64); }
-                }
-                MenuItem {
-                    title: root.items[65].title;
-                    enabled: root.items[65].enabled;
-                    icon: root.items[65].icon;
-                    activated => { root.command(65); }
-                }
-            }
         }
     }
     menu-5 := ContextMenuArea {
@@ -2078,6 +2124,18 @@ export component MainWindow inherits Window {
         width: 0px;
         height: 0px;
         Menu {
+            MenuItem {
+                title: root.items[64].title;
+                enabled: root.items[64].enabled;
+                icon: root.items[64].icon;
+                activated => { root.command(64); }
+            }
+            MenuItem {
+                title: root.items[65].title;
+                enabled: root.items[65].enabled;
+                icon: root.items[65].icon;
+                activated => { root.command(65); }
+            }
             MenuItem {
                 title: root.items[66].title;
                 enabled: root.items[66].enabled;
@@ -2096,24 +2154,12 @@ export component MainWindow inherits Window {
                 icon: root.items[68].icon;
                 activated => { root.command(68); }
             }
+            MenuSeparator {}
             MenuItem {
                 title: root.items[69].title;
                 enabled: root.items[69].enabled;
                 icon: root.items[69].icon;
                 activated => { root.command(69); }
-            }
-            MenuItem {
-                title: root.items[70].title;
-                enabled: root.items[70].enabled;
-                icon: root.items[70].icon;
-                activated => { root.command(70); }
-            }
-            MenuSeparator {}
-            MenuItem {
-                title: root.items[71].title;
-                enabled: root.items[71].enabled;
-                icon: root.items[71].icon;
-                activated => { root.command(71); }
             }
         }
     }
@@ -2123,6 +2169,19 @@ export component MainWindow inherits Window {
         width: 0px;
         height: 0px;
         Menu {
+            MenuItem {
+                title: root.items[70].title;
+                enabled: root.items[70].enabled;
+                icon: root.items[70].icon;
+                activated => { root.command(70); }
+            }
+            MenuItem {
+                title: root.items[71].title;
+                enabled: root.items[71].enabled;
+                icon: root.items[71].icon;
+                activated => { root.command(71); }
+            }
+            MenuSeparator {}
             MenuItem {
                 title: root.items[72].title;
                 enabled: root.items[72].enabled;
@@ -2134,19 +2193,6 @@ export component MainWindow inherits Window {
                 enabled: root.items[73].enabled;
                 icon: root.items[73].icon;
                 activated => { root.command(73); }
-            }
-            MenuSeparator {}
-            MenuItem {
-                title: root.items[74].title;
-                enabled: root.items[74].enabled;
-                icon: root.items[74].icon;
-                activated => { root.command(74); }
-            }
-            MenuItem {
-                title: root.items[75].title;
-                enabled: root.items[75].enabled;
-                icon: root.items[75].icon;
-                activated => { root.command(75); }
             }
             MenuSeparator {}
             for document[index] in root.documents: MenuItem {
@@ -2163,16 +2209,16 @@ export component MainWindow inherits Window {
         height: 0px;
         Menu {
             MenuItem {
-                title: root.items[76].title;
-                enabled: root.items[76].enabled;
-                icon: root.items[76].icon;
-                activated => { root.command(76); }
+                title: root.items[74].title;
+                enabled: root.items[74].enabled;
+                icon: root.items[74].icon;
+                activated => { root.command(74); }
             }
             MenuItem {
-                title: root.items[77].title;
-                enabled: root.items[77].enabled;
-                icon: root.items[77].icon;
-                activated => { root.command(77); }
+                title: root.items[75].title;
+                enabled: root.items[75].enabled;
+                icon: root.items[75].icon;
+                activated => { root.command(75); }
             }
         }
     }
@@ -2395,6 +2441,7 @@ export component MainWindow inherits Window {
                 tool-rows := VerticalLayout {
                     top-row := HorizontalLayout {
                         ToolRow {
+                            horizontal-stretch: 0;
                             tools: root.tools-top;
                             picked(index) => {
                                 root.tool(0, index);
@@ -2406,41 +2453,120 @@ export component MainWindow inherits Window {
                             }
                         }
 
-                        HorizontalLayout {
-                            padding-right: 6px;
-                            spacing: 6px;
-                            alignment: end;
-                            Rectangle {
-                                border-width: 1px;
-                                border-radius: 2px;
-                                border-color: Colors.button-edge;
-                                clip: true;
-                                HorizontalLayout {
-                                    padding: 1px;
-                                    find-edit := LineEdit {
-                                        width: 178px;
-                                        enabled: root.has-document;
-                                        placeholder-text: "Find…";
-                                        accessible-label: "Find";
-                                        text <=> root.find-text;
-                                        edited => {
-                                            root.find-typed();
-                                        }
-                                        accepted => {
-                                            root.find-enter(false);
+                        // the one search box, after a separator, with its steps and options
+                        FocusScope {
+                            horizontal-stretch: 1;
+                            key-pressed(event) => {
+                                if (event.text == Key.Escape) {
+                                    root.close-find-bar();
+                                    return accept;
+                                }
+                                reject
+                            }
+                            HorizontalLayout {
+                                padding-top: 4px;
+                                padding-bottom: 4px;
+                                padding-right: 6px;
+                                spacing: 4px;
+                                alignment: start;
+                                VerticalLayout {
+                                    alignment: center;
+                                    ToolSeparator { }
+                                }
+
+                                Rectangle {
+                                    border-width: 1px;
+                                    border-radius: 2px;
+                                    border-color: Colors.button-edge;
+                                    clip: true;
+                                    HorizontalLayout {
+                                        padding: 1px;
+                                        find-edit := LineEdit {
+                                            width: 220px;
+                                            enabled: root.has-document;
+                                            placeholder-text: "Find… (Enter: next)";
+                                            accessible-label: "Find";
+                                            text <=> root.find-text;
+                                            edited => {
+                                                root.find-typed();
+                                            }
+                                            accepted => {
+                                                root.find-enter(false);
+                                            }
                                         }
                                     }
                                 }
-                            }
 
-                            if root.find-text != "": BarButton {
-                                text: "✕";
-                                tip: "Clear the search";
-                                y: (parent.height - self.height) / 2;
-                                clicked => {
-                                    root.find-text = "";
-                                    root.find-submit(false);
-                                    root.focus-keys();
+                                for step[index] in root.find-steps: VerticalLayout {
+                                    alignment: center;
+                                    BarButton {
+                                        icon: step.icon;
+                                        text: step.label;
+                                        tip: step.tip;
+                                        enabled: step.enabled;
+                                        clicked => {
+                                            root.find-step(index);
+                                        }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    FindToggle {
+                                        glyph: ".*";
+                                        tip: "Regular expression";
+                                        enabled: root.has-document;
+                                        checked <=> root.find-regex;
+                                        toggled => {
+                                            root.find-submit(false);
+                                        }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    FindToggle {
+                                        glyph: "Aa";
+                                        tip: "Match case";
+                                        enabled: root.has-document;
+                                        checked <=> root.find-case;
+                                        toggled => {
+                                            root.find-submit(false);
+                                        }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    FindToggle {
+                                        glyph: "ab";
+                                        underline: true;
+                                        tip: "Whole words";
+                                        enabled: root.has-document;
+                                        checked <=> root.find-word;
+                                        toggled => {
+                                            root.find-submit(false);
+                                        }
+                                    }
+                                }
+
+                                if root.find-text != "": VerticalLayout {
+                                    alignment: center;
+                                    BarButton {
+                                        text: "✕";
+                                        tip: "Clear the search";
+                                        clicked => {
+                                            root.find-text = "";
+                                            root.close-find-bar();
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    text: root.find-progress;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    color: root.find-missed ? (Colors.dark ? Colors.error : #c00000) : Colors.text-weak;
                                 }
                             }
                         }
@@ -2668,7 +2794,7 @@ export component MainWindow inherits Window {
                                     height: parent.height;
                                     for mark in root.marks: MarkView {
                                         mark: mark;
-                                        page: slot.image;
+                                        page: root.ghost.width > 0 ? root.ghost : slot.image;
                                         page-width: slot.w;
                                         page-height: slot.h;
                                     }
@@ -2741,122 +2867,6 @@ export component MainWindow inherits Window {
                     }
                     scrolled => {
                         root.thumbs-scrolled();
-                    }
-                }
-            }
-
-            // the find bar (Ctrl+F, or typing in the box of the toolbar): Python's `FindBar`
-            Rectangle {
-                height: root.find-bar-shown ? 33px : 0px;
-                visible: root.find-bar-shown;
-                clip: true;
-                background: Colors.find-bar;
-                Rectangle {
-                    y: 0px;
-                    height: 1px;
-                    background: Colors.find-bar-line;
-                }
-
-                FocusScope {
-                    key-pressed(event) => {
-                        if (event.text == Key.Escape) {
-                            root.close-find-bar();
-                            return accept;
-                        }
-                        reject
-                    }
-                    HorizontalLayout {
-                        padding-left: 8px;
-                        padding-right: 8px;
-                        padding-top: 4px;
-                        padding-bottom: 4px;
-                        spacing: 6px;
-                        Text {
-                            text: "Find:";
-                            vertical-alignment: center;
-                            color: Colors.text;
-                        }
-
-                        Rectangle {
-                            border-width: 1px;
-                            border-radius: 2px;
-                            border-color: Colors.button-edge;
-                            clip: true;
-                            HorizontalLayout {
-                                padding: 1px;
-                                bar-edit := LineEdit {
-                                    width: 258px;
-                                    enabled: root.has-document;
-                                    placeholder-text: "Text to find (Enter: next)";
-                                    accessible-label: "Text to find";
-                                    text <=> root.find-text;
-                                    edited => {
-                                        root.find-typed();
-                                    }
-                                    accepted => {
-                                        root.find-enter(false);
-                                    }
-                                }
-                            }
-                        }
-
-                        for step[index] in root.find-steps: BarButton {
-                            icon: step.icon;
-                            text: step.label;
-                            tip: step.tip;
-                            enabled: step.enabled;
-                            y: (parent.height - self.height) / 2;
-                            clicked => {
-                                root.find-step(index);
-                            }
-                        }
-
-                        CheckBox {
-                            text: "Regular expression";
-                            enabled: root.has-document;
-                            checked <=> root.find-regex;
-                            toggled => {
-                                root.find-submit(false);
-                            }
-                        }
-
-                        CheckBox {
-                            text: "Match case";
-                            enabled: root.has-document;
-                            checked <=> root.find-case;
-                            toggled => {
-                                root.find-submit(false);
-                            }
-                        }
-
-                        CheckBox {
-                            text: "Whole words";
-                            enabled: root.has-document;
-                            checked <=> root.find-word;
-                            toggled => {
-                                root.find-submit(false);
-                            }
-                        }
-
-                        Text {
-                            min-width: 130px;
-                            text: root.find-progress;
-                            vertical-alignment: center;
-                            color: root.find-missed ? (Colors.dark ? Colors.error : #c00000) : Colors.text-weak;
-                        }
-
-                        Rectangle {
-                            horizontal-stretch: 1;
-                        }
-
-                        BarButton {
-                            text: "✕";
-                            tip: "Close (Esc)";
-                            y: (parent.height - self.height) / 2;
-                            clicked => {
-                                root.close-find-bar();
-                            }
-                        }
                     }
                 }
             }
