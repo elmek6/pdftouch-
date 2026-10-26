@@ -34,7 +34,8 @@ pub fn fit(width: f64, height: f64) -> Fit {
         (1.0, 1.0)
     };
     let scale = SIZE / width.max(height).max(1.0);
-    let side = |points: f64| ((points * scale).round() as usize).max(1);
+    // halves go to the even neighbour, as Python's `round` does (tools/karsilastir_serit.py)
+    let side = |points: f64| ((points * scale).round_ties_even() as usize).max(1);
     Fit {
         width: side(width),
         height: side(height),

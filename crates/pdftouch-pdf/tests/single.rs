@@ -267,7 +267,10 @@ fn a_widget_without_a_form_and_a_form_without_a_widget_are_still_copied() {
 fn a_malformed_annotation_asks_for_a_full_reload() {
     let workspace = PdfWorkspace::new();
     let extras = Extras {
-        page: vec![("Annots", lopdf::Object::Integer(7))],
+        page: vec![(
+            "Annots",
+            lopdf::Object::Array(vec![lopdf::Object::Integer(7)]),
+        )],
         ..Extras::default()
     };
     let file = PdfFile::open(&workspace, &file_with(extras)).expect("the file opens");
@@ -276,6 +279,32 @@ fn a_malformed_annotation_asks_for_a_full_reload() {
         None,
         "anything unusual falls back to reloading the file"
     );
+}
+
+#[test]
+fn annots_that_are_not_an_array_are_no_annotations() {
+    // qpdf (the Python original's reader) drops such an `/Annots`; the copy goes ahead
+    // without it (tools/karsilastir_tek_sayfa.py, cases annots-sayi and annots-sozluk)
+    let workspace = PdfWorkspace::new();
+    for annots in [
+        lopdf::Object::Integer(7),
+        lopdf::Object::Dictionary(lopdf::Dictionary::new()),
+    ] {
+        let extras = Extras {
+            page: vec![("Annots", annots)],
+            ..Extras::default()
+        };
+        let file = PdfFile::open(&workspace, &file_with(extras)).expect("the file opens");
+        let data = file
+            .single_page(0)
+            .expect("the question is answered")
+            .expect("the page is copied");
+        let (copy, _) = only_page(&data);
+        let page = copy
+            .get_dictionary(*copy.get_pages().values().next().expect("the page is there"))
+            .expect("the page is a dictionary");
+        assert!(page.get(b"Annots").is_err(), "nothing is carried over");
+    }
 }
 
 #[test]

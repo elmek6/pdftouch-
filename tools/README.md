@@ -151,22 +151,70 @@ python tools\karsilastir_sayfa_araligi.py
 Beklenen çıktı: `51 vaka, 66 satir` + `bilinen sapma (13. sapma): 12 satir, 12 vaka`
 + `GERCEK FARK YOK`.
 
-## Son doğrulama turu (2026-10-18)
+## 2026-10-26'da eklenenler (avare işleri)
 
-Sekiz betik sırasıyla çalıştırıldı; tümü `exit=0` ile tamamlandı. Bilinen sapmalar ayrı
-sayılmıştır, gerçek fark yoktur.
+Altısı da betiğin başındaki "Contracts" bölümünde sözleşmesini yazar; Python tarafı Qt penceresi
+açmaz. `--release` dökümcü kullanırlar (ilk çalıştırma derler).
+
+`karsilastir_ayarlar.py` (AV-10, `pdftouch-settings` > `dump_ayarlar`): saklanan ayar adları Python
+`settings.py`'nin enum'larından okunur; ortak adlar, harf büyüklüğü duyarsız arama (QSettings kayıt
+defterinde büyük/küçük harf ayırmaz) ve ana pencerenin evet/hayır varsayılanları (iki kaynaktan
+düzenli ifadeyle) karşılaştırılır. Yalnızca bir tarafta olan adlar bilinen fark: Python
+`tabPlacement`, `findOptions`; Rust `theme`, `window`, `tabs`.
+
+`karsilastir_yazdirma.py` (AV-9, `pdftouch-print` > `dump_yazdirma`): `select_pages`, `layout`
+(dolayısıyla `grid`, `place`), `with_copies`, `render_scale`, `fmt_mm`; sabit tohumlu ~6.000 vaka.
+
+`karsilastir_tek_sayfa.py` (AV-14, `pdftouch-pdf` > `dump_tek_sayfa`): Python `_single_page` bağsız
+çağrılır, `pdfium.PdfDocument` baytları geri veren bir kukla ile değiştirilir; iki kopya pikepdf ile
+yapı olarak (sayfa sözlüğü `/Parent`'sız, `/OCProperties`) karşılaştırılır. Python'un istisnası NONE
+sayılır (çağıran tam yeniden yüklemeye düşer).
+
+`karsilastir_bitmap.py` (AV-15, `pdftouch-pdfium` > `dump_bitmap`): `karsilastir_render.py`'nin
+vakaları + açıklamalı sayfa × ölçek {0,5, 1, 2} × açıklama açık/kapalı + düzenleme sonrası kaplama;
+satır dolgusu hariç FNV-1a. Rust `Bitmap` RGB, Python BGR: dökümcü BGR sırasıyla hash'ler.
+`PDFTOUCH_RAW=<klasör>` ile ham pikseller de yazılır. Bilinen sapma: 16. (kesirli boyut).
+
+`karsilastir_gorunum.py` (AV-16, `pdftouch-app` > `dump_gorunum`): `PageView`'ün yöntemleri bağsız
+olarak `_dev`, `doc.layout`, `zoom` vb. taşıyan bir `SimpleNamespace` üzerinde çağrılır (yalnızca
+QtCore değer tipleri). Python matrisi kenar boşluğu 0 ile kurulur. Bilinen sapma: 18. (lastik bant).
+
+`karsilastir_serit.py` (AV-17, `pdftouch-app` > `dump_serit`): `PageStrip` yöntemleri sahte görünüm
+ve kaydırma çubuğu ile; `thumbnails._fit`. Kaydırma konumu Qt'de tamsayı: Rust değeri kesilerek
+karşılaştırılır. Bilinen sapma: 17. (şeridin sonundan aşağısı).
+
+```
+python tools\karsilastir_ayarlar.py     %TEMP%\pdftouch-dogrulama
+python tools\karsilastir_yazdirma.py    %TEMP%\pdftouch-dogrulama
+python tools\karsilastir_tek_sayfa.py   %TEMP%\pdftouch-dogrulama
+python tools\karsilastir_bitmap.py      %TEMP%\pdftouch-dogrulama
+python tools\karsilastir_gorunum.py     %TEMP%\pdftouch-dogrulama
+python tools\karsilastir_serit.py       %TEMP%\pdftouch-dogrulama
+```
+
+## Son doğrulama turu (2026-10-26, AV-11)
+
+19 betik sırayla çalıştırıldı (`%TEMP%\pdftouch-dogrulama`); tümü `exit=0`. Bilinen sapmalar
+ayrı sayılmıştır, gerçek fark yoktur. Toplam süre ~10 dk.
 
 | Betik | Karşılaştırılan derlem | Sonuç |
 |---|---:|---|
-| `karsilastir_lexer.py` | 3.863 vaka / 10.399 satır | 2 bilinen sapma satırı; **GERCEK FARK YOK** |
-| `karsilastir_yorumlayici.py` | 4.069 vaka / 14.046 satır | **FARK YOK** |
-| `karsilastir_editor.py` | 1.100 senaryo / 5.786 satır | **FARK YOK** |
-| `karsilastir_fontlar.py` | 1.404 vaka / 24.588 satır | 42 vakada 1.050 bilinen sapma satırı; **GERCEK FARK YOK** |
-| `karsilastir_objinfo.py` | 858 vaka / 880 satır | **FARK YOK** |
-| `karsilastir_truetype.py` | 46 vaka / 580 satır | **FARK YOK** |
-| `karsilastir_insert.py` | 1.560 vaka / 4.460 satır | **FARK YOK** |
+| `karsilastir_arama.py` | 8.488 vaka | 196 bilinen sapma satırı; **GERCEK FARK YOK** |
+| `karsilastir_ayarlar.py` | 20 ortak ad, 56 arama, 2 varsayılan | 5 tek taraflı ad (bilinen); **GERCEK FARK YOK** |
+| `karsilastir_belge.py` | 17 vaka / 633 satır | 10 bilinen sapma satırı; **GERCEK FARK YOK** |
+| `karsilastir_bitmap.py` | 15 vaka / 204 satır | 10 bilinen sapma satırı (16.); **GERCEK FARK YOK** |
 | `karsilastir_clipboard.py` | 198 vaka / 1.095 satır | **FARK YOK** |
-| `karsilastir_gomme.py` (B0/2'de eklendi) | 7 font + 11 vaka / 304 satır | 6 bilinen sapma satırı; **GERCEK FARK YOK** |
-| `karsilastir_belge.py` (B0/3'te eklendi) | 17 vaka / 633 satır | 10 bilinen sapma satırı; **GERCEK FARK YOK** |
-| `karsilastir_render.py` (B0/4'te eklendi) | 14 vaka / 273 satır | **FARK YOK** |
-| `karsilastir_arama.py` (2026-10-25, `dump_arama`) | 8.488 vaka | 196 bilinen sapma satırı; **GERCEK FARK YOK** |
+| `karsilastir_editor.py` | 1.100 senaryo / 5.786 satır | **FARK YOK** |
+| `karsilastir_fontlar.py` | 1.404 vaka / 24.588 satır | 1.050 bilinen sapma satırı; **GERCEK FARK YOK** |
+| `karsilastir_gomme.py` | 7 font + 11 vaka / 304 satır | 6 bilinen sapma satırı; **GERCEK FARK YOK** |
+| `karsilastir_gorunum.py` | 82.563 vaka | 309 bilinen sapma satırı (18.); **GERCEK FARK YOK** |
+| `karsilastir_insert.py` | 1.560 vaka / 4.460 satır | **FARK YOK** |
+| `karsilastir_lexer.py` | 3.863 vaka / 10.399 satır | 2 bilinen sapma satırı; **GERCEK FARK YOK** |
+| `karsilastir_objinfo.py` | 858 vaka / 880 satır | **FARK YOK** |
+| `karsilastir_render.py` | 14 vaka / 273 satır | **FARK YOK** |
+| `karsilastir_sayfa_araligi.py` | 51 vaka / 66 satır | 12 bilinen sapma satırı (13.); **GERCEK FARK YOK** |
+| `karsilastir_serit.py` | 4.680 vaka | 32 bilinen sapma satırı (17.); **GERCEK FARK YOK** |
+| `karsilastir_tek_sayfa.py` | 15 vaka, 19 sayfa / 266 satır | **FARK YOK** |
+| `karsilastir_truetype.py` | 46 vaka / 580 satır | **FARK YOK** |
+| `karsilastir_yazdirma.py` | 3.025 `fmt_mm` + 6.049 yerleşim / 30.591 satır | **FARK YOK** |
+| `karsilastir_yorumlayici.py` | 4.069 vaka / 14.046 satır | **FARK YOK** |

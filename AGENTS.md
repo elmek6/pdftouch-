@@ -36,9 +36,9 @@ eklemek kullanıcı kararıdır ve ekleyen kişi test dosyasındaki katman tablo
 | L0 | `pdftouch-core` | lexer, kinds, matrix, interpreter, editor, fonts, insert, clipboard | **yok** (sıfır) |
 | L0 | `pdftouch-print` | yazdırma yerleşim aritmetiği | yok |
 | L0 | `pdftouch-settings` | tipli ayar anahtarları | yok |
-| L1 | `pdftouch-pdf` | `lopdf` üstünde nesne modeli, font gömme | `lopdf` |
+| L1 | `pdftouch-pdf` | `lopdf` üstünde nesne modeli, font gömme, görüntü | `lopdf`, `png`, `image` |
 | L2 | `pdftouch-doc` | belge katmanı: sayfa işlemleri, geri alma, sürüm sayaçları | `lopdf` |
-| L3 | `pdftouch-pdfium` | PDFium render (`Viewer` trait'ini doldurur) | `pdfium-render` |
+| L3 | `pdftouch-pdfium` | PDFium render (`Viewer` trait'ini doldurur), arama | `pdfium-render`, `regex` |
 | L4 | `pdftouch-app` | arayüz: yalnızca burası Slint bilir | `slint` (+ `slint-build`), `rfd`, `clipboard-win`, `windows-sys`, `png`, `winresource` (yalnızca build.rs: exe ikonu) |
 
 Kurallar:

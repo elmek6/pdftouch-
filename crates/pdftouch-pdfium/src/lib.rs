@@ -71,7 +71,8 @@ pub struct PageLayout {
 /// A rendered page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bitmap {
-    /// The pixels, `stride` bytes per row.
+    /// The pixels, three bytes each in the order red, green, blue (pdfium-render turns
+    /// PDFium's BGR around; Python's pypdfium2 buffer stays BGR), `stride` bytes per row.
     pub data: Vec<u8>,
     /// Width in pixels.
     pub width: usize,

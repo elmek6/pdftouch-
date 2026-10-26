@@ -51,13 +51,13 @@ impl PdfFile {
         let Ok(source) = file.get_dictionary(id) else {
             return Ok(None);
         };
-        let annots = match source.get(b"Annots") {
-            Ok(object) => match resolved(&*file, object).and_then(|o| o.as_array().ok().cloned()) {
-                Some(items) => items,
-                None => return Ok(None),
-            },
-            Err(_) => Vec::new(),
-        };
+        // an `/Annots` that is not an array is no annotations, as qpdf reads it for Python
+        let annots = source
+            .get(b"Annots")
+            .ok()
+            .and_then(|object| resolved(&*file, object))
+            .and_then(|object| object.as_array().ok().cloned())
+            .unwrap_or_default();
         let root = file
             .trailer
             .get(b"Root")

@@ -21,6 +21,7 @@ use crate::printjob::Raster;
 use crate::shell::{Position, TEXT_SIZES, format_number};
 use crate::shellreg;
 use crate::tabs::TabsLayout;
+use crate::theme::ThemeKind;
 use pdftouch_core::editor::Rgb;
 
 /// What a field of a form stands for. A form holds each of these at most once, except the box
@@ -37,6 +38,8 @@ pub enum Id {
     DefaultApps,
     /// Settings: where the tabs sit.
     Tabs,
+    /// Settings: the window's look.
+    Theme,
     /// The colour of Add Text and of the colour window.
     Color,
     /// An object's fill colour.
@@ -593,6 +596,19 @@ fn unwrapped_form(ctl: &mut Controller, previews: &mut Previews) -> Option<Form>
                         .position(|layout| *layout == state.tabs)
                         .unwrap_or(0),
                 ),
+                Field::group("Appearance"),
+                Field::radio(
+                    Id::Theme,
+                    "Theme (also in View > Theme):",
+                    ThemeKind::ALL
+                        .iter()
+                        .map(|kind| kind.label().to_owned())
+                        .collect(),
+                    ThemeKind::ALL
+                        .iter()
+                        .position(|kind| *kind == state.theme)
+                        .unwrap_or(0),
+                ),
             ];
             if let Some(error) = &state.error {
                 fields.push(Field::error(error.clone()));
@@ -1028,6 +1044,12 @@ pub fn handle(ctl: &mut Controller, event: Event) {
             Event::Select(Id::Tabs, at) => {
                 if let Some(layout) = TabsLayout::ALL.get(at) {
                     state.tabs = *layout;
+                }
+                ctl.dialog = Some(Dialog::Settings(state));
+            }
+            Event::Select(Id::Theme, at) => {
+                if let Some(kind) = ThemeKind::ALL.get(at) {
+                    state.theme = *kind;
                 }
                 ctl.dialog = Some(Dialog::Settings(state));
             }

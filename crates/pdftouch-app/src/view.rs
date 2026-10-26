@@ -365,7 +365,19 @@ pub fn selection_rect(object: Rect) -> Rect {
 
 /// The handle under a point, given the selection box.
 pub fn handle_at(selection: &Rect, at: Point) -> Option<Handle> {
-    Handle::ALL.into_iter().find(|handle| {
+    // column by column, as the Python original looks: a point between two handles of a
+    // small box gets the same one (tools/karsilastir_gorunum.py)
+    const LOOKED_AT: [Handle; 8] = [
+        Handle::NorthWest,
+        Handle::West,
+        Handle::SouthWest,
+        Handle::North,
+        Handle::South,
+        Handle::NorthEast,
+        Handle::East,
+        Handle::SouthEast,
+    ];
+    LOOKED_AT.into_iter().find(|handle| {
         let (hx, hy) = handle.direction();
         // the edge handles of a flat box would sit on top of its corners
         if (hx == 0 && selection.width() < 4.0 * HANDLE_HIT)

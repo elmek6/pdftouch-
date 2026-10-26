@@ -27,8 +27,8 @@ egui'li; `slint-gecis` = Slint + egui yan yana (yedek); **`s7-egui-sil`** = yaln
    AGENTS.md'de). **PyO3 köprüsü yok.**
 2. Arayüz **saf Rust**: Slint 1.18 (software renderer, winit, erişilebilirlik; çerçevesiz pencere,
    başlık çubuğu + sekmeler + menü Slint'te çizilir). egui'nin yerini aldı (karar 2026-10-23:
-   egui Windows'ta yerel hissettirmiyordu). Dosya diyalogları `rfd`. Slint lisansı (GPLv3 /
-   royalty-free) **kullanıcı seçecek**, seçilince About'a atıf girer (2026-10-26: açık kalsın).
+   egui Windows'ta yerel hissettirmiyordu). Dosya diyalogları `rfd`. Slint lisansı seçilmeyecek:
+   program yalnızca kullanıcının kendi kullanımı için (kullanıcı kararı 2026-10-26).
 3. **Aşamalı**: her aşama sonunda çalışan program + yerel commit. Push yok.
 4. **Tip güvenliği**: string anahtar yok; sabit küme → `enum`, çok değer → `struct`.
 5. Kullanıcı komut satırı kullanmıyor: kökteki **`Derle.bat`** çift tıklanır ve **hiçbir yerde
@@ -55,14 +55,13 @@ egui'li; `slint-gecis` = Slint + egui yan yana (yedek); **`s7-egui-sil`** = yaln
 | Avare AV-1…AV-8, AV-18 | `ff3fcea`, `95faa1a`, `fecae88`, `86dd7a6` | `pdftouch-print`, `-settings`, `pagerange`, çökmeme borcu |
 | Slint geçişi S0–S6 (kabuk, sekmeler, sürekli kaydırma, paneller, diyaloglar, bul çubuğu) | `slint-gecis` dalı | pencere-siz testler + pencerede gözle deneme turları |
 | **S7** egui silindi, tek ikili `pdftouch` (Slint); takılı kalan araç çubuğu ipucu düzeltildi | `s7-egui-sil` dalı | `Derle.bat` temiz, pencere + yüksek DPI denendi |
+| Avare AV-9, 10, 11, 13–17: yazdırma, ayar, tek sayfa, piksel, görünüm, şerit betikleri; 3 küçük uyum düzeltmesi (dizi olmayan `/Annots`, küçük resimde yarım piksel, tutamaç arama sırası) | 2026-10-26 | 19 betiğin hepsi `exit=0` (`tools/README.md`) |
 
 ## Sıradaki adımlar
 
 1. **`s7-egui-sil` → `main` birleştirmesi: kullanıcı onayıyla.** Onaylanınca `main`'e birleştir,
    `slint-gecis` ve `slint-yakinlik` dalları yedek olarak kalabilir (silmek de kullanıcı kararı).
-2. Slint lisansının seçilmesi (kullanıcı) → About'a atıf + `vendor/BUILD_LICENSES`'a lisans metni.
-3. Avare işler (paralel agent'a verilebilir, `docs/avare.md`): AV-9, AV-10, AV-14, AV-15 (betikler),
-   AV-16/AV-17 (görünüm/şerit betikleri), AV-11/AV-13 (bakım).
+2. Gözle denenmeyenler (aşağıda) — yeni iş değil, kullanıcı denedikçe kapanır.
 
 ## Açık kalemler
 
@@ -90,8 +89,8 @@ Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
 - **Küçük sapmalar (Python'dan, bilinçli):** Add Text'te panodan gelen metin sayfanın sol üstüne
   konur (Python: görünür alanın ortası); özellik panelinde döndürme/metin kipi/font satırı
   doğrudan açılır kutu, spin okları yok, nesneye çift tık Edit Object açar; Print'te Status/Type
-  satırları yok, dpi formda sunulmaz (aygıt dpi'ı, en çok 300); Settings yalnızca Explorer ve
-  görüntüleyici kutularını taşır; pencere konumu saklanmaz (yalnızca boyut).
+  satırları yok, dpi formda sunulmaz (aygıt dpi'ı, en çok 300); Settings Explorer, görüntüleyici,
+  sekme yeri ve tema (2026-10-26, kullanıcı isteği; View > Theme de duruyor) taşır; pencere konumu saklanmaz (yalnızca boyut).
 - **Sınırlar:** yazdırılan sayfa en çok 64 milyon piksel (`MAX_PIXELS`), kopyaları program dizer;
   resim belgesi BMP/GIF(ilk kare)/TIFF(ilk sayfa)/WebP/PNG/JPEG açar, PNG ya da JPEG kaydeder;
   pano bitmap'i yalnızca 24/32 bit; kaplama sınırı `MAX_OVERLAYS = 40`.
@@ -123,7 +122,7 @@ crates/pdftouch-print/    yazdırma yerleşim aritmetiği;  crates/pdftouch-sett
 crates/pdftouch-app/      arayüz, ikili `pdftouch`. Slint bilmeyenler: action, menu, controller, shell
                           (+shell/*), view, gesture, marks, strip, thumbs, tabs, panelstate, dialogform,
                           pagedialog, printdialog, printform, printjob, winprint, store, sysclip, keymap,
-                          shellreg, password, colour, theme, icons, appicon, render, slintmenu.
+                          shellreg, password, colour, theme, icons, icons_data, appicon, render, slintmenu.
                           Slint: slintapp + ui/main.slint (+ build.rs: slint-build, exe ikonu)
 ```
 
@@ -234,6 +233,14 @@ göstergedir. Ölçüm 2026-10-26, S7 sonrası (yalnızca Slint):
     Rust "geçersiz desen" der); "Whole words" ile `(?i)` ortada kalınca Python 3.11+ hata verir, Rust
     arar. `karsilastir_arama.py` bilinen sapma sayar. (Türkçe i/İ/ı/I eşitliği ve `a|ab` sözcük
     sınırı Python gibi yapıldı.)
+16. **Kesirli boyutlu sayfanın bitmap'i** (kenar × ölçek tam sayı değil): pypdfium2 bitmap'i
+    `ceil` ile büyütüp sayfayı ona gerer; pdfium-render boyutu yuvarlar, açıklamalar kapalıyken de
+    tam ölçekle (`FPDF_RenderPageBitmapWithMatrix`) çizer. En çok 1 piksel. Ayrıca Rust `Bitmap`'i
+    RGB, Python'unki BGR (sözleşme; uygulama her yerde RGB okur). `karsilastir_bitmap.py` sayar.
+17. **Şeridin sonundan aşağısı** (`Strip::place`, kaydırma çubuğuyla ulaşılamaz): Python son sayfanın
+    başı (0), Rust sonu (1) der — bilerek (`tests/strip.rs`). `karsilastir_serit.py` sayar.
+18. **Lastik bant, eni ya da boyu olmayan nesne** (tam yatay/dikey çizgi): Qt `QRectF.contains` böyle
+    kutuyu hiç içermez, Python bantla seçemez; Rust seçer — bilerek. `karsilastir_gorunum.py` sayar.
 
 ## A5'ten sonra düzeltilecek (Python'la aynı bırakıldı; ikisinde birlikte düzeltilmeli)
 

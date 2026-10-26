@@ -9,6 +9,7 @@ use pdftouch_app::dialogform::{
 use pdftouch_app::pagedialog::{Choice, PageKind};
 use pdftouch_app::store::Store;
 use pdftouch_app::tabs::TabsLayout;
+use pdftouch_app::theme::ThemeKind;
 
 fn controller() -> Controller {
     Controller::new(Store::in_memory())
@@ -78,6 +79,29 @@ fn settings_show_their_boxes_and_a_tick_changes_only_the_state() {
     handle(&mut ctl, Event::Ok);
     assert!(ctl.dialog.is_none());
     assert_eq!(ctl.tabs_layout, TabsLayout::Vertical);
+}
+
+#[test]
+fn the_theme_is_chosen_in_settings_too() {
+    let mut ctl = controller();
+    let mut previews = Previews::new();
+    ctl.perform(Action::Settings);
+    let form = form_of(&mut ctl, &mut previews).expect("a form");
+    let theme = form
+        .fields
+        .iter()
+        .find(|field| field.id == Id::Theme)
+        .expect("the theme field");
+    assert_eq!(theme.selected, 0, "light to start with");
+    handle(&mut ctl, Event::Select(Id::Theme, 1));
+    handle(&mut ctl, Event::Cancel);
+    assert_eq!(ctl.theme.kind, ThemeKind::Light, "Cancel changes nothing");
+
+    ctl.perform(Action::Settings);
+    handle(&mut ctl, Event::Select(Id::Theme, 1));
+    handle(&mut ctl, Event::Ok);
+    assert!(ctl.dialog.is_none());
+    assert_eq!(ctl.theme.kind, ThemeKind::Dark);
 }
 
 #[test]

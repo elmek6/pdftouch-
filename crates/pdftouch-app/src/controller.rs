@@ -96,6 +96,8 @@ pub struct SettingsState {
     pub viewer_was: bool,
     /// Where the strip of open documents is to sit.
     pub tabs: TabsLayout,
+    /// The window's look.
+    pub theme: ThemeKind,
     /// What went wrong the last time OK was pressed.
     pub error: Option<String>,
 }
@@ -1210,6 +1212,7 @@ impl Controller {
             viewer: viewer_was,
             viewer_was,
             tabs: self.tabs_layout,
+            theme: self.theme.kind,
             error: None,
         }));
     }
@@ -1229,6 +1232,7 @@ impl Controller {
 
     /// Put the Explorer entry where the box says.
     fn apply_settings(&mut self, state: &SettingsState) -> Result<(), String> {
+        self.set_theme(state.theme);
         if state.tabs != self.tabs_layout {
             self.tabs_layout = state.tabs;
             self.shell
