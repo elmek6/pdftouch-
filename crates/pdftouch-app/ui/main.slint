@@ -1274,7 +1274,8 @@ component FormDialog inherits Rectangle {
         Rectangle {
             width: min(root.form-width, root.width - 32px);
             height: min(root.height - 32px, box.preferred-height + 32px);
-            background: Colors.menu;
+            // Python's dialogs are the window grey (Fusion), not the menu white
+            background: Colors.window;
             border-color: Colors.button-edge;
             border-width: 1px;
             border-radius: 4px;

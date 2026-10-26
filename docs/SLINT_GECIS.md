@@ -91,7 +91,11 @@ temizlendi; `SLINT_YAKINLIK.md` (görsel yakınlık yan dalı, birleşti) buraya
      `capture-key-pressed`'i şerit odaktayken ok tuşlarını bırakır (önceden yutuyordu, gezinti hiç
      çalışmıyordu). Yatayda denendi: B'ye tık → Sol A, Sağ B, Sağ C; sayfaya tıklayınca oklar yine
      sayfaya gider. Dikey şerit aynı kod, gözle denenmedi.
-   - diyalogların Fusion görünümüyle karşılaştırılması: **henüz bakılmadı**.
+   - ~~diyalogların Fusion görünümüyle karşılaştırılması~~ **bakıldı (2026-10-26)**: About, Shortcuts,
+     Settings yan yana çekildi. Düzeltilen: `FormDialog` zemini menü beyazıydı (`#fcfcfc`), std
+     `Button`'ın kenarı görünmüyordu → Python gibi pencere grisi (`Colors.window`). Kalan farklar
+     **sapma** (bilinçli): Slint diyalogu pencere içinde kaplama (ayrı OS penceresi değil); Fusion'ın
+     çerçeveli grup kutusu yerine kalın başlık; varsayılan düğme Fluent vurgu mavisi.
    Segoe UI'da olmayan karakterler (▸ ▾ gibi) Slint software renderer'da **hiç çizilmez**: ok
    gerekiyorsa `Path` kullan (özellik ağacındakiler düzeltildi; başka yerde kaldıysa bakılmalı).
 4. **Bilinen Slint kısıtları (sapma):** seçili nesne çizgisi kesikli değil (`Rectangle` kesik kenar
