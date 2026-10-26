@@ -75,9 +75,25 @@ temizlendi; `SLINT_YAKINLIK.md` (görsel yakınlık yan dalı, birleşti) buraya
    1280×860'ı çalışma alanına kırpılır, `WindowState::FIRST`); "Printed 1 sheets." → "1 sheet".
 2. **Yüksek DPI:** küçük resimler artık ekran ölçeğinde çiziliyor (`StripState::set_density`,
    `Shell::thumbnail_at`; 2026-10-25, testli, pencerede gözle denenmedi). Gizli öğenin yer kaplaması
-   (`visible: false` ama `width` duruyor) başka yerde varsa `width: 0` düzeltmesi.
-3. **Görsel kalanlar (Python ölçütü):** durum çubuğu kutularının biçimi (Slint `LineEdit`),
-   başlık sekmelerinde klavye gezintisi, diyalogların Fusion görünümüyle karşılaştırılması.
+   (`visible: false` ama `width` duruyor) başka yerde varsa `width: 0` düzeltmesi. **Gözle deneme
+   kullanıcı kararıyla atlandı (2026-10-26)**: ekran ölçeğini değiştirmek sistem genelinde görünür
+   bir yan etki, kullanıcı onay vermedi. Testli kod duruyor, gözle doğrulama açık kalem.
+3. **Görsel kalanlar (Python ölçütü):**
+   - ~~durum çubuğu kutularının biçimi (Slint `LineEdit`)~~ **düzeltildi (2026-10-26)**: `page-edit`,
+     `zoom-edit`, araç çubuğu `find-edit`, bul çubuğu `bar-edit` kenarlıksızdı (dolgu rengi pencere
+     rengine (`#f0f0f0`→`#fafafa`) çok yakındı, piksel örneklemesiyle doğrulandı — görünür kenar
+     çizgisi yoktu). Her biri `border-width:1px; border-color: Colors.button-edge` ile sarmalandı
+     (`HorizontalLayout { padding: 1px; … }` içinde); pencerede gözle doğrulandı (kırpılmış/büyütülmüş
+     ekran görüntüsü, scratchpad). İsimli öğeler (`page-edit.focus()` vb.) iç içe geçmeden değişmeden
+     çalışıyor.
+   - **başlık sekmelerinde klavye gezintisi:** Python `DocTabBar(QTabBar)` gerçek Qt widget'ı,
+     Tab ile odaklanıp ok tuşlarıyla sekmeler arası gezinmeyi bedava alıyor. Slint `TabCell`
+     (main.slint:450) salt `TouchArea` ile tıklamayı dinliyor; `FocusScope` yok, Tab sırasında
+     durmuyor, ok tuşu sekme değiştirmiyor. **Henüz yapılmadı** — kapsamı küçük bir "cila" değil,
+     her iki sekme şeridine (yatay main.slint:2255, dikey main.slint:2449) `FocusScope` + Sol/Sağ
+     (dikeyde Yukarı/Aşağı) ok tuşu + `accessible-role: tab` eklemek gerekir; ayrı bir oturumda ele
+     alınmalı.
+   - diyalogların Fusion görünümüyle karşılaştırılması: **henüz bakılmadı**.
    Segoe UI'da olmayan karakterler (▸ ▾ gibi) Slint software renderer'da **hiç çizilmez**: ok
    gerekiyorsa `Path` kullan (özellik ağacındakiler düzeltildi; başka yerde kaldıysa bakılmalı).
 4. **Bilinen Slint kısıtları (sapma):** seçili nesne çizgisi kesikli değil (`Rectangle` kesik kenar
@@ -87,36 +103,16 @@ temizlendi; `SLINT_YAKINLIK.md` (görsel yakınlık yan dalı, birleşti) buraya
    cümleleri), `lib.rs` belge yorumu; `DURUM.md` Maliyet (satır, derleme süresi, exe, RAM);
    `Derle.bat` baştan sona, program elle denenir; `main`'e birleştirme **kullanıcı onayıyla**.
 
-**Devir notu (2026-10-25 gece, dördüncü oturum):** Kalan iş 1'in kalanı — kodla üretilen 60
-sayfalık deneme PDF'i ile `PrintWindow`/`SetCursorPos`/`keybd_event` tabanlı bir pencere deneme
-aracı yazıldı (scratchpad, oturuma özel). Doğrulananlar: küçült/geri yükle; kenardan boyutlandırma
-(`MoveWindow`, düzen doğru tepki veriyor, menü dar genişlikte düzgün kırpılıyor); **başlığa çift
-tıkla büyüt/geri yükle artık güvenilir** — önceki not ("senkron tıkla güvenilmez") pencere önce
-`SW_RESTORE` ile düzgün geri yüklenip odak verilmeden denendiği için yanlış çıkmış; bu turda
-restore + `SetForegroundWindow` sonrası çift tık iki yönde de (büyüt / eski boyut-konuma dön)
-doğru çalıştı; Windows snap (Win+Sol) OS seviyesinde çalışıyor (pencere çerçevesiz ama
-`WS_THICKFRAME` doğru tanınıyor); Win+Sağ sentetik `keybd_event` ile tutarsız sonuç verdi (iki
-denemede de pencere taşınmadı) — bu olasılıkla sentetik klavye girdisinin DWM snap durum
-makinesiyle zamanlama sorunu, uygulama hatası değil, **elle doğrulanmalı**; Go to Page (Ctrl+G)
-durum çubuğu kutusunu odaklıyor ve sayfaya gidiyor; Open düğmesi hover'ı (600 ms) Recent Files
-listesini doğru açıyor.
-**Önemli bulgu:** Recent Files listesi gerçek kullanıcı ayarlarını okuyor/yazıyor (izole değil);
-hover ekran görüntüsünde kullanıcının gerçek son dosya adları (kişisel veri dahil) göründü —
-görüntü hemen silindi, sohbete yalnızca sorunun kendisi bildirildi. **Sonraki ajanlar: pencere
-deneme turunda Open düğmesine 600 ms'den uzun hover yapmayın / ekran görüntüsü alıyorsanız önce
-Esc ile kapatın**, Recent Files içeriğini ekrana basmayın. (Beşinci oturumda çözüldü: program
-`LOCALAPPDATA` scratchpad'e çevrilerek açılır, ayarlar izole olur — aşağıdaki araç bölümü.)
+**Eski devir notları (dördüncü/ikinci oturum, çözüldü):** pencere deneme aracı, snap/çift tık/Recent
+Files izolasyonu sorunları — hepsi kalan iş 1'de bitti, ayrıntı `git log slint-gecis`'te.
 
-**Önceki devir notu (ikinci 60 dk'lık oturum):** `12a3f73` Open bekleme listesi,
-`750df90` arama karşılaştırması + Türkçe i + sözcük sınırı, `8d73e09` ağaç okları + koyu "No
-matches", son commit Ctrl+F seçili metin. Yeni agent için önerilen sıra:
-1. ~~Kalan iş 1~~ (bitti, beşinci oturum). Pencere deneme aracı aşağıda; ipucu: menüler ayrı OS
-   penceresi, `Get-Process ... MainWindowHandle` menü açıkken menüyü döndürür (menüyü klavyeyle
-   gez: `{UP}{RIGHT}{DOWN}{ENTER}`; View menüsünün son alt menüsü Theme: Light, Dark).
-2. Kalan iş 2 (yüksek DPI gözle) ve 3 (görsel kalanlar).
-3. Bul çubuğu ayrıntısı: Esc yalnızca bul çubuğu kutusu odaktayken kapatır (Python da öyle);
-   "Whole words" vb. seçenekler program kapanınca unutulur (Python'da da saklanmıyor mu bakılmadı).
-4. egui'de ayrı bul çubuğu yok; S7'de egui silineceği için yapılmaz. Sonra S7 (kullanıcı onayıyla).
+**Devir notu (2026-10-26, altıncı oturum):** Kullanıcı yüksek DPI'nin gözle denenmesini (kalan iş 2)
+ekran ölçeğini değiştirmek gerektiği için reddetti — kod ve testler duruyor, yalnızca gözle deneme
+açık kalem. Kalan iş 3'ten durum çubuğu/bul çubuğu kutularının görünmez kenarlığı düzeltildi (yukarı
+bakın). **Sıradaki iş:** başlık sekmelerinde klavye gezintisi (`TabCell`'e `FocusScope` + ok tuşu
++ `accessible-role: tab`, main.slint:450, iki kullanım yeri main.slint:2255 ve :2449) — bu oturumda
+yalnızca tespit edildi, kod yazılmadı. Sonra diyalogların Fusion görünümüyle karşılaştırılması
+(hiç bakılmadı). `Derle.bat` bu oturumun sonunda baştan sona temiz geçti.
 
 ## Eşitlik listesi (S7 öncesi hepsi gözle denenmiş olmalı)
 

@@ -2384,17 +2384,26 @@ export component MainWindow inherits Window {
                             padding-right: 6px;
                             spacing: 6px;
                             alignment: end;
-                            find-edit := LineEdit {
-                                width: 180px;
-                                enabled: root.has-document;
-                                placeholder-text: "Find…";
-                                accessible-label: "Find";
-                                text <=> root.find-text;
-                                edited => {
-                                    root.find-typed();
-                                }
-                                accepted => {
-                                    root.find-enter(false);
+                            Rectangle {
+                                border-width: 1px;
+                                border-radius: 2px;
+                                border-color: Colors.button-edge;
+                                clip: true;
+                                HorizontalLayout {
+                                    padding: 1px;
+                                    find-edit := LineEdit {
+                                        width: 178px;
+                                        enabled: root.has-document;
+                                        placeholder-text: "Find…";
+                                        accessible-label: "Find";
+                                        text <=> root.find-text;
+                                        edited => {
+                                            root.find-typed();
+                                        }
+                                        accepted => {
+                                            root.find-enter(false);
+                                        }
+                                    }
                                 }
                             }
 
@@ -2727,17 +2736,26 @@ export component MainWindow inherits Window {
                             color: Colors.text;
                         }
 
-                        bar-edit := LineEdit {
-                            width: 260px;
-                            enabled: root.has-document;
-                            placeholder-text: "Text to find (Enter: next)";
-                            accessible-label: "Text to find";
-                            text <=> root.find-text;
-                            edited => {
-                                root.find-typed();
-                            }
-                            accepted => {
-                                root.find-enter(false);
+                        Rectangle {
+                            border-width: 1px;
+                            border-radius: 2px;
+                            border-color: Colors.button-edge;
+                            clip: true;
+                            HorizontalLayout {
+                                padding: 1px;
+                                bar-edit := LineEdit {
+                                    width: 258px;
+                                    enabled: root.has-document;
+                                    placeholder-text: "Text to find (Enter: next)";
+                                    accessible-label: "Text to find";
+                                    text <=> root.find-text;
+                                    edited => {
+                                        root.find-typed();
+                                    }
+                                    accepted => {
+                                        root.find-enter(false);
+                                    }
+                                }
                             }
                         }
 
@@ -2853,14 +2871,23 @@ export component MainWindow inherits Window {
                         }
                     }
 
-                    page-edit := LineEdit {
-                        width: 52px;
-                        accessible-label: "Page number";
-                        enabled: root.has-document;
-                        horizontal-alignment: center;
-                        text <=> root.page-box;
-                        accepted => {
-                            root.page-submit();
+                    Rectangle {
+                        border-width: 1px;
+                        border-radius: 2px;
+                        border-color: Colors.button-edge;
+                        clip: true;
+                        HorizontalLayout {
+                            padding: 1px;
+                            page-edit := LineEdit {
+                                width: 50px;
+                                accessible-label: "Page number";
+                                enabled: root.has-document;
+                                horizontal-alignment: center;
+                                text <=> root.page-box;
+                                accepted => {
+                                    root.page-submit();
+                                }
+                            }
                         }
                     }
 
@@ -2884,14 +2911,23 @@ export component MainWindow inherits Window {
                         }
                     }
 
-                    zoom-edit := LineEdit {
-                        width: 64px;
-                        accessible-label: "Zoom";
-                        enabled: root.has-document;
-                        horizontal-alignment: center;
-                        text <=> root.zoom-box;
-                        accepted => {
-                            root.zoom-submit();
+                    Rectangle {
+                        border-width: 1px;
+                        border-radius: 2px;
+                        border-color: Colors.button-edge;
+                        clip: true;
+                        HorizontalLayout {
+                            padding: 1px;
+                            zoom-edit := LineEdit {
+                                width: 62px;
+                                accessible-label: "Zoom";
+                                enabled: root.has-document;
+                                horizontal-alignment: center;
+                                text <=> root.zoom-box;
+                                accepted => {
+                                    root.zoom-submit();
+                                }
+                            }
                         }
                     }
 
