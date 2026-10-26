@@ -1,7 +1,7 @@
 # Avare işler — paralel agent'lara verilebilecek, birbirinden bağımsız küçük işler
 
 Bu dosya **ana oturumun yolunu kesmeyen** işleri tutar. Her iş tek başına anlaşılır, tek başına
-doğrulanır ve tek bir commit'le kapanır. Arayüzün kendisi (egui ve Slint kabuğu) buraya girmez.
+doğrulanır ve tek bir commit'le kapanır. Arayüzün kendisi (Slint kabuğu) buraya girmez.
 2026-10-25'te temizlendi: biten işler (AV-1…AV-8, AV-12 → B5'in `store.rs`'i, AV-18) silindi,
 anlatıları `git log`'da. Bir iş bitince satırı buradan silinir, `DURUM.md`'ye tek satır yazılır.
 

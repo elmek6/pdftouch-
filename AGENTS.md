@@ -11,9 +11,8 @@ bu yüzden sayılar (satır, süre, boyut) `docs/DURUM.md > Maliyet`'e yazılır
 
 1. **Bu dosya** (kurallar, öncelik, katmanlar, değişmezler).
 2. **`docs/DURUM.md`** — nerede kaldığımız, ne doğrulandı, sıradaki iş, açık kalemler.
-3. `docs/SLINT_GECIS.md` — `slint-gecis` dalında süren arayüz geçişi (egui → Slint), kalan işler.
-4. `docs/avare.md` — paralel agent'lara verilebilecek küçük, bağımsız işler.
-5. `tools/README.md` — Python ile karşılaştırma betikleri (güvenlik ağı).
+3. `docs/avare.md` — paralel agent'lara verilebilecek küçük, bağımsız işler.
+4. `tools/README.md` — Python ile karşılaştırma betikleri (güvenlik ağı).
 
 ## Öncelik sırası (çatışmada üstteki kazanır)
 
@@ -40,15 +39,15 @@ eklemek kullanıcı kararıdır ve ekleyen kişi test dosyasındaki katman tablo
 | L1 | `pdftouch-pdf` | `lopdf` üstünde nesne modeli, font gömme | `lopdf` |
 | L2 | `pdftouch-doc` | belge katmanı: sayfa işlemleri, geri alma, sürüm sayaçları | `lopdf` |
 | L3 | `pdftouch-pdfium` | PDFium render (`Viewer` trait'ini doldurur) | `pdfium-render` |
-| L4 | `pdftouch-app` | arayüz: yalnızca burası `egui`/Slint bilir | `eframe`, `slint` (+ `slint-build`, `slint-gecis` dalı), `rfd`, `clipboard-win`, `windows-sys`, `png`, `winresource` (yalnızca build.rs: exe ikonu) |
+| L4 | `pdftouch-app` | arayüz: yalnızca burası Slint bilir | `slint` (+ `slint-build`), `rfd`, `clipboard-win`, `windows-sys`, `png`, `winresource` (yalnızca build.rs: exe ikonu) |
 
 Kurallar:
-- **Arayüz kütüphanesi (`eframe`, `egui`, `slint`, `winit`, `wgpu`, `glow`, `rfd`) yalnızca L4'te.**
-  Aşağıda hiçbir şey çizim kütüphanesi bilmez; arayüzü değiştirmek (örn. Slint) L4'ü
+- **Arayüz kütüphanesi (`slint`, `winit`, `rfd`; eskiden `eframe`/`egui`) yalnızca L4'te.**
+  Aşağıda hiçbir şey çizim kütüphanesi bilmez; arayüzü değiştirmek (egui → Slint gibi) L4'ü
   değiştirmek demektir, çekirdeğe dokunmaz.
 - `pdfium-render` yalnızca `pdftouch-pdfium`'da. `pdftouch-core` **sıfır bağımlılıkta** kalır.
-- L4'ün içinde de aynı ayrım: `action`, `menu`, `shell`, `view` gibi modüller `egui`
-  bilmez ve pencerisiz test edilir; yalnızca `app.rs` (ve çizim yapan modüller) `egui` bilir.
+- L4'ün içinde de aynı ayrım: `action`, `menu`, `shell`, `view` gibi modüller Slint
+  bilmez ve pencerisiz test edilir; yalnızca `slintapp.rs` + `ui/main.slint` Slint bilir.
 - **Her şey bir komut:** kullanıcıya görünen her davranış `Action` verisidir (etiket,
   ipucu, tuşlar, ikon, `Availability`). Menü, araç çubuğu, kısayol ve Help > Shortcuts
   aynı listeden okunur; birbirinden sapamaz. Programatik çağrı hiçbir zaman diyalog açmaz.
@@ -58,7 +57,8 @@ Kurallar:
 1. **Python projesi ve klasörü olduğu gibi kalır** — çalışan yedek. Oraya **yalnızca kullanıcı
    isterse** yazılır (2026-10-21: sekme şeridi + View/Edit kipi Python'a da uygulandı, commit
    edilmedi); PyO3 köprüsü **yok**. Aksi halde sadece **okunur**.
-2. **Arayüz: saf Rust** — `eframe` + `egui`, dosya diyalogları `rfd`.
+2. **Arayüz: saf Rust** — Slint (software renderer, 2026-10-26'da egui'nin yerini aldı), dosya
+   diyalogları `rfd`.
 3. **Aşamalı**: her aşama sonunda çalışan program + yerel commit.
 4. Doğrulama: Rust çekirdek, Python çekirdekle **aynı sonucu** vermeli. Karşılaştırma
    betikleri `tools/`'ta; geçici çıktılar scratchpad'e.
@@ -127,7 +127,7 @@ Hepsi doğru olmadan commit "bitti" demez:
 
 `docs/avare.md` kuralları geçerlidir: işi **üstlendiğini önce commit et** (`Durum: alındı`),
 yalnızca işin "Dokunulacak dosyalar" listesindeki dosyalara dokun, bitince `Durum: bitti
-(<commit>)` yaz. İki agent aynı işe girmez; ana oturumun `egui` dosyalarına avare agent dokunmaz.
+(<commit>)` yaz. İki agent aynı işe girmez; ana oturumun arayüz dosyalarına (`slintapp.rs`, `ui/`) avare agent dokunmaz.
 
 ## Çalıştırma
 
@@ -151,7 +151,7 @@ AGENTS.md             # bu dosya (tek talimat kaynağı); .claude/CLAUDE.md buna
 Derle.bat             # kullanıcının çift tıkladığı tek giriş
 Cargo.toml / .lock    # workspace (resolver 3, edition 2024, paylaşılan lint'ler)
 crates/               # katmanlar yukarıdaki tabloda
-docs/                 # DURUM.md (önce bunu oku), SLINT_GECIS.md, avare.md
+docs/                 # DURUM.md (önce bunu oku), avare.md
 tools/                # Python ile karşılaştırma betikleri (geçişin güvenlik ağı)
 vendor/               # pdfium.dll (git dışı)
 assets/icons/         # FatCow ikonları (kullanıcı koyar) + LICENSE.txt

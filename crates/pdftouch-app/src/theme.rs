@@ -1,12 +1,9 @@
-//! The look of the window: every colour and measure in one place.
+//! The look of the window: every colour in one place.
 //!
-//! The colour table ([`Palette`]) and the measures ([`Metrics`]) are plain data and need
-//! no window, so they are tested on their own. Only [`Theme::apply`] and [`paint`] turn
-//! them into `egui` styles and colours. The light theme is the Python original's: the
+//! The colour table ([`Palette`]) is plain data and needs no window, so it is tested on its
+//! own; [`crate::slintapp`] hands it to the window. The light theme is the Python original's: the
 //! `STYLE` sheet of its main window on top of the Fusion style (page area #a0a0a0, hover
 //! #e5f1fb with a #3399ff edge, selection #cce4f7).
-
-use eframe::egui::{self, Color32, CornerRadius, FontId, Margin, Shadow, Stroke, TextStyle, vec2};
 
 /// Which of the two looks the window has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -29,7 +26,7 @@ impl ThemeKind {
         }
     }
 
-    /// The colours and measures of the look.
+    /// The colours of the look.
     pub fn theme(self) -> Theme {
         Theme {
             kind: self,
@@ -37,7 +34,6 @@ impl ThemeKind {
                 Self::Light => Palette::LIGHT,
                 Self::Dark => Palette::DARK,
             },
-            metrics: Metrics::STANDARD,
         }
     }
 }
@@ -153,182 +149,11 @@ impl Palette {
     };
 }
 
-/// Every size of the window, in points unless it says otherwise.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Metrics {
-    /// The rounding of buttons, menus and boxes.
-    pub corner: u8,
-    /// The gap between two toolbar buttons.
-    pub tool_gap: f32,
-    /// The space around an icon inside its button.
-    pub tool_pad: f32,
-    /// The room a toolbar separator takes.
-    pub tool_separator: f32,
-    /// How much of an icon shows while its command cannot be used (0–255).
-    pub disabled_icon_alpha: u8,
-    /// The size of ordinary text.
-    pub body: f32,
-    /// The size of small print.
-    pub small: f32,
-    /// The size of headings.
-    pub heading: f32,
-}
-
-impl Metrics {
-    /// A little smaller and tighter than egui's own, in the mood of Windows 7.
-    pub const STANDARD: Metrics = Metrics {
-        corner: 2,
-        tool_gap: 1.0,
-        tool_pad: 3.0,
-        tool_separator: 9.0,
-        disabled_icon_alpha: 80,
-        body: 12.5,
-        small: 10.5,
-        heading: 17.0,
-    };
-}
-
-/// A look: its colours and its measures.
+/// A look: which one it is and its colours.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Theme {
     /// Which look this is.
     pub kind: ThemeKind,
     /// Its colours.
     pub colors: Palette,
-    /// Its measures.
-    pub metrics: Metrics,
-}
-
-/// A colour as `egui` holds it.
-pub fn paint(color: Rgb) -> Color32 {
-    Color32::from_rgb(color.r, color.g, color.b)
-}
-
-impl Theme {
-    /// Give the window this look.
-    pub fn apply(&self, ctx: &egui::Context) {
-        let which = match self.kind {
-            ThemeKind::Light => egui::Theme::Light,
-            ThemeKind::Dark => egui::Theme::Dark,
-        };
-        ctx.set_theme(match self.kind {
-            ThemeKind::Light => egui::ThemePreference::Light,
-            ThemeKind::Dark => egui::ThemePreference::Dark,
-        });
-        ctx.set_style_of(which, self.style(which));
-    }
-
-    /// How the titles of the menu bar look: flat, with a frame under the mouse and while
-    /// their menu is open.
-    pub fn bar_style(&self) -> impl Fn(&mut egui::Style) + Send + Sync + 'static {
-        let c = self.colors;
-        move |style: &mut egui::Style| {
-            egui::containers::menu::menu_style(style);
-            let line = Stroke::new(1.0_f32, paint(c.hover_edge));
-            let widgets = &mut style.visuals.widgets;
-            widgets.hovered.bg_stroke = line;
-            widgets.open.bg_stroke = line;
-            widgets.open.weak_bg_fill = paint(c.selected);
-        }
-    }
-
-    /// How the lines of a menu look: flat, and the line under the mouse is lit and edged.
-    pub fn popup_style(&self) -> impl Fn(&mut egui::Style) + Send + Sync + 'static {
-        let c = self.colors;
-        move |style: &mut egui::Style| {
-            egui::containers::menu::menu_style(style);
-            let widgets = &mut style.visuals.widgets;
-            widgets.hovered.weak_bg_fill = paint(c.selected);
-            widgets.hovered.bg_stroke = Stroke::new(1.0_f32, paint(c.hover_edge));
-            widgets.active.weak_bg_fill = paint(c.pressed);
-            widgets.active.bg_stroke = Stroke::new(1.0_f32, paint(c.hover_edge));
-        }
-    }
-
-    /// The `egui` style that goes with the look.
-    fn style(&self, which: egui::Theme) -> egui::Style {
-        let (c, m) = (&self.colors, &self.metrics);
-        let mut style = egui::Style {
-            visuals: match which {
-                egui::Theme::Light => egui::Visuals::light(),
-                egui::Theme::Dark => egui::Visuals::dark(),
-            },
-            ..egui::Style::default()
-        };
-
-        style.text_styles = [
-            (TextStyle::Heading, FontId::proportional(m.heading)),
-            (TextStyle::Body, FontId::proportional(m.body)),
-            (TextStyle::Button, FontId::proportional(m.body)),
-            (TextStyle::Small, FontId::proportional(m.small)),
-            (TextStyle::Monospace, FontId::monospace(m.body - 0.5)),
-        ]
-        .into();
-
-        let spacing = &mut style.spacing;
-        spacing.item_spacing = vec2(6.0, 3.0);
-        spacing.button_padding = vec2(6.0, 2.0);
-        spacing.interact_size = vec2(24.0, 20.0);
-        spacing.menu_margin = Margin::same(2);
-        spacing.window_margin = Margin::same(8);
-        spacing.menu_spacing = 0.0;
-
-        let corner = CornerRadius::same(m.corner);
-        let line = |color: Rgb| Stroke::new(1.0_f32, paint(color));
-        let visuals = &mut style.visuals;
-        visuals.dark_mode = which == egui::Theme::Dark;
-        visuals.panel_fill = paint(c.window);
-        visuals.window_fill = paint(c.menu);
-        visuals.window_stroke = line(c.button_edge);
-        visuals.window_corner_radius = corner;
-        visuals.menu_corner_radius = corner;
-        visuals.extreme_bg_color = paint(c.input);
-        visuals.text_edit_bg_color = Some(paint(c.input));
-        visuals.faint_bg_color = paint(c.window);
-        visuals.hyperlink_color = paint(c.accent);
-        visuals.error_fg_color = paint(c.error);
-        visuals.weak_text_color = Some(paint(c.text_weak));
-        visuals.window_shadow = Shadow {
-            offset: [2, 3],
-            blur: 6,
-            spread: 0,
-            color: Color32::from_black_alpha(60),
-        };
-        visuals.popup_shadow = visuals.window_shadow;
-        visuals.selection.bg_fill = paint(c.selected);
-        visuals.selection.stroke = Stroke::new(1.0_f32, paint(c.text));
-
-        let widgets = &mut visuals.widgets;
-        widgets.noninteractive.bg_fill = paint(c.window);
-        widgets.noninteractive.weak_bg_fill = paint(c.window);
-        widgets.noninteractive.bg_stroke = line(c.separator);
-        widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, paint(c.text));
-        widgets.inactive.bg_fill = paint(c.button);
-        widgets.inactive.weak_bg_fill = paint(c.button);
-        widgets.inactive.bg_stroke = line(c.button_edge);
-        widgets.inactive.fg_stroke = Stroke::new(1.0_f32, paint(c.text));
-        widgets.hovered.bg_fill = paint(c.hover);
-        widgets.hovered.weak_bg_fill = paint(c.hover);
-        widgets.hovered.bg_stroke = line(c.hover_edge);
-        widgets.hovered.fg_stroke = Stroke::new(1.0_f32, paint(c.text));
-        widgets.active.bg_fill = paint(c.pressed);
-        widgets.active.weak_bg_fill = paint(c.pressed);
-        widgets.active.bg_stroke = line(c.hover_edge);
-        widgets.active.fg_stroke = Stroke::new(1.0_f32, paint(c.text));
-        widgets.open.bg_fill = paint(c.selected);
-        widgets.open.weak_bg_fill = paint(c.selected);
-        widgets.open.bg_stroke = line(c.hover_edge);
-        widgets.open.fg_stroke = Stroke::new(1.0_f32, paint(c.text));
-        for state in [
-            &mut widgets.noninteractive,
-            &mut widgets.inactive,
-            &mut widgets.hovered,
-            &mut widgets.active,
-            &mut widgets.open,
-        ] {
-            state.corner_radius = corner;
-            state.expansion = 0.0;
-        }
-        style
-    }
 }

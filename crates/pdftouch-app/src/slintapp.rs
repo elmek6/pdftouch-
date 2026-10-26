@@ -1,6 +1,6 @@
 //! The Slint half of the program: the window of `ui/main.slint` over [`Controller`].
 //!
-//! Like [`crate::app`] for `egui`, this is the only module that knows the window library. It
+//! This is the only module that knows the window library. It
 //! fills the window's models from what the controller says (menu lines, toolbars, the page, the
 //! status bar), turns the window's callbacks into commands, and carries out the [`Effect`]s the
 //! commands leave for it. The window's own state is kept nowhere else: after every callback
@@ -71,7 +71,7 @@ const SCROLL_BAR: f64 = 16.0;
 const PAGE_GAP: f64 = 12.0;
 
 /// What a page picture was drawn for: the document, the page's version, the page, the zoom and
-/// the screen's scale (the fourth invariant's key, as the `egui` view keeps it).
+/// the screen's scale (the fourth invariant's key).
 type PageKey = (u64, pdftouch_doc::PageVersion, usize, u64, u32);
 
 /// What the page sizes were read for: the document, its epoch and its page count.

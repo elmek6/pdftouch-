@@ -1,6 +1,6 @@
 [package]
 name = "pdftouch-app"
-description = "The interface: an egui window over the document layer"
+description = "The interface: a Slint window over the document layer"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,10 +13,6 @@ build = "build.rs"
 name = "pdftouch"
 path = "src/main.rs"
 
-[[bin]]
-name = "pdftouch-slint"
-path = "src/slint_main.rs"
-
 [dependencies]
 pdftouch-core = { path = "../pdftouch-core" }
 pdftouch-settings = { path = "../pdftouch-settings" }
@@ -24,7 +20,6 @@ pdftouch-pdf = { path = "../pdftouch-pdf" }
 pdftouch-doc = { path = "../pdftouch-doc" }
 pdftouch-pdfium = { path = "../pdftouch-pdfium" }
 pdftouch-print = { path = "../pdftouch-print" }
-eframe = { version = "0.33", default-features = false, features = ["default_fonts", "glow"] }
 slint = { version = "1.18.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility", "unstable-winit-030"] }
 rfd = "0.16"
 png = { version = "0.18", default-features = false }

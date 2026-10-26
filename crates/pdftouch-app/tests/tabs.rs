@@ -1,7 +1,7 @@
 //! The strip of open documents and the two modes of the window, without a window.
 
 use pdftouch_app::shell::{Mode, Shell};
-use pdftouch_app::tabs::{TAB_MAX, TAB_MIN, TabsLayout, shortened, tab_width};
+use pdftouch_app::tabs::{TAB_MAX, TAB_MIN, TabsLayout, tab_width};
 use pdftouch_pdfium::FindOptions;
 
 const REGEX: FindOptions = FindOptions {
@@ -30,13 +30,6 @@ fn tabs_share_the_room_within_limits() {
     assert_eq!(tab_width(400.0, 40), TAB_MIN);
     assert_eq!(tab_width(f32::NAN, 3), TAB_MAX);
     assert_eq!(tab_width(400.0, 0), TAB_MAX);
-}
-
-#[test]
-fn a_long_name_is_cut_with_an_ellipsis() {
-    assert_eq!(shortened("a.pdf", 10), "a.pdf");
-    assert_eq!(shortened("abcdefghij", 6), "abcde…");
-    assert_eq!(shortened("çğıöşü-uzun-ad", 4), "çğı…");
 }
 
 #[test]

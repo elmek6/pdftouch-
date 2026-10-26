@@ -146,9 +146,6 @@ fn an_edit_ends_with_enter_or_escape_and_is_dropped_when_the_selection_changes()
         state.editing.as_ref().map(|e| e.text.as_str()),
         Some("5 mm")
     );
-    assert!(state.take_focus());
-    assert!(!state.take_focus(), "the box takes the keyboard once");
-
     assert_eq!(state.settle(false, false, true), None, "still typing");
     state.editing.as_mut().expect("editing").text = "7,5".to_owned();
     assert_eq!(

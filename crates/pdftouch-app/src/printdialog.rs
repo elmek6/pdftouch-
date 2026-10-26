@@ -2,7 +2,7 @@
 //! measured picture of each sheet, in millimetres.
 //!
 //! The form's values are [`PrintForm`]'s and the arithmetic is `pdftouch-print`'s; this module
-//! decides what the window does with them and knows no window library. `printdialog_ui` draws
+//! decides what the window does with them and knows no window library. [`crate::printform`] shows
 //! it. Print Setup is the same window with a Save button: it keeps the choices and prints nothing.
 
 use std::collections::HashMap;
@@ -28,8 +28,6 @@ pub const KEPT: usize = 40;
 pub enum Ended {
     /// Still open.
     Open,
-    /// Closed without doing anything.
-    Cancelled,
     /// Print Setup was saved.
     Saved,
     /// The pages are to be printed.

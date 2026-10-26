@@ -223,25 +223,6 @@ fn the_zoom_box_takes_a_percentage_or_a_fit_and_ignores_the_rest() {
 }
 
 #[test]
-fn a_held_paste_chord_pastes_once_and_a_text_box_keeps_the_keys() {
-    let mut ctl = controller();
-    ctl.perform(Action::New);
-    ctl.perform(Action::EditMode);
-    let _ = ctl.take_effects();
-    // nothing on the clipboard to paste is the controller's own business: only what is asked
-    // for and ready comes back
-    let first = ctl.clipboard_actions(false, false, true, false);
-    let held = ctl.clipboard_actions(false, false, true, false);
-    assert!(!held.contains(&Action::Paste), "a held key pastes once");
-    assert_eq!(first.contains(&Action::Paste), ctl.enabled(Action::Paste));
-    ctl.clipboard_actions(false, false, false, false);
-    assert!(
-        ctl.clipboard_actions(true, true, true, true).is_empty(),
-        "a text box has the keyboard"
-    );
-}
-
-#[test]
 fn selection_keys_stay_out_of_a_text_box_and_every_key_waits_for_a_window() {
     let mut ctl = controller();
     ctl.perform(Action::New);
@@ -255,11 +236,9 @@ fn selection_keys_stay_out_of_a_text_box_and_every_key_waits_for_a_window() {
 }
 
 #[test]
-fn a_tab_switched_to_is_noticed_once_and_closing_an_unsaved_one_asks() {
+fn closing_an_unsaved_tab_asks() {
     let mut ctl = controller();
     ctl.perform(Action::New);
-    assert!(ctl.tab_changed());
-    assert!(!ctl.tab_changed());
     ctl.close_tab(5); // no such tab: nothing happens
     assert_eq!(ctl.shell.docs().len(), 1);
     ctl.close_tab(0);

@@ -5,8 +5,8 @@
 //! the menu bar, the shortcut table and the Help > Shortcuts window are all read off the
 //! same list and cannot drift apart.
 //!
-//! The labels are the Python original's, with the `&` mnemonics taken out: `egui` draws
-//! its own menus and has no use for them.
+//! The labels are the Python original's, with the `&` mnemonics taken out: the menu bar
+//! marks its titles' letters itself ([`crate::slintmenu::mnemonic`]).
 
 use pdftouch_core::kinds::Kind;
 

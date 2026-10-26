@@ -1,14 +1,13 @@
-# DURUM — nerede kaldık (2026-10-25)
+# DURUM — nerede kaldık (2026-10-26)
 
 **Yeni oturuma yazılacak tek cümle:** «`docs/DURUM.md`'yi oku ve "Sıradaki adımlar"daki ilk
 bitmemiş işten devam et.» `.claude/CLAUDE.md` `AGENTS.md`'yi kendiliğinden yükler.
 Okuma sırası: **AGENTS.md** (kurallar, katmanlar, 7 değişmez) → **bu dosya** →
-**SLINT_GECIS.md** (`slint-gecis` dalında süren arayüz geçişi) → **tools/README.md** (doğrulama)
-→ **avare.md** (paralel agent'lara verilebilecek açık işler).
+**tools/README.md** (doğrulama) → **avare.md** (paralel agent'lara verilebilecek açık işler).
 
-`docs/` yalnızca bu dört dosyayı tutar. 2026-10-25'te belgeler bir kez temizlendi: biten
-aşamaların anlatısı, `RUST_GECIS.md` (bütün aşamaları bitti) ve `SLINT_YAKINLIK.md` (dalı
-birleşti) silindi; eski halleri `git log`'da. Biten işin anlatısı burada **tek satır**,
+`docs/` yalnızca bu üç dosyayı tutar. Biten belgeler silindi, eski halleri `git log`'da:
+`RUST_GECIS.md` (2026-10-25), `SLINT_YAKINLIK.md` (2026-10-25), `SLINT_GECIS.md` (2026-10-26,
+S7'de buraya katıldı). Biten işin anlatısı burada **tek satır**,
 ayrıntısı commit mesajında ve testlerde.
 
 ## Tek paragrafta
@@ -16,17 +15,20 @@ ayrıntısı commit mesajında ve testlerde.
 Python/PySide6 PDF nesne düzenleyicisinin (`C:\DEPO-1\FIXED\pl\Phyton\PDFTouch`, ~8.075 satır)
 Rust'a yeniden yazımı. **Bütün aşamalar (A0–A5, B0–B8) bitti**: Qt'siz çekirdek Python'la
 karşılaştırma betikleriyle birebir doğrulandı; `lopdf` nesne modeli, belge katmanı, PDFium
-render, `egui` arayüzü (paneller, düzenleme, pano, ayarlar, yazdırma, resim belgesi, sekmeler,
-View/Edit kipi, arama) ve taşınabilir dağıtım klasörü var. Şimdi **`slint-gecis` dalında arayüz
-egui'den Slint'e taşınıyor** (`docs/SLINT_GECIS.md`); `main` egui ile çalışır kalır. Python
-sürümü çalışan yedek olarak duruyor.
+render, arayüz (paneller, düzenleme, pano, ayarlar, yazdırma, resim belgesi, sekmeler, View/Edit
+kipi, arama, sürekli kaydırma) ve taşınabilir dağıtım klasörü var. Arayüz önce `egui` ile
+yazıldı, 2026-10-23…26'da **Slint'e taşındı** (S0–S7); egui S7'de silindi. Dallar: `main` hâlâ
+egui'li; `slint-gecis` = Slint + egui yan yana (yedek); **`s7-egui-sil`** = yalnızca Slint
+(S7). `main`'e birleştirme **kullanıcı onayı bekliyor**. Python sürümü çalışan yedek.
 
 ## Kullanıcı kararları (tartışmaya kapalı)
 
 1. Rust kodu **ayrı depoda**, Python projesi olduğu gibi kalır, yalnızca okunur (istisnalar
    AGENTS.md'de). **PyO3 köprüsü yok.**
-2. Arayüz **saf Rust**: `main`'de `eframe`/`egui`; 2026-10-23'ten beri `slint-gecis` dalında
-   Slint (software renderer, kendi çizilen başlık çubuğu). Dosya diyalogları `rfd`.
+2. Arayüz **saf Rust**: Slint 1.18 (software renderer, winit, erişilebilirlik; çerçevesiz pencere,
+   başlık çubuğu + sekmeler + menü Slint'te çizilir). egui'nin yerini aldı (karar 2026-10-23:
+   egui Windows'ta yerel hissettirmiyordu). Dosya diyalogları `rfd`. Slint lisansı (GPLv3 /
+   royalty-free) **kullanıcı seçecek**, seçilince About'a atıf girer (2026-10-26: açık kalsın).
 3. **Aşamalı**: her aşama sonunda çalışan program + yerel commit. Push yok.
 4. **Tip güvenliği**: string anahtar yok; sabit küme → `enum`, çok değer → `struct`.
 5. Kullanıcı komut satırı kullanmıyor: kökteki **`Derle.bat`** çift tıklanır ve **hiçbir yerde
@@ -51,17 +53,14 @@ sürümü çalışan yedek olarak duruyor.
 | B3 paneller, B4 düzenleme, B5 ayarlar, B6 yazdırma, B7 pano | `eaab398`, `39892ab`…`9471f88`, `ccfb1c9`, `ba853a6`, `72181bd` | davranış testleri; Print to PDF'e gerçek iş |
 | B8 paketleme, exe ikonu, resim belgesi, sekmeler + kip + arama | 2026-10-21 commit'leri | `target\dist\PDFTouch\` (exe + pdfium.dll + lisanslar) |
 | Avare AV-1…AV-8, AV-18 | `ff3fcea`, `95faa1a`, `fecae88`, `86dd7a6` | `pdftouch-print`, `-settings`, `pagerange`, çökmeme borcu |
-| **Slint geçişi S0–S6** | `slint-gecis` dalı | süren iş: `docs/SLINT_GECIS.md` |
+| Slint geçişi S0–S6 (kabuk, sekmeler, sürekli kaydırma, paneller, diyaloglar, bul çubuğu) | `slint-gecis` dalı | pencere-siz testler + pencerede gözle deneme turları |
+| **S7** egui silindi, tek ikili `pdftouch` (Slint); takılı kalan araç çubuğu ipucu düzeltildi | `s7-egui-sil` dalı | `Derle.bat` temiz, pencere + yüksek DPI denendi |
 
 ## Sıradaki adımlar
 
-1. **Slint geçişi** — `docs/SLINT_GECIS.md > Kalan işler` (pencere deneme turu 2026-10-25'te bitti;
-   yüksek DPI gözle denemesi kullanıcı kararıyla atlandı; durum çubuğu/bul çubuğu kutularının
-   kenarlığı 2026-10-26'da düzeltildi; sırada başlık sekmelerinde klavye gezintisi ve diyalog
-   karşılaştırması var).
-2. Slint eşitliği tamamlanınca **S7**: egui silinir, `pdftouch-slint` → `pdftouch`, AGENTS.md
-   güncellenir, `main`'e birleştirme **kullanıcı onayıyla**. O zamana kadar `Derle.bat`
-   kısayolları egui `pdftouch.exe`'yi açar.
+1. **`s7-egui-sil` → `main` birleştirmesi: kullanıcı onayıyla.** Onaylanınca `main`'e birleştir,
+   `slint-gecis` ve `slint-yakinlik` dalları yedek olarak kalabilir (silmek de kullanıcı kararı).
+2. Slint lisansının seçilmesi (kullanıcı) → About'a atıf + `vendor/BUILD_LICENSES`'a lisans metni.
 3. Avare işler (paralel agent'a verilebilir, `docs/avare.md`): AV-9, AV-10, AV-14, AV-15 (betikler),
    AV-16/AV-17 (görünüm/şerit betikleri), AV-11/AV-13 (bakım).
 
@@ -69,11 +68,16 @@ sürümü çalışan yedek olarak duruyor.
 
 Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
 
-- **Gözle denenmedi (egui, yalnızca davranış testi var):** Add Text / Edit Object / renk ve sayfa
-  pencereleri, sağ tık menüsü; Settings penceresi ve Recent alt menüsü; Import Page(s) önizlemesi;
-  parola penceresi; resim nesnesinin gerçek Windows panosuna konması; PDF görüntüleyici kaydının
-  gerçek kayıt defterinde; Print > Properties, önizlemede sürükleme, gerçek kâğıt yazıcı; sekme
-  şeridi çok belgeyle.
+- **Gözle denendi (Slint, 2026-10-25/26):** sürükle-bırak, önizlemede sürükleme, Print to PDF'e
+  gerçek yazdırma, snap/Win+ok, bul çubuğu, koyu tema, özellik grupları, Ctrl+Tab, dikey sekme,
+  yatay sekmede ok tuşları, About/Shortcuts/Settings, Edit kipi + seçme + sürükleyerek taşıma;
+  **yüksek DPI** (S7'de: ekran %135 ve `SLINT_SCALE_FACTOR=2`; küçük resimler ekran yoğunluğunda keskin).
+- **Gözle denenmedi (yalnızca davranış testi var):** Add Text / Edit Object / renk ve sayfa
+  pencereleri; Import Page(s) önizlemesi; parola penceresi; resim nesnesinin gerçek Windows
+  panosuna konması; PDF görüntüleyici kaydının gerçek kayıt defterinde; Print > Properties, gerçek
+  kâğıt yazıcı; dikey sekme şeridinde ok tuşları.
+- **Ölçek değişince pencere boyutu:** `SLINT_SCALE_FACTOR=2` ile (OS %135) kayıtlı boyut ekrandan
+  taştı; büyütünce düzeldi. Gerçek OS ölçek değişiminde görülmedi (denenmedi).
 - **Çökmeme:** girdiye bağlı dizi indeksi denetlenmedi (`Derle.bat` yalnızca
   `unwrap/expect/panic/unreachable` yakalar).
 - **Tek örnek yok:** Explorer'da çok dosya seçilince her dosya ayrı süreç açar (pencereye
@@ -81,7 +85,6 @@ Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
 - **Arama:** Regex / Match case / Whole words var (`pdftouch_pdfium::FindPattern`, Python
   `core/search.py > compile_pattern` kuralı; 2026-10-25). Python ile karşılaştırma betiği yok
   (Python metni `get_text_range`, Rust karakter karakter okur; satır kutusu birleştirme eşiği farklı).
-- **egui'de sürekli kaydırma yok** (kullanıcı kararı 2026-10-21: hazır kütüphane yok); Slint'te var.
 - **Python'a taşınan, Python deposunda commit edilmemiş:** sekme şeridi + View/Edit kipi
   (2026-10-21, kullanıcı isteğiyle; `main_window.py`).
 - **Küçük sapmalar (Python'dan, bilinçli):** Add Text'te panodan gelen metin sayfanın sol üstüne
@@ -107,7 +110,7 @@ Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
 ```
 Derle.bat                 fmt + clippy + çökmeme denetimi + test + release + dağıtım + kısayollar
 AGENTS.md                 kurallar (tek talimat kaynağı); .claude/CLAUDE.md onu içe aktarır
-docs/                     DURUM.md, SLINT_GECIS.md, avare.md
+docs/                     DURUM.md, avare.md
 tools/                    Python ile karşılaştırma betikleri (tools/README.md)
 vendor/                   pdfium.dll + lisans metinleri (git dışı)
 assets/icons/             FatCow ikonları + LICENSE.txt;  assets/app/pdftouch.ico (program ikonu)
@@ -117,32 +120,72 @@ crates/pdftouch-pdf/      lopdf üzerine nesne modeli, gömme, tek sayfa, pano P
 crates/pdftouch-doc/      geri alma, sayfa işlemleri, sürüm sayaçları
 crates/pdftouch-pdfium/   PDFium render, kaplama, arama
 crates/pdftouch-print/    yazdırma yerleşim aritmetiği;  crates/pdftouch-settings/  ayar anahtarları
-crates/pdftouch-app/      arayüz. egui bilmeyenler: action, menu, controller, shell (+shell/*), view,
-                          gesture, marks, strip, thumbs, tabs, panelstate, dialogform, pagedialog,
-                          printdialog, printform, printjob, winprint, store, sysclip, keys, keymap,
-                          shellreg, password, colour, icons, appicon, render, slintmenu.
-                          egui: app, pageview, panels, dialogs, printdialog_ui, theme (ikili pdftouch).
-                          Slint: slintapp + ui/main.slint (ikili pdftouch-slint)
+crates/pdftouch-app/      arayüz, ikili `pdftouch`. Slint bilmeyenler: action, menu, controller, shell
+                          (+shell/*), view, gesture, marks, strip, thumbs, tabs, panelstate, dialogform,
+                          pagedialog, printdialog, printform, printjob, winprint, store, sysclip, keymap,
+                          shellreg, password, colour, theme, icons, appicon, render, slintmenu.
+                          Slint: slintapp + ui/main.slint (+ build.rs: slint-build, exe ikonu)
 ```
+
+## Arayüz (Slint) — kod nerede, nasıl değişir
+
+- `slintapp.rs` + `ui/main.slint` Slint'i bilen tek yer: modelleri doldurur (`sync`), geri
+  çağrıları `Controller`'a bağlar, `Effect`leri uygular. Mantık pencere-siz: `controller`,
+  `gesture` (sayfa fare durum makinesi), `marks` (kaplama → `Mark`), `strip` (sürekli kaydırma),
+  `panelstate`, `dialogform` (diyaloglar veri olarak, tek `FormDialog` çizer), `printform`, `keymap`.
+- **Üretilmiş bloklar** `main.slint`'te elle düzenlenmez: menü çubuğu (`slintmenu::skeleton()`) ve
+  bağlam menüsü (`context_skeleton()`). Menü değişince:
+  `UPDATE_SLINT_MENU=1 cargo test -p pdftouch-app --test slintmenu -- --test-threads=1`.
+- Kısayollar MenuItem'da değil `keymap.rs` + pencere `FocusScope`'unda; metin kutusu odaktayken
+  kopyala/seç tuşları kutuda kalır. Menü satırında `&` yazmak için `&&`. Sekme şeridi odaktayken
+  pencerenin `capture-key-pressed`'i ok tuşlarını şeride bırakır.
+- Renkler `Colors` global'inde, Python adlarıyla (`theme::Palette`'ten; pencere `#f0f0f0`, sayfa alanı
+  `#a0a0a0`, vurgu `#3399ff`). Yazı tipi Segoe UI 12 px, ipucu gecikmesi 150 ms.
+- Segoe UI'da olmayan karakterler (▸ ▾ gibi) software renderer'da **hiç çizilmez**: ok gerekiyorsa
+  `Path` kullan. Gizli öğe yer kaplamasın diye `visible: false` yetmez, `width: 0` da gerekir.
+
+## Pencere deneme aracı (ajan için)
+
+- Scratchpad'e PowerShell betiği: `SetProcessDPIAware` **şart** (yoksa 150%'de görüntü kırpık),
+  `GetWindowRect` + `PrintWindow(h, dc, 2)` ile **yalnızca uygulama penceresi** (tam ekran yok),
+  `SetCursorPos` + `mouse_event` ile tık, `SendKeys` ile tuş.
+- Program `$env:LOCALAPPDATA = "<scratchpad>\lad"` ile başlatılır: ayarlar ve Recent Files
+  kullanıcınınkinden ayrı kalır (kişisel veri ekrana gelmez, ilk açılış da denenebilir).
+- Yüksek DPI: sistem ölçeğine dokunmadan `$env:SLINT_SCALE_FACTOR = "1.5"` ile başlat.
+- Sürükle-bırak: betikte bir WinForms penceresi `MouseDown`'da `DoDragDrop(FileDropList)` çağırır,
+  ayrı bir runspace `SetCursorPos` + `mouse_event` ile basıp uygulamaya taşır ve bırakır.
+- Snap: `keybd_event` yerine `SendInput` (Win + ok, genişletilmiş bayrak); Snap Assist sonraki tuşu
+  yutar: her adımdan sonra Esc + `SetForegroundWindow`. Makinede iki ekran var (ikincisi solda).
+- Gerçek yazdırma: varsayılan yazıcı "Microsoft Print to PDF"; "Save Print Output As" penceresinin
+  ekran görüntüsü alınmaz, Alt+N ile scratchpad yolu yazılıp Enter.
+- Deneme PDF'i kodla üretilir; kişisel veri kullanılmaz. Python'la yan yana bakmak için
+  `pythonw -m pdfedit a.pdf` (çalışma dizini `Phyton\PDFTouch\src`, `PYTHONDONTWRITEBYTECODE=1`).
+- Denemeden sonra açılan pencereler kapatılır.
 
 ## Maliyet (geçişin ölçümü)
 
-Rust satırları boş satır ve belge yorumu dahil; Python ile karşılaştırma kaba bir göstergedir.
-Ölçüm 2026-10-21, B6 sonrası:
+Rust satırları boş satır ve belge yorumu dahil (`wc -l`); Python ile karşılaştırma kaba bir
+göstergedir. Ölçüm 2026-10-26, S7 sonrası (yalnızca Slint):
 
 | Crate (katman) | `src/` | `tests/` | Python karşılığı |
 |---|---:|---:|---|
-| `pdftouch-core` (L0) | 7.239 | 4.495 | çekirdek ~2.121 |
-| `pdftouch-print`, `-settings` (L0) | 560 | 370 | `printing.py` + `settings.py` ~286 |
-| `pdftouch-pdf` (L1) | 2.831 | 1.971 | pikepdf'in yerini alan nesne modeli |
-| `pdftouch-doc` (L2) | 710 | 825 | `document.py` |
-| `pdftouch-pdfium` (L3) | 455 | 378 | `document.py`'nin PDFium yarısı |
-| `pdftouch-app` (L4) | 11.893 | 4.059 | `ui/` ~5.944 |
-| **Toplam** | **23.688** | **12.098** | Python ~8.075 satır program |
+| `pdftouch-core` (L0) | 7.237 | 4.495 | çekirdek ~2.121 |
+| `pdftouch-print`, `-settings` (L0) | 566 | 370 | `printing.py` + `settings.py` ~286 |
+| `pdftouch-pdf` (L1) | 2.973 | 2.133 | pikepdf'in yerini alan nesne modeli |
+| `pdftouch-doc` (L2) | 722 | 825 | `document.py` |
+| `pdftouch-pdfium` (L3) | 762 | 562 | `document.py`'nin PDFium yarısı |
+| `pdftouch-app` (L4) | 16.222 + 3.130 `.slint` | 6.027 | `ui/` ~5.944 |
+| **Toplam** | **28.482 + 3.130** | **14.412** | Python ~8.075 satır program |
 
-- Dağıtım: egui `pdftouch.exe` ~9,2 MB + `pdfium.dll` ~7,3 MB; Python `dist/PDFTouch` ~152 MB.
-- Slint (2026-10-24, S5 sonu): release `pdftouch-slint.exe` ~26,3 MB (egui ~12,7 MB aynı yapıda),
-  release derlemesi 4 dk 45 sn.
+- **egui → Slint geçişinin bedeli:** S7'de egui yarısı silinince app `src/` 19.688 → 16.222 (−3.466),
+  `tests/` 6.502 → 6.027 (−475). Karşılaştırma: 2026-10-21'de app (yalnızca egui) `src/` 11.893
+  satırdı; bugün Slint ile 16.222 + 3.130 `.slint` (sürekli kaydırma, bul çubuğu, kendi başlık
+  çubuğu, veri olarak diyaloglar dahil).
+- Dağıtım (2026-10-26): `pdftouch.exe` (Slint) ~26,6 MB, dağıtım klasörü 32,4 MB (exe + `pdfium.dll`
+  + lisanslar); egui exe'si ~9,2–12,7 MB'tı. Python `dist/PDFTouch` ~152 MB.
+- Release derlemesi: `Derle.bat` içinde 4 dk 50 sn; yalnızca `pdftouch-app` değişince de ~4 dk 46 sn
+  (pahalı kısım `main.slint`'ten üretilen kod).
+- Bellek: boş pencere ~32 MB, 12 sayfalık belgeyle ~42 MB (çalışma kümesi).
 - **Gözlem:** Rust'ta çekirdek ucuz ve doğrulanabilir; pahalı kalem arayüz (egui'de her şey elle
   kurulur). B4+B7 app'e ~2.700 satır, B3 ~1.050, B6 ~1.500 satır `src/` ekledi.
 
@@ -184,6 +227,9 @@ Rust satırları boş satır ve belge yorumu dahil; Python ile karşılaştırma
 13. **Boşluk kümesi** (`parse_page_range`): Python `strip()` U+001C–U+001F'i kırpar, Rust kırpmaz.
 14. **Slint zoom kutusu** sığdırma kipinde yüzde yazar (Python "Fit width"); sürekli kaydırmada
     her sayfanın kendi seçimi yok (yalnızca geçerli sayfa etkileşimli); renk seçici hex + 10 hazır renk.
+    Seçili nesne çizgisi kesikli değil (`Rectangle` kesik kenar bilmez); sekme sürükle-sırala yok.
+    Diyaloglar pencere içinde kaplama (ayrı OS penceresi değil), Fusion'ın çerçeveli grup kutusu
+    yerine kalın başlık, varsayılan düğme Fluent vurgu mavisi.
 15. **Arama deseni** (`FindPattern`): Rust `regex` geri başvuru ve look-around bilmez (Python bulur,
     Rust "geçersiz desen" der); "Whole words" ile `(?i)` ortada kalınca Python 3.11+ hata verir, Rust
     arar. `karsilastir_arama.py` bilinen sapma sayar. (Türkçe i/İ/ı/I eşitliği ve `a|ab` sözcük

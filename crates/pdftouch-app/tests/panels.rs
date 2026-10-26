@@ -2,12 +2,9 @@
 //! edit of a row does, and the thumbnails' arithmetic. A page has to be drawn before an object
 //! on it can be selected, so most of these need `pdfium.dll`; without it they say so and pass.
 
-use eframe::egui::{self, Rect, pos2, vec2};
-use pdftouch_app::panels::{Properties, Thumbnails};
 use pdftouch_app::shell::{
     Edit, Group, NewText, Prop, Row, Shell, TextStyle, Value, geometry_change, group_origin,
 };
-use pdftouch_app::theme::Palette;
 use pdftouch_app::thumbs;
 use pdftouch_core::editor::Rgb;
 use pdftouch_core::insert::Point;
@@ -396,49 +393,4 @@ fn without_a_document_there_is_nothing_to_show_and_nothing_to_edit() {
     assert!(shell.set_property(Prop::X, Value::Number(1.0)).is_err());
     assert_eq!(shell.thumbnail_key(0), None);
     assert!(shell.thumbnail(0).is_none());
-}
-
-// ---------------------------------------------------------------- the panels, drawn
-
-/// Run both panels for a few frames in a window of a given size.
-fn draw(shell: &mut Shell, thumbs: &mut Thumbnails, props: &mut Properties, frames: usize) {
-    let ctx = egui::Context::default();
-    let colors = Palette::LIGHT;
-    for frame in 0..frames {
-        let input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(700.0, 600.0))),
-            time: Some(frame as f64 * 0.05),
-            ..egui::RawInput::default()
-        };
-        let _ = ctx.run(input, |ctx| {
-            egui::SidePanel::left("thumbnails").show(ctx, |ui| thumbs.show(ui, shell, &colors));
-            egui::SidePanel::left("properties").show(ctx, |ui| {
-                let _ = props.show(ui, shell, &colors);
-            });
-        });
-    }
-}
-
-#[test]
-fn the_panels_draw_a_document_with_and_without_a_selection() {
-    let Some(mut shell) = staged() else { return };
-    let (mut thumbs, mut props) = (Thumbnails::new(), Properties::new());
-    draw(&mut shell, &mut thumbs, &mut props, 3);
-    shell.select(&[0]);
-    draw(&mut shell, &mut thumbs, &mut props, 3);
-    shell.select(&[0, 1]);
-    draw(&mut shell, &mut thumbs, &mut props, 3);
-}
-
-#[test]
-fn the_panels_draw_a_long_document_and_an_empty_window() {
-    let Some(mut shell) = staged() else { return };
-    for _ in 0..60 {
-        shell.insert_page().expect("inserted");
-    }
-    let (mut thumbs, mut props) = (Thumbnails::new(), Properties::new());
-    shell.go_page(45);
-    draw(&mut shell, &mut thumbs, &mut props, 6);
-    let mut empty = Shell::new();
-    draw(&mut empty, &mut thumbs, &mut props, 2);
 }

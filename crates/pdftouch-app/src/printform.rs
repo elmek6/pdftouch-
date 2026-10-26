@@ -552,7 +552,6 @@ pub fn handle(ctl: &mut Controller, mut dialog: Box<PrintDialog>, event: Event) 
             dialog.finish(&mut ctl.shell, &ended);
             match ended {
                 Ended::Open => ctl.dialog = Some(Dialog::Print(dialog)),
-                Ended::Cancelled => {}
                 Ended::Saved => ctl.shell.say("The print settings were saved."),
                 Ended::Print(request) => ctl.start_print(*request),
             }

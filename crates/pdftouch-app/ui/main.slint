@@ -198,6 +198,9 @@ global Tip {
     in-out property <string> text;
     in-out property <length> x;
     in-out property <length> y;
+    // set by the hovered owner every 150 ms; the window drops a note nobody keeps fresh (its
+    // owner may be gone without ever being un-hovered, as when a toolbar is rebuilt under it)
+    in-out property <bool> fresh;
 }
 
 /// Fills the thing it is put in; shows `text` as a note below it once the mouse has rested there.
@@ -212,6 +215,7 @@ component HoverTip inherits Rectangle {
             Tip.x = root.absolute-position.x;
             Tip.y = root.absolute-position.y + root.height + 4px;
             Tip.text = root.text;
+            Tip.fresh = true;
         }
     }
 
@@ -3064,6 +3068,18 @@ export component MainWindow inherits Window {
                     }
                 }
             }
+        }
+    }
+
+    // a note whose owner stopped refreshing it is dropped (see `Tip.fresh`)
+    Timer {
+        interval: 400ms;
+        running: Tip.text != "";
+        triggered => {
+            if (!Tip.fresh) {
+                Tip.text = "";
+            }
+            Tip.fresh = false;
         }
     }
 

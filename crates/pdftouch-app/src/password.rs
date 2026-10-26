@@ -34,7 +34,6 @@ pub struct PasswordDialog {
     pub password: String,
     /// The last try was wrong.
     pub again: bool,
-    focused: bool,
 }
 
 impl PasswordDialog {
@@ -45,7 +44,6 @@ impl PasswordDialog {
             purpose,
             password: String::new(),
             again: false,
-            focused: false,
         }
     }
 
@@ -55,12 +53,6 @@ impl PasswordDialog {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default()
-    }
-
-    /// `true` once, the first time the window is drawn after it opened or a try failed: the
-    /// password field should take the keyboard.
-    pub fn take_focus(&mut self) -> bool {
-        !std::mem::replace(&mut self.focused, true)
     }
 
     /// Use what was typed: a wrong password asks again, anything else ends the window.
@@ -91,7 +83,6 @@ impl PasswordDialog {
     fn wrong(&mut self) -> Step {
         self.again = true;
         self.password.clear();
-        self.focused = false;
         Step::Asking
     }
 }

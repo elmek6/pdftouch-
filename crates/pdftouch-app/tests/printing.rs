@@ -1,10 +1,9 @@
 //! Printing without a person at the printer: the driver's settings as numbers, the pixels
-//! made ready for GDI, the form and how it is kept, the Print window run frame by frame, and
+//! made ready for GDI, the form and how it is kept, and
 //! a real job sent to "Microsoft Print to PDF" with a file for its output (never to a paper
 //! printer). The parts that need `pdfium.dll` or that printer say so and pass without them.
 
-use eframe::egui::{self, Rect, pos2, vec2};
-use pdftouch_app::printdialog::{Ended, PrintDialog};
+use pdftouch_app::printdialog::PrintDialog;
 use pdftouch_app::printjob::{
     DevField, DevMode, PrintForm, PrintRequest, PrintRun, Raster, Scaling, Step, capped_scale,
     parse_percent,
@@ -425,32 +424,6 @@ fn a_printer_that_is_not_there_refuses_the_job() {
         annotations: true,
     };
     assert!(PrintRun::start(request, None).is_err());
-}
-
-#[test]
-fn the_print_window_shows_the_sheets_and_answers() {
-    let Some(mut shell) = shell_with(3) else {
-        return;
-    };
-    let mut dialog = PrintDialog::new(&mut shell, false).expect("a document is open");
-    let ctx = egui::Context::default();
-    let mut time = 0.0;
-    let mut frame = |dialog: &mut PrintDialog, shell: &mut Shell| {
-        time += 0.05;
-        let input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 800.0))),
-            time: Some(time),
-            ..egui::RawInput::default()
-        };
-        let mut ended = Ended::Open;
-        let _ = ctx.run(input, |ctx| {
-            ended = dialog.show(ctx, shell, egui::Color32::RED);
-        });
-        ended
-    };
-    for _ in 0..3 {
-        assert!(matches!(frame(&mut dialog, &mut shell), Ended::Open));
-    }
 }
 
 #[test]

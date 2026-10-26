@@ -1,7 +1,6 @@
-//! The look of the window: the colour table, and that `egui` takes it.
+//! The look of the window: the colour table.
 
-use eframe::egui;
-use pdftouch_app::theme::{Rgb, ThemeKind, paint};
+use pdftouch_app::theme::{Rgb, ThemeKind};
 
 #[test]
 fn the_light_theme_has_the_python_versions_colours() {
@@ -72,33 +71,5 @@ fn both_themes_have_a_name_and_a_theme_of_their_own() {
     assert_eq!(ThemeKind::Dark.label(), "Dark");
     for kind in ThemeKind::ALL {
         assert_eq!(kind.theme().kind, kind);
-    }
-}
-
-#[test]
-fn egui_takes_both_themes_and_the_text_it_must_show_has_glyphs() {
-    let ctx = egui::Context::default();
-    for kind in ThemeKind::ALL {
-        let theme = kind.theme();
-        theme.apply(&ctx);
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
-            let visuals = ctx.style().visuals.clone();
-            assert_eq!(visuals.panel_fill, paint(theme.colors.window), "{kind:?}");
-            assert_eq!(visuals.dark_mode, kind == ThemeKind::Dark);
-            assert_eq!(
-                visuals.widgets.hovered.bg_stroke.color,
-                paint(theme.colors.hover_edge)
-            );
-            let body = egui::TextStyle::Body.resolve(&ctx.style());
-            assert_eq!(body.size, theme.metrics.body);
-            // Turkish letters, and the marks the menus and the toolbar use
-            let text = "ğüşıöçĞÜŞİÖÇ âîû é ✔ … − ↺ ↻ « »";
-            let missing: Vec<char> = text
-                .chars()
-                .filter(|c| !c.is_whitespace())
-                .filter(|c| !ctx.fonts_mut(|fonts| fonts.has_glyph(&body, *c)))
-                .collect();
-            assert!(missing.is_empty(), "no glyph for {missing:?}");
-        });
     }
 }

@@ -1,9 +1,9 @@
 //! What the two side panels keep and decide, with no window library: which thumbnails are
 //! drawn and when, where the strip scrolls to, what a property row offers and how an edit in
-//! progress ends. `panels` draws it.
+//! progress ends. [`crate::slintapp`] draws it.
 //!
 //! The strip is generic over the picture type, so that every interface keeps its own kind
-//! (`egui` a texture, another a bitmap) and shares the bookkeeping.
+//! (Slint an image, a test nothing at all) and shares the bookkeeping.
 
 use std::collections::HashMap;
 
@@ -163,7 +163,6 @@ pub struct Editing {
     pub prop: Prop,
     /// What has been typed.
     pub text: String,
-    focused: bool,
 }
 
 /// What the property list was last showing, so an edit in progress is dropped when the
@@ -192,7 +191,7 @@ pub struct PropertyState {
     /// The row being typed in, if any.
     pub editing: Option<Editing>,
     context: Option<Context>,
-    // the groups shown by their heading alone; kept across selections, like egui's
+    // the groups shown by their heading alone; kept across selections
     folded: Vec<GroupId>,
 }
 
@@ -231,15 +230,7 @@ impl PropertyState {
                 Some(Value::Text(text)) => text.clone(),
                 Some(Value::Number(_)) | None => row.shown.clone(),
             },
-            focused: false,
         });
-    }
-
-    /// `true` once, the first frame of an edit: the box should take the keyboard.
-    pub fn take_focus(&mut self) -> bool {
-        self.editing
-            .as_mut()
-            .is_some_and(|editing| !std::mem::replace(&mut editing.focused, true))
     }
 
     /// The box was drawn: Escape drops the edit, leaving the box applies it. Gives what to

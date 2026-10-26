@@ -1,6 +1,6 @@
 //! What the window shows: the open documents, the current page, the status line.
 //!
-//! Everything here is decided without a window, so it is tested without one. The `egui`
+//! Everything here is decided without a window, so it is tested without one. The Slint
 //! half asks this module a question and draws the answer; it keeps no state of its own
 //! beyond what the user is typing at that moment.
 
@@ -249,8 +249,8 @@ impl Shell {
     /// The window title: the program's name, and the current document in brackets.
     pub fn title(&self) -> String {
         match self.current() {
-            Some(open) => format!("{} - [{}]", crate::app::WINDOW_TITLE, open.label()),
-            None => crate::app::WINDOW_TITLE.to_owned(),
+            Some(open) => format!("{} - [{}]", crate::controller::WINDOW_TITLE, open.label()),
+            None => crate::controller::WINDOW_TITLE.to_owned(),
         }
     }
 

@@ -1,6 +1,6 @@
 //! Reading the colour an object is painted in, from the instruction that set it.
 //!
-//! Nothing here knows `egui`. The instruction is what the interpreter kept: `1 0 0 rg`,
+//! Nothing here knows the window library. The instruction is what the interpreter kept: `1 0 0 rg`,
 //! `0.5 g`, `0 0 0 1 k`, or a `sc`/`scn` with one, three or four numbers. Anything else —
 //! a pattern, a separation colour — has no RGB value this program can show, so it is `None`.
 

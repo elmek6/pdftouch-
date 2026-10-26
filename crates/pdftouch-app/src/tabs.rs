@@ -49,12 +49,3 @@ pub fn tab_width(room: f32, count: usize) -> f32 {
     }
     (room / count as f32).clamp(TAB_MIN, TAB_MAX)
 }
-
-/// A name cut to `most` characters, with `…` where it was cut.
-pub fn shortened(name: &str, most: usize) -> String {
-    if name.chars().count() <= most {
-        return name.to_owned();
-    }
-    let kept: String = name.chars().take(most.saturating_sub(1)).collect();
-    format!("{kept}…")
-}

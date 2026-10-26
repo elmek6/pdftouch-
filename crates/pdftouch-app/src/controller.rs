@@ -1,7 +1,7 @@
 //! What the window does, without drawing it.
 //!
 //! The commands, the windows that wait for an answer and the rules that go with them live
-//! here, and no window library is known: the interface (today `egui`, in [`crate::app`])
+//! here, and no window library is known: the interface (Slint, in [`crate::slintapp`])
 //! shows [`Controller::shell`] and the [`Dialog`] that is open, and hands every press back.
 //! What only the interface can do (fit the page to the window, go full screen, close) comes
 //! out as an [`Effect`] for it to carry out.
@@ -37,34 +37,6 @@ pub const WINDOW_TITLE: &str = "PDF Touch+";
 
 /// The icon attribution, kept in one place in the repository and shown in About.
 pub const ICON_LICENSE: &str = include_str!("../../../assets/icons/LICENSE.txt");
-
-/// The shortcut list of Help > Shortcuts; the keys the page view brings are marked.
-pub const SHORTCUT_NOTES: &[(&str, &str)] = &[
-    ("Ctrl+N / Ctrl+O", "New document / open a file"),
-    ("Ctrl+S / Ctrl+Shift+S", "Save / save under another name"),
-    ("Ctrl+W / Ctrl+Shift+W", "Close the document / close all"),
-    ("Ctrl+Z / Ctrl+Y", "Undo / redo"),
-    (
-        "Alt+T / P / N / L",
-        "First / previous / next / last page (also Ctrl+Home, PgUp, PgDn, End)",
-    ),
-    ("Ctrl+G", "Go to page: the box in the status bar"),
-    ("F2", "Switch between View mode (reading) and Edit mode"),
-    (
-        "Ctrl+F / Ctrl+K / Ctrl+Shift+K",
-        "Search box / next hit / previous hit",
-    ),
-    ("Ctrl+Shift+N / Alt+Del", "Insert a page / delete this page"),
-    ("Ctrl+R / Ctrl+Shift+R", "Rotate the page right / left"),
-    ("Ctrl+plus / Ctrl+minus / Ctrl+wheel", "Zoom in / out"),
-    (
-        "Ctrl+0 / Ctrl+1 / Ctrl+2",
-        "Actual size / fit page / fit width",
-    ),
-    ("Ctrl+A / Esc", "Select all objects / select nothing"),
-    ("F11", "Full screen"),
-    ("F1", "This list"),
-];
 
 /// What the mouse and the keys do to the objects on the page: no menu command carries these.
 pub const POINTER_NOTES: &[(&str, &str)] = &[
@@ -144,8 +116,6 @@ pub struct EditObjectState {
     pub width: f64,
     /// The opacity in percent.
     pub opacity: f64,
-    /// Whether the first box has been given the keyboard yet.
-    pub focused: bool,
 }
 
 /// What the colour window is showing.
@@ -170,8 +140,6 @@ pub struct AddText {
     pub size: f64,
     /// The colour.
     pub color: [f32; 3],
-    /// Whether the text box has been given the keyboard yet.
-    pub focused: bool,
 }
 
 /// What was pressed in the Add Text window.
@@ -269,10 +237,6 @@ pub struct Controller {
     pub find_text: String,
     /// How the search box is read: regular expression, letter case, whole words.
     pub find_options: FindOptions,
-    /// Whether a paste chord was down in the last frame, so a held key pastes once.
-    paste_was_down: bool,
-    /// The document whose tab was current in the last frame.
-    last_tab: Option<usize>,
     /// What the interface is still to do.
     effects: Vec<Effect>,
 }
@@ -315,8 +279,6 @@ impl Controller {
             page_box: String::new(),
             find_text: String::new(),
             find_options: FindOptions::default(),
-            paste_was_down: false,
-            last_tab: None,
             effects: Vec::new(),
         }
     }
@@ -384,13 +346,6 @@ impl Controller {
         }
     }
 
-    /// Whether the document list's current tab is a different one from last frame, so that
-    /// it is scrolled into view.
-    pub fn tab_changed(&mut self) -> bool {
-        let current = self.shell.current_index();
-        std::mem::replace(&mut self.last_tab, current) != current
-    }
-
     /// Close one document from its tab, asking first when it has unsaved changes.
     pub fn close_tab(&mut self, index: usize) {
         match self.shell.docs().get(index) {
@@ -400,33 +355,6 @@ impl Controller {
             Some(_) => self.shell.close(index),
             None => {}
         }
-    }
-
-    /// The clipboard commands the keys asked for this frame. The window library reports
-    /// Ctrl+C and Ctrl+X as events and Ctrl+V not at all for copied objects (see
-    /// [`crate::keys`]), so `paste_down` is whether the chord is held: a held key pastes once.
-    /// `typing` is a text box holding the keyboard, which keeps them for itself.
-    pub fn clipboard_actions(
-        &mut self,
-        copy: bool,
-        cut: bool,
-        paste_down: bool,
-        typing: bool,
-    ) -> Vec<Action> {
-        let pressed = paste_down && !self.paste_was_down;
-        self.paste_was_down = paste_down;
-        if self.dialog.is_some() || typing {
-            return Vec::new();
-        }
-        [
-            (copy, Action::Copy),
-            (cut, Action::Cut),
-            (pressed, Action::Paste),
-        ]
-        .into_iter()
-        .filter(|(wanted, action)| *wanted && self.enabled(*action))
-        .map(|(_, action)| action)
-        .collect()
     }
 
     /// Whether a toolbar button is shown pressed: the tool in hand, or a panel that is showing.
@@ -978,7 +906,6 @@ impl Controller {
             face,
             size: style.size,
             color,
-            focused: false,
         })));
     }
 
@@ -1071,7 +998,6 @@ impl Controller {
             stroke: info.stroke.map(array_of),
             width: info.line_width.unwrap_or(1.0),
             opacity: (info.opacity * 100.0).round(),
-            focused: false,
             info,
         })));
     }

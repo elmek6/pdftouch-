@@ -1,5 +1,5 @@
-//! The menu bar of the Slint window as text, written from the same lists the `egui` window
-//! draws: [`Menu`] and [`Submenu`].
+//! The menu bar of the Slint window as text, written from the menu lists:
+//! [`Menu`] and [`Submenu`].
 //!
 //! Slint wants the shape of a native menu bar written in its own language, in the window. That
 //! shape — the order of the menus, the lines, the dividers, the submenus — must not be a second

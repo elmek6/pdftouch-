@@ -81,11 +81,9 @@ fn the_preview_page_stays_inside_the_file() {
 }
 
 #[test]
-fn the_password_field_takes_the_keyboard_once_per_ask() {
+fn the_password_window_names_the_file_and_a_missing_one_ends_it() {
     let mut dialog = PasswordDialog::new("C:/x/locked.pdf".into(), Purpose::Open);
     assert_eq!(dialog.file_name(), "locked.pdf");
-    assert!(dialog.take_focus());
-    assert!(!dialog.take_focus());
     let mut shell = Shell::new();
     // the file is not there: that is not "wrong password", the window is done with
     assert_eq!(dialog.try_password(&mut shell), Step::Done);

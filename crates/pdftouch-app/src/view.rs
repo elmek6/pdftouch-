@@ -1,7 +1,7 @@
 //! The page view's arithmetic: where an object is on screen, what a click hits, where the
 //! handles are and what a drag does to an object.
 //!
-//! Nothing here knows `egui`. Points are in *view pixels* (y down, the page's top-left
+//! Nothing here knows the window library. Points are in *view pixels* (y down, the page's top-left
 //! corner at the origin, zoom applied); the page space of the file is PDF points with y up.
 //! The device matrix is the one PDFium draws with, so boxes line up on rotated and cropped
 //! pages too. The rules are the Python original's `PageView`: the smallest object under the
