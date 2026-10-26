@@ -457,6 +457,17 @@ fn wire(window: &MainWindow, state: &Rc<RefCell<State>>) {
     });
 
     let (state_for, weak) = (Rc::clone(state), window.as_weak());
+    window.on_tab_nav(move |delta| {
+        let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
+            return;
+        };
+        if delta != 0 {
+            state.ctl.shell.cycle(delta > 0);
+        }
+        sync(&window, &mut state);
+    });
+
+    let (state_for, weak) = (Rc::clone(state), window.as_weak());
     window.on_tab_closed(move |index| {
         let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
             return;

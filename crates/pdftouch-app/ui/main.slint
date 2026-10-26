@@ -1508,6 +1508,8 @@ export component MainWindow inherits Window {
     in property <length> tab-width: 150px;
     callback tab-picked(int);
     callback tab-closed(int);
+    // arrow-key navigation while the tab strip has focus: -1 previous, 1 next
+    callback tab-nav(int);
 
     // status bar
     in property <string> status;
@@ -2247,20 +2249,34 @@ export component MainWindow inherits Window {
                         clip: true;
                         Flickable {
                             content-width: root.tabs.length * (root.tab-width + 1px) + 4px;
-                            HorizontalLayout {
-                                padding-left: 2px;
-                                padding-top: 4px;
-                                spacing: 1px;
-                                alignment: start;
-                                for tab[index] in root.tabs: TabCell {
-                                    width: root.tab-width;
-                                    entry: tab;
-                                    vertical: false;
-                                    picked => {
-                                        root.tab-picked(index);
+                            FocusScope {
+                                accessible-role: AccessibleRole.tab-list;
+                                key-pressed(event) => {
+                                    if (event.text == Key.LeftArrow) {
+                                        root.tab-nav(-1);
+                                        return accept;
                                     }
-                                    closed => {
-                                        root.tab-closed(index);
+                                    if (event.text == Key.RightArrow) {
+                                        root.tab-nav(1);
+                                        return accept;
+                                    }
+                                    reject
+                                }
+                                HorizontalLayout {
+                                    padding-left: 2px;
+                                    padding-top: 4px;
+                                    spacing: 1px;
+                                    alignment: start;
+                                    for tab[index] in root.tabs: TabCell {
+                                        width: root.tab-width;
+                                        entry: tab;
+                                        vertical: false;
+                                        picked => {
+                                            root.tab-picked(index);
+                                        }
+                                        closed => {
+                                            root.tab-closed(index);
+                                        }
                                     }
                                 }
                             }
@@ -2442,18 +2458,32 @@ export component MainWindow inherits Window {
                     clip: true;
                     Flickable {
                         content-height: root.tabs.length * 36px + 4px;
-                        VerticalLayout {
-                            padding: 2px;
-                            spacing: 2px;
-                            alignment: start;
-                            for tab[index] in root.tabs: TabCell {
-                                entry: tab;
-                                vertical: true;
-                                picked => {
-                                    root.tab-picked(index);
+                        FocusScope {
+                            accessible-role: AccessibleRole.tab-list;
+                            key-pressed(event) => {
+                                if (event.text == Key.UpArrow) {
+                                    root.tab-nav(-1);
+                                    return accept;
                                 }
-                                closed => {
-                                    root.tab-closed(index);
+                                if (event.text == Key.DownArrow) {
+                                    root.tab-nav(1);
+                                    return accept;
+                                }
+                                reject
+                            }
+                            VerticalLayout {
+                                padding: 2px;
+                                spacing: 2px;
+                                alignment: start;
+                                for tab[index] in root.tabs: TabCell {
+                                    entry: tab;
+                                    vertical: true;
+                                    picked => {
+                                        root.tab-picked(index);
+                                    }
+                                    closed => {
+                                        root.tab-closed(index);
+                                    }
                                 }
                             }
                         }
