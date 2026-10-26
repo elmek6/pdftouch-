@@ -17,9 +17,9 @@ Rust'a yeniden yazımı. **Bütün aşamalar (A0–A5, B0–B8) bitti**: Qt'siz 
 karşılaştırma betikleriyle birebir doğrulandı; `lopdf` nesne modeli, belge katmanı, PDFium
 render, arayüz (paneller, düzenleme, pano, ayarlar, yazdırma, resim belgesi, sekmeler, View/Edit
 kipi, arama, sürekli kaydırma) ve taşınabilir dağıtım klasörü var. Arayüz önce `egui` ile
-yazıldı, 2026-10-23…26'da **Slint'e taşındı** (S0–S7); egui S7'de silindi. Dallar: `main` hâlâ
-egui'li; `slint-gecis` = Slint + egui yan yana (yedek); **`s7-egui-sil`** = yalnızca Slint
-(S7). `main`'e birleştirme **kullanıcı onayı bekliyor**. Python sürümü çalışan yedek.
+yazıldı, 2026-10-23…26'da **Slint'e taşındı** (S0–S7); egui S7'de silindi. Dallar: **`main`** =
+yalnızca Slint (2026-10-26'da `s7-egui-sil` ileri sarılarak birleştirildi, kullanıcı: "çalışır
+durumda teslim et"); `slint-gecis` = Slint + egui yan yana, `slint-yakinlik` — yedek olarak duruyor. Python sürümü çalışan yedek.
 
 ## Kullanıcı kararları (tartışmaya kapalı)
 
@@ -59,9 +59,9 @@ egui'li; `slint-gecis` = Slint + egui yan yana (yedek); **`s7-egui-sil`** = yaln
 
 ## Sıradaki adımlar
 
-1. **`s7-egui-sil` → `main` birleştirmesi: kullanıcı onayıyla.** Onaylanınca `main`'e birleştir,
-   `slint-gecis` ve `slint-yakinlik` dalları yedek olarak kalabilir (silmek de kullanıcı kararı).
-2. Gözle denenmeyenler (aşağıda) — yeni iş değil, kullanıcı denedikçe kapanır.
+Planlı iş kalmadı (2026-10-26). Yeni iş kullanıcıdan gelir; gelene kadar:
+1. "Gözle denenmedi" listesindeki parçalar kullanıcı kullandıkça kapanır.
+2. Eski yedek dallar (`slint-gecis`, `slint-yakinlik`, `s7-egui-sil`) silinmesi kullanıcı kararı.
 
 ## Açık kalemler
 
