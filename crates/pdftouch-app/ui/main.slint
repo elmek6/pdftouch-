@@ -2188,6 +2188,10 @@ export component MainWindow inherits Window {
             self.focus();
         }
         capture-key-pressed(event) => {
+            // a focused tab strip keeps its arrow keys
+            if (htabs.has-focus || vtabs.has-focus) && (event.text == Key.LeftArrow || event.text == Key.RightArrow || event.text == Key.UpArrow || event.text == Key.DownArrow) {
+                return reject;
+            }
             if root.key(event.text, event.modifiers.control || event.modifiers.meta, event.modifiers.shift, event.modifiers.alt, root.typing) {
                 return accept;
             }
@@ -2249,7 +2253,7 @@ export component MainWindow inherits Window {
                         clip: true;
                         Flickable {
                             content-width: root.tabs.length * (root.tab-width + 1px) + 4px;
-                            FocusScope {
+                            htabs := FocusScope {
                                 accessible-role: AccessibleRole.tab-list;
                                 key-pressed(event) => {
                                     if (event.text == Key.LeftArrow) {
@@ -2272,6 +2276,7 @@ export component MainWindow inherits Window {
                                         entry: tab;
                                         vertical: false;
                                         picked => {
+                                            htabs.focus();
                                             root.tab-picked(index);
                                         }
                                         closed => {
@@ -2458,7 +2463,7 @@ export component MainWindow inherits Window {
                     clip: true;
                     Flickable {
                         content-height: root.tabs.length * 36px + 4px;
-                        FocusScope {
+                        vtabs := FocusScope {
                             accessible-role: AccessibleRole.tab-list;
                             key-pressed(event) => {
                                 if (event.text == Key.UpArrow) {
@@ -2479,6 +2484,7 @@ export component MainWindow inherits Window {
                                     entry: tab;
                                     vertical: true;
                                     picked => {
+                                        vtabs.focus();
                                         root.tab-picked(index);
                                     }
                                     closed => {

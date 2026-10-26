@@ -86,15 +86,11 @@ temizlendi; `SLINT_YAKINLIK.md` (görsel yakınlık yan dalı, birleşti) buraya
      (`HorizontalLayout { padding: 1px; … }` içinde); pencerede gözle doğrulandı (kırpılmış/büyütülmüş
      ekran görüntüsü, scratchpad). İsimli öğeler (`page-edit.focus()` vb.) iç içe geçmeden değişmeden
      çalışıyor.
-   - ~~başlık sekmelerinde klavye gezintisi~~ **bitti (2026-10-26, yedinci oturum)**: her iki sekme
-     şeridi (yatay main.slint:2255, dikey main.slint:2449) artık bir `FocusScope` içinde; `TabCell`
-     zaten `accessible-role: tab` taşıyordu (main.slint:533). Yeni `callback tab-nav(int)`
-     (main.slint:1510) yatayda Sol/Sağ, dikeyde Yukarı/Aşağı ok tuşlarıyla -1/1 gönderiyor;
-     `slintapp.rs > on_tab_nav` mevcut `Shell::cycle` (Ctrl+Tab'ın kullandığı fonksiyon) ile
-     sekme değiştiriyor. `Derle.bat` baştan sona temiz (fmt+clippy+test+release). **Pencerede ok
-     tuşuyla gezinme gözle denenmedi** (oturum zaman baskısıyla erken kapandı) — sıradaki oturum
-     önce bunu pencerede dener (Tab ile sekme şeridine odaklan, Sol/Sağ ya da Yukarı/Aşağı ile
-     sekme değiştiğini gör), sonra "Görsel kalanlar"ın ikinci kalemine (Fusion karşılaştırması) geçer.
+   - ~~başlık sekmelerinde klavye gezintisi~~ **bitti ve pencerede denendi (2026-10-26)**: sekme
+     şeritleri `htabs`/`vtabs` FocusScope; sekmeye tıklamak şeridi odaklar, pencerenin
+     `capture-key-pressed`'i şerit odaktayken ok tuşlarını bırakır (önceden yutuyordu, gezinti hiç
+     çalışmıyordu). Yatayda denendi: B'ye tık → Sol A, Sağ B, Sağ C; sayfaya tıklayınca oklar yine
+     sayfaya gider. Dikey şerit aynı kod, gözle denenmedi.
    - diyalogların Fusion görünümüyle karşılaştırılması: **henüz bakılmadı**.
    Segoe UI'da olmayan karakterler (▸ ▾ gibi) Slint software renderer'da **hiç çizilmez**: ok
    gerekiyorsa `Path` kullan (özellik ağacındakiler düzeltildi; başka yerde kaldıysa bakılmalı).
@@ -112,18 +108,6 @@ Files izolasyonu sorunları — hepsi kalan iş 1'de bitti, ayrıntı `git log s
 ekran ölçeğini değiştirmek gerektiği için reddetti — kod ve testler duruyor, yalnızca gözle deneme
 açık kalem. Kalan iş 3'ten durum çubuğu/bul çubuğu kutularının görünmez kenarlığı düzeltildi (yukarı
 bakın).
-
-**Devir notu (2026-10-26, yedinci oturum):** Başlık sekmelerinde klavye gezintisi koda geçti (yukarı
-bakın), `Derle.bat` temiz, **henüz commit edilmedi** (kullanıcı makineyi kapatacağı için oturum
-erken kesildi). **Sıradaki iş, bu sırayla:**
-1. Bu oturumun değişikliklerini commit et (`crates/pdftouch-app/src/slintapp.rs`,
-   `crates/pdftouch-app/ui/main.slint`; `git status` kökte iki ilgisiz `.lnk` dosyası da gösteriyor,
-   onlara dokunma, ekleme).
-2. Pencerede ok tuşuyla sekme gezintisini gözle dene (yukarıdaki not).
-3. Sonra diyalogların Fusion görünümüyle karşılaştırılması (hiç bakılmadı).
-4. Sonra S7 kesme (henüz başlanmadı: eşitlik listesi tamamlanınca egui/`eframe` silinir,
-   `pdftouch-slint`→`pdftouch`, AGENTS.md/DURUM.md güncellenir, `main`'e birleştirme **kullanıcı
-   onayıyla** — kullanıcı bu oturumda üç işi sıraya koymuştu, S7'ye gelinmedi).
 
 ## Eşitlik listesi (S7 öncesi hepsi gözle denenmiş olmalı)
 
