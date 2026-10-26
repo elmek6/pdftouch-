@@ -1100,9 +1100,16 @@ component FieldView inherits VerticalLayout {
             model: field.options;
             current-index: field.selected;
             enabled: field.enabled;
+            horizontal-stretch: field.narrow ? 0 : 1;
+            min-width: field.narrow ? 140px : 0px;
+            max-width: field.narrow ? 220px : 10000px;
             selected(value) => {
                 root.selected(self.current-index);
             }
+        }
+
+        if field.narrow: Rectangle {
+            horizontal-stretch: 1;
         }
     }
     if field.kind == FieldKind.radio: VerticalLayout {
@@ -1357,6 +1364,10 @@ component FormDialog inherits Rectangle {
                     fields-view := ScrollView {
                         height: min(fields-col.preferred-height, root.height - 150px);
                         content-height: fields-col.preferred-height;
+                        // with a side column (the Print window) the fields keep their own
+                        // natural width instead of being stretched to fill the dialog
+                        max-width: root.side-fields.length > 0 ? 400px : 10000px;
+                        horizontal-stretch: root.side-fields.length > 0 ? 0 : 1;
                         fields-col := VerticalLayout {
                             width: fields-view.visible-width;
                             spacing: 6px;
@@ -1388,6 +1399,8 @@ component FormDialog inherits Rectangle {
                     if root.side-fields.length > 0: side-view := ScrollView {
                         height: min(side-col.preferred-height, root.height - 150px);
                         content-height: side-col.preferred-height;
+                        max-width: 300px;
+                        horizontal-stretch: 0;
                         side-col := VerticalLayout {
                             width: side-view.visible-width;
                             spacing: 6px;

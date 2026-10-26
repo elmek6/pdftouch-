@@ -138,20 +138,23 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
         ),
         Field::number(Id::First, "From page:", values.first as f64, ""),
         Field::number(Id::Last, "To page:", values.last as f64, ""),
-        Field::choice(
-            Id::Subset,
-            "Subset:",
-            vec![
-                "All pages in range".to_owned(),
-                "Odd pages only".to_owned(),
-                "Even pages only".to_owned(),
-            ],
-            match values.subset {
-                Subset::All => 0,
-                Subset::Odd => 1,
-                Subset::Even => 2,
-            },
-        ),
+        Field {
+            narrow: true,
+            ..Field::choice(
+                Id::Subset,
+                "Subset:",
+                vec![
+                    "All pages in range".to_owned(),
+                    "Odd pages only".to_owned(),
+                    "Even pages only".to_owned(),
+                ],
+                match values.subset {
+                    Subset::All => 0,
+                    Subset::Odd => 1,
+                    Subset::Even => 2,
+                },
+            )
+        },
         Field::check(Id::Reverse, "Reverse pages", values.reverse),
         Field::group("Print Handling"),
         Field::number(Id::Copies, "Copies:", f64::from(values.copies), ""),
@@ -159,12 +162,15 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
             enabled: values.copies > 1,
             ..Field::check(Id::Collate, "Collate", values.collate)
         },
-        Field::choice(
-            Id::Scaling,
-            "Page Scaling:",
-            scaling_options(),
-            scaling_index(values.scaling),
-        ),
+        Field {
+            narrow: true,
+            ..Field::choice(
+                Id::Scaling,
+                "Page Scaling:",
+                scaling_options(),
+                scaling_index(values.scaling),
+            )
+        },
     ];
     if let Scaling::Percent(percent) = values.scaling {
         fields.push(Field::number(Id::Percent, "Percentage:", percent, "%"));
@@ -183,27 +189,33 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
         });
     }
     fields.extend([
-        Field::choice(
-            Id::Arrange,
-            "Page Arrange:",
-            ARRANGE.iter().map(|count| arrange_label(*count)).collect(),
-            ARRANGE
-                .iter()
-                .position(|count| *count == values.per_sheet)
-                .unwrap_or(0),
-        ),
-        Field::choice(
-            Id::RotatePages,
-            "Page Rotate:",
-            ROTATIONS
-                .iter()
-                .map(|degrees| rotation_label(*degrees).to_owned())
-                .collect(),
-            ROTATIONS
-                .iter()
-                .position(|degrees| *degrees == values.rotate)
-                .unwrap_or(0),
-        ),
+        Field {
+            narrow: true,
+            ..Field::choice(
+                Id::Arrange,
+                "Page Arrange:",
+                ARRANGE.iter().map(|count| arrange_label(*count)).collect(),
+                ARRANGE
+                    .iter()
+                    .position(|count| *count == values.per_sheet)
+                    .unwrap_or(0),
+            )
+        },
+        Field {
+            narrow: true,
+            ..Field::choice(
+                Id::RotatePages,
+                "Page Rotate:",
+                ROTATIONS
+                    .iter()
+                    .map(|degrees| rotation_label(*degrees).to_owned())
+                    .collect(),
+                ROTATIONS
+                    .iter()
+                    .position(|degrees| *degrees == values.rotate)
+                    .unwrap_or(0),
+            )
+        },
         Field::check(Id::AutoRotate, "Auto-Rotate", values.auto_rotate),
         Field::check(Id::AutoCenter, "Auto-Center", values.auto_center),
         Field {
@@ -214,12 +226,15 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
             enabled: free,
             ..Field::number(Id::PositionY, "Position Y:", values.position_mm.1, "mm")
         },
-        Field::choice(
-            Id::PrintWhat,
-            "Print What:",
-            vec!["Document and Markups".to_owned(), "Document".to_owned()],
-            usize::from(!values.annotations),
-        ),
+        Field {
+            narrow: true,
+            ..Field::choice(
+                Id::PrintWhat,
+                "Print What:",
+                vec!["Document and Markups".to_owned(), "Document".to_owned()],
+                usize::from(!values.annotations),
+            )
+        },
     ]);
 
     let (paper_w, paper_h) = dialog.caps.paper;
@@ -271,7 +286,7 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
         ok: if dialog.setup { "Save" } else { "Print" }.to_owned(),
         ok_enabled: refusal.is_none(),
         close: false,
-        width: 740.0,
+        width: 748.0,
     }
 }
 
