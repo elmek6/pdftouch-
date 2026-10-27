@@ -3,7 +3,9 @@
 
 use pdftouch_app::action::Action;
 use pdftouch_app::controller::{Controller, Dialog};
-use pdftouch_app::dialogform::{Event, Form, Id, Kind, Previews, form_of, handle};
+use pdftouch_app::dialogform::{
+    Event, Field, Form, Frame, Id, Kind, Previews, form_of, frame_groups, handle,
+};
 use pdftouch_app::printform::progress;
 use pdftouch_app::store::Store;
 
@@ -48,6 +50,59 @@ fn the_print_window_has_its_choices_on_one_side_and_the_sheet_on_the_other() {
         form.side.first().map(|f| f.id)
     );
     assert!(form.field_at(first_side + form.side.len()).is_none());
+}
+
+#[test]
+fn the_fields_under_a_group_title_are_boxed_and_the_preview_shows_the_paper_size() {
+    let (mut ctl, mut previews) = print_window();
+    let Some(form) = form_of(&mut ctl, &mut previews) else {
+        return;
+    };
+    for column in [&form.fields, &form.side] {
+        for pair in column.windows(2) {
+            if pair[0].kind == Kind::Group {
+                assert!(matches!(pair[1].frame, Frame::Top | Frame::Whole));
+            }
+        }
+    }
+    let picture = form
+        .side
+        .iter()
+        .find(|field| field.kind == Kind::Picture)
+        .expect("a picture");
+    assert_eq!(picture.marks.len(), 2, "the width and the height");
+    assert!(
+        form.side
+            .iter()
+            .any(|f| f.kind == Kind::Steps && f.text.contains(" of "))
+    );
+}
+
+#[test]
+fn a_group_box_runs_from_its_title_to_the_next_title() {
+    let mut fields = vec![
+        Field::group("A"),
+        Field::note("one"),
+        Field::note("two"),
+        Field::note("three"),
+        Field::group("B"),
+        Field::note("alone"),
+        Field::group("C"),
+    ];
+    frame_groups(&mut fields);
+    let frames: Vec<Frame> = fields.iter().map(|field| field.frame).collect();
+    assert_eq!(
+        frames,
+        [
+            Frame::None,
+            Frame::Top,
+            Frame::Middle,
+            Frame::Bottom,
+            Frame::None,
+            Frame::Whole,
+            Frame::None,
+        ]
+    );
 }
 
 #[test]

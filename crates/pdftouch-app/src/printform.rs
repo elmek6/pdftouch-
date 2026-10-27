@@ -10,7 +10,7 @@ use std::rc::Rc;
 use pdftouch_print::{ARRANGE, RangeMode, Sheet, Subset, fmt_mm};
 
 use crate::controller::{Controller, Dialog};
-use crate::dialogform::{Event, Field, Form, Id, Kind, Picture, number_of};
+use crate::dialogform::{Event, Field, Form, Id, Kind, Mark, Picture, frame_groups, number_of};
 use crate::printdialog::{
     Ended, KEPT, Made, PREVIEW, PreviewFit, PrintDialog, SheetStep, arrange_label,
 };
@@ -66,8 +66,9 @@ fn scaling_at(index: usize, current: Scaling) -> Option<Scaling> {
     })
 }
 
-/// The picture of the sheet as a field. Two pictures are the same when their pixels are.
-fn picture_field(raster: Raster, drag: bool) -> Field {
+/// The picture of the sheet as a field, with its measures written on the dimension lines. Two
+/// pictures are the same when their pixels are.
+fn picture_field(raster: Raster, marks: Vec<Mark>, drag: bool) -> Field {
     let mut hasher = DefaultHasher::new();
     raster.rgb.hash(&mut hasher);
     Field {
@@ -76,6 +77,8 @@ fn picture_field(raster: Raster, drag: bool) -> Field {
             raster: Some(Rc::new(raster)),
         }),
         drag,
+        marks,
+        color: GROUND,
         ..Field::new(Id::Sheet, Kind::Picture)
     }
 }
@@ -244,26 +247,28 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
     let raster = preview(dialog, shell, &frame.sheets, pictures);
     let mut side = vec![
         Field::group("Preview"),
-        picture_field(raster, free),
+        picture_field(raster, measures(dialog.caps.paper), free),
         Field {
-            options: ["|<", "<", ">", ">|"].map(String::from).to_vec(),
+            options: ["First sheet", "Previous sheet", "Next sheet", "Last sheet"]
+                .map(String::from)
+                .to_vec(),
             flags: vec![at > 0, at > 0, at + 1 < sheets, at + 1 < sheets],
+            text: format!("{} of {sheets}", if sheets == 0 { 0 } else { at + 1 }),
             ..Field::new(Id::Sheet, Kind::Steps)
         },
-        Field::note(format!(
-            "Sheet {} of {sheets}",
-            if sheets == 0 { 0 } else { at + 1 }
-        )),
         Field::note(format!(
             "Document: {} × {} mm",
             fmt_mm(document_w),
             fmt_mm(document_h)
         )),
-        Field::note(format!(
-            "Paper: {} × {} mm",
-            fmt_mm(paper_w),
-            fmt_mm(paper_h)
-        )),
+        Field {
+            suffix: "Units: mm".to_owned(),
+            ..Field::note(format!(
+                "Paper: {} × {} mm",
+                fmt_mm(paper_w),
+                fmt_mm(paper_h)
+            ))
+        },
     ];
     if free {
         side.push(Field::note("Drag the page in the preview to place it."));
@@ -271,6 +276,8 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
     if let Some(message) = dialog.message() {
         side.push(Field::error(message.to_owned()));
     }
+    frame_groups(&mut fields);
+    frame_groups(&mut side);
     let refusal = if dialog.setup {
         None
     } else {
@@ -286,13 +293,17 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
         ok: if dialog.setup { "Save" } else { "Print" }.to_owned(),
         ok_enabled: refusal.is_none(),
         close: false,
-        width: 748.0,
+        width: 820.0,
     }
 }
 
 // ---------------------------------------------------------------------- the picture of a sheet
 
 const GROUND: [u8; 3] = [236, 236, 236];
+/// How far the dimension lines stand off the paper, and the half length of their end ticks.
+const DIMENSION_GAP: i32 = 20;
+const TICK: i32 = 7;
+const LINE: [u8; 3] = [0, 0, 0];
 
 /// A rectangle in the preview's pixels.
 #[derive(Debug, Clone, Copy)]
@@ -365,6 +376,57 @@ impl Canvas {
         }
     }
 
+    /// An outline drawn every other pixel, like a focus rectangle.
+    fn dotted(&mut self, area: Area, color: [u8; 3]) {
+        let right = area.left + area.width - 1;
+        let bottom = area.top + area.height - 1;
+        for x in (area.left..=right).step_by(2) {
+            self.put(x, area.top, color, 255);
+            self.put(x, bottom, color, 255);
+        }
+        for y in (area.top..=bottom).step_by(2) {
+            self.put(area.left, y, color, 255);
+            self.put(right, y, color, 255);
+        }
+    }
+
+    /// A measure across from `from` to `to` at height `y`: ticks at both ends, arrowheads
+    /// pointing at them.
+    fn across(&mut self, from: i32, to: i32, y: i32) {
+        for x in from..=to {
+            self.put(x, y, LINE, 255);
+        }
+        for d in -TICK..=TICK {
+            self.put(from, y + d, LINE, 255);
+            self.put(to, y + d, LINE, 255);
+        }
+        for step in 1..8 {
+            let half = step / 2;
+            for d in -half..=half {
+                self.put(from + step, y + d, LINE, 255);
+                self.put(to - step, y + d, LINE, 255);
+            }
+        }
+    }
+
+    /// A measure down from `from` to `to` at `x`, like [`Canvas::across`] turned.
+    fn down(&mut self, from: i32, to: i32, x: i32) {
+        for y in from..=to {
+            self.put(x, y, LINE, 255);
+        }
+        for d in -TICK..=TICK {
+            self.put(x + d, from, LINE, 255);
+            self.put(x + d, to, LINE, 255);
+        }
+        for step in 1..8 {
+            let half = step / 2;
+            for d in -half..=half {
+                self.put(x + d, from + step, LINE, 255);
+                self.put(x + d, to - step, LINE, 255);
+            }
+        }
+    }
+
     fn outline(&mut self, area: Area, color: [u8; 3]) {
         for x in area.left..area.left + area.width {
             self.put(x, area.top, color, 255);
@@ -410,19 +472,34 @@ fn preview(
     let fit = PreviewFit::of(dialog.caps.paper);
     let (paper_w, paper_h) = dialog.caps.paper;
     let paper = Area::of(fit.offset, 0.0, 0.0, paper_w, paper_h, fit.scale);
-    canvas.fill(
+    canvas.outline(
         Area {
-            left: paper.left + 3,
-            top: paper.top + 3,
-            ..paper
+            left: 0,
+            top: 0,
+            width,
+            height,
         },
-        [0, 0, 0],
-        50,
+        [214, 214, 214],
     );
+    let right = paper.left + paper.width - 1;
+    let bottom = paper.top + paper.height - 1;
+    canvas.across(paper.left, right, paper.top - DIMENSION_GAP);
+    canvas.down(paper.top, bottom, paper.left - DIMENSION_GAP);
+    for (dx, dy, alpha) in [(3, 3, 40), (2, 2, 60), (1, 1, 90)] {
+        canvas.fill(
+            Area {
+                left: paper.left + dx,
+                top: paper.top + dy,
+                ..paper
+            },
+            [0, 0, 0],
+            alpha,
+        );
+    }
     canvas.fill(paper, [255, 255, 255], 255);
-    canvas.outline(paper, [90, 90, 90]);
+    canvas.outline(paper, [200, 200, 200]);
     let (x, y, w, h) = dialog.caps.printable;
-    canvas.outline(Area::of(fit.offset, x, y, w, h, fit.scale), [190, 190, 190]);
+    canvas.dotted(Area::of(fit.offset, x, y, w, h, fit.scale), [128, 128, 128]);
     if let Some(sheet) = sheets.get(dialog.sheet) {
         for placement in &sheet.placements {
             let (x, y, w, h) = placement.rect;
@@ -442,8 +519,9 @@ fn preview(
             });
             if let Some(picture) = picture {
                 canvas.blit(&picture, area, paper);
+            } else {
+                canvas.outline(area, [150, 150, 150]);
             }
-            canvas.outline(area, [150, 150, 150]);
         }
     }
     Raster {
@@ -451,6 +529,23 @@ fn preview(
         height: usize::try_from(height).unwrap_or(0),
         rgb: canvas.rgb,
     }
+}
+
+/// The paper's width and height written on the middle of their dimension lines.
+fn measures(paper: (f64, f64)) -> Vec<Mark> {
+    let fit = PreviewFit::of(paper);
+    let (left, top) = (fit.offset.0.round(), fit.offset.1.round());
+    let gap = DIMENSION_GAP as f32;
+    vec![
+        Mark {
+            at: (left + fit.size.0 / 2.0, top - gap),
+            text: fmt_mm(paper.0),
+        },
+        Mark {
+            at: (left - gap, top + fit.size.1 / 2.0),
+            text: fmt_mm(paper.1),
+        },
+    ]
 }
 
 // ---------------------------------------------------------------------- what is done

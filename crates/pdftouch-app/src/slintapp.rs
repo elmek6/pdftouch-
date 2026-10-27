@@ -58,8 +58,9 @@ mod ui {
 }
 
 use ui::{
-    Colors, FieldKind, FormField, ListItem, MainWindow, MenuSlot, MenuTitle, PageCursor, PageEvent,
-    PageSlot, PropKind, PropLine, TabItem, ThumbSlot, ToolItem, ToolKind, UnsavedAnswer,
+    Colors, FieldFrame, FieldKind, FieldMark, FormField, ListItem, MainWindow, MenuSlot, MenuTitle,
+    PageCursor, PageEvent, PageSlot, PropKind, PropLine, TabItem, ThumbSlot, ToolItem, ToolKind,
+    UnsavedAnswer,
 };
 
 /// The room round the page in the page area, in pixels (see `ui/main.slint`).
@@ -1117,6 +1118,24 @@ fn form_field(field: &dialogform::Field) -> FormField {
         missing: field.kind == FormKind::Picture && picture.is_none(),
         flags: ModelRc::new(VecModel::from(field.flags.clone())),
         drag: field.drag,
+        marks: ModelRc::new(VecModel::from(
+            field
+                .marks
+                .iter()
+                .map(|mark| FieldMark {
+                    x: mark.at.0,
+                    y: mark.at.1,
+                    text: mark.text.clone().into(),
+                })
+                .collect::<Vec<_>>(),
+        )),
+        frame: match field.frame {
+            dialogform::Frame::None => FieldFrame::None,
+            dialogform::Frame::Top => FieldFrame::Top,
+            dialogform::Frame::Middle => FieldFrame::Middle,
+            dialogform::Frame::Bottom => FieldFrame::Bottom,
+            dialogform::Frame::Whole => FieldFrame::Whole,
+        },
         fraction: field.fraction,
     }
 }

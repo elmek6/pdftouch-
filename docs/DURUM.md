@@ -57,6 +57,7 @@ durumda teslim et"); `slint-gecis` = Slint + egui yan yana, `slint-yakinlik` —
 | **S7** egui silindi, tek ikili `pdftouch` (Slint); takılı kalan araç çubuğu ipucu düzeltildi | `s7-egui-sil` dalı | `Derle.bat` temiz, pencere + yüksek DPI denendi |
 | Kullanıcı turu: tek arama kutusu (alt bul çubuğu kalktı, `.*`/`Aa`/`ab` düğmeleri), View > Theme yok, Settings açılır liste + ayırıcı, `reg.exe`/`cmd` konsolsuz, View kipinde yapıştırma kapalı, hayalet yalnızca seçili nesneyi gösterir | 2026-10-26 | `Derle.bat` + pencerede |
 | Avare AV-9, 10, 11, 13–17: yazdırma, ayar, tek sayfa, piksel, görünüm, şerit betikleri; 3 küçük uyum düzeltmesi (dizi olmayan `/Annots`, küçük resimde yarım piksel, tutamaç arama sırası) | 2026-10-26 | 19 betiğin hepsi `exit=0` (`tools/README.md`) |
+| Print önizlemesi Foxit'e yakın: büyük alan, ölçü okları + 210/297 yazıları, gölge + noktalı basılabilir alan, ikonlu `1 of 2` gezinme, `Units: mm`; formda grup kutuları (`Frame`, `frame_groups`) | 2026-10-27 | `Derle.bat` + pencerede |
 
 ## Sıradaki adımlar
 
@@ -160,7 +161,8 @@ crates/pdftouch-app/      arayüz, ikili `pdftouch`. Slint bilmeyenler: action, 
   ekran görüntüsü alınmaz, Alt+N ile scratchpad yolu yazılıp Enter.
 - Deneme PDF'i kodla üretilir; kişisel veri kullanılmaz. Python'la yan yana bakmak için
   `pythonw -m pdfedit a.pdf` (çalışma dizini `Phyton\PDFTouch\src`, `PYTHONDONTWRITEBYTECODE=1`).
-- Denemeden sonra açılan pencereler kapatılır.
+- Denemeden sonra açılan pencereler kapatılır. Ekrandan kopyalama (`CopyFromScreen`) **yok**:
+  pencere kapanmışsa başka uygulamaları yakalar.
 
 ## Maliyet (geçişin ölçümü)
 

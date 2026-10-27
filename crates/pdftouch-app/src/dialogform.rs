@@ -153,7 +153,8 @@ pub enum Kind {
     Button,
     /// A picture.
     Picture,
-    /// A row of buttons that step through something; the entry pressed is chosen.
+    /// The four buttons that step through something (first, back, on, last) with the place
+    /// between them; the entry pressed is chosen.
     Steps,
     /// A line of text with a bar under it.
     Progress,
@@ -172,6 +173,54 @@ impl PartialEq for Picture {
     fn eq(&self, other: &Self) -> bool {
         self.key == other.key
     }
+}
+
+/// Where a field stands in the box drawn around a group of fields.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Frame {
+    /// Not in a box.
+    None,
+    /// The first field of the box.
+    Top,
+    /// Between the first and the last.
+    Middle,
+    /// The last field of the box.
+    Bottom,
+    /// The only field of the box.
+    Whole,
+}
+
+/// Puts the fields under each group title in a box, as a Windows dialog's group boxes.
+pub fn frame_groups(fields: &mut [Field]) {
+    let mut start = 0;
+    while start < fields.len() {
+        let end = fields
+            .iter()
+            .skip(start)
+            .position(|field| field.kind == Kind::Group)
+            .map_or(fields.len(), |at| start + at);
+        if let Some(group) = fields.get_mut(start..end) {
+            let last = group.len().saturating_sub(1);
+            for (at, field) in group.iter_mut().enumerate() {
+                field.frame = match (at == 0, at == last) {
+                    (true, true) => Frame::Whole,
+                    (true, false) => Frame::Top,
+                    (false, true) => Frame::Bottom,
+                    (false, false) => Frame::Middle,
+                };
+            }
+        }
+        start = end + 1;
+    }
+}
+
+/// A word written over a picture, centred on a point of it (in the picture's pixels).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mark {
+    /// The centre of the text.
+    pub at: (f32, f32),
+    /// What is written.
+    pub text: String,
 }
 
 /// One field of a form.
@@ -207,6 +256,10 @@ pub struct Field {
     pub picture: Option<Picture>,
     /// A picture that can be dragged.
     pub drag: bool,
+    /// Words written over the picture.
+    pub marks: Vec<Mark>,
+    /// Its place in the box around its group.
+    pub frame: Frame,
     /// Which entries of a row of step buttons can be pressed.
     pub flags: Vec<bool>,
     /// How far a progress bar is, from 0 to 1.
@@ -231,12 +284,15 @@ impl Field {
             narrow: false,
             picture: None,
             drag: false,
+            marks: Vec::new(),
+            frame: Frame::None,
             flags: Vec::new(),
             fraction: 0.0,
         }
     }
 
-    pub(crate) fn note(text: impl Into<String>) -> Self {
+    /// A line of plain text.
+    pub fn note(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
             ..Self::new(Id::Text, Kind::Note)
@@ -250,7 +306,8 @@ impl Field {
         }
     }
 
-    pub(crate) fn group(title: impl Into<String>) -> Self {
+    /// The title of a group of fields.
+    pub fn group(title: impl Into<String>) -> Self {
         Self {
             label: title.into(),
             ..Self::new(Id::Text, Kind::Group)

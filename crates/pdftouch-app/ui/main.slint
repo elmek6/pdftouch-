@@ -974,6 +974,26 @@ export enum FieldKind {
 }
 
 /// One field of a form (`dialogform::Field`).
+/// Where a field stands in the box drawn around a group of fields.
+export enum FieldFrame {
+    // not in a box
+    none,
+    // the first field of the box
+    top,
+    middle,
+    // the last field of the box
+    bottom,
+    // the only field of the box
+    whole,
+}
+
+/// A word written over a picture, centred on a point of it.
+export struct FieldMark {
+    x: length,
+    y: length,
+    text: string,
+}
+
 export struct FormField {
     kind: FieldKind,
     label: string,
@@ -994,13 +1014,43 @@ export struct FormField {
     missing: bool,
     // a picture that can be dragged
     drag: bool,
+    // words written over the picture
+    marks: [FieldMark],
+    frame: FieldFrame,
     // how far a progress bar is, 0 to 1
     fraction: float,
 }
 
+/// A flat button with only an icon, greyed when it cannot be pressed (the steps under a preview).
+component StepButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: 24px;
+    height: 24px;
+    border-radius: 3px;
+    background: touch.has-hover && root.enabled ? Colors.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    Image {
+        source: root.icon;
+        width: 16px;
+        height: 16px;
+        opacity: root.enabled ? 1.0 : 0.35;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
 /// One field of a form, drawn by its kind. Everything the person does in it goes out through the
 /// callbacks; the window keeps no state of its own but what a box holds while it is typed in.
-component FieldView inherits VerticalLayout {
+component FieldBody inherits VerticalLayout {
     in property <FormField> field;
     in property <[color]> presets;
     callback text-edited(string);
@@ -1012,9 +1062,19 @@ component FieldView inherits VerticalLayout {
     // a picture was dragged by this much (since the last move)
     callback dragged(length, length);
     spacing: 4px;
-    if field.kind == FieldKind.note: Text {
-        text: field.text;
-        color: Colors.text-weak;
+    if field.kind == FieldKind.note: HorizontalLayout {
+        Text {
+            text: field.text;
+            color: field.frame == FieldFrame.none ? Colors.text-weak : Colors.text;
+            horizontal-stretch: 1;
+        }
+
+        // a second part at the right end of the line
+        if field.suffix != "": Text {
+            text: field.suffix;
+            color: field.frame == FieldFrame.none ? Colors.text-weak : Colors.text;
+            horizontal-stretch: 0;
+        }
     }
     if field.kind == FieldKind.error: Text {
         text: field.text;
@@ -1237,13 +1297,30 @@ component FieldView inherits VerticalLayout {
         }
     }
     if field.kind == FieldKind.steps: HorizontalLayout {
-        spacing: 4px;
-        alignment: start;
-        for option[at] in field.options: Button {
-            text: option;
+        spacing: 6px;
+        alignment: center;
+        for at in 2: StepButton {
+            icon: at == 0 ? @image-url("../../../assets/icons/resultset_first-16.png") : @image-url("../../../assets/icons/resultset_previous-16.png");
+            label: field.options[at];
             enabled: field.flags[at];
             clicked => {
                 root.selected(at);
+            }
+        }
+        Text {
+            text: field.text;
+            color: Colors.text;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+            min-width: 70px;
+        }
+
+        for at in 2: StepButton {
+            icon: at == 0 ? @image-url("../../../assets/icons/resultset_next-16.png") : @image-url("../../../assets/icons/resultset_last-16.png");
+            label: field.options[at + 2];
+            enabled: field.flags[at + 2];
+            clicked => {
+                root.selected(at + 2);
             }
         }
     }
@@ -1278,6 +1355,17 @@ component FieldView inherits VerticalLayout {
             height: self.preferred-height;
         }
 
+        for mark in field.marks: Rectangle {
+            x: mark.x - self.width / 2;
+            y: mark.y - self.height / 2;
+            width: mark-text.preferred-width + 6px;
+            height: mark-text.preferred-height;
+            background: field.color;
+            mark-text := Text {
+                text: mark.text;
+                color: #000000;
+            }
+        }
         if field.missing: Text {
             text: "No preview (pdfium.dll is missing or the page cannot be drawn).";
             color: Colors.text-weak;
@@ -1299,6 +1387,65 @@ component FieldView inherits VerticalLayout {
                 }
             }
         }
+    }
+}
+
+/// A field and its part of the box around its group, like the group boxes of a Windows dialog.
+/// The side lines reach up over the gap to the field above.
+component FieldView inherits Rectangle {
+    in property <FormField> field;
+    in property <[color]> presets;
+    // the gap the column leaves between two fields, which the side lines cover
+    in property <length> gap: 6px;
+    callback text-edited <=> body.text-edited;
+    callback selected <=> body.selected;
+    callback toggled <=> body.toggled;
+    callback color-picked <=> body.color-picked;
+    callback pressed <=> body.pressed;
+    callback accepted <=> body.accepted;
+    callback dragged <=> body.dragged;
+    property <bool> framed: field.frame != FieldFrame.none;
+    property <bool> first: field.frame == FieldFrame.top || field.frame == FieldFrame.whole;
+    property <bool> last: field.frame == FieldFrame.bottom || field.frame == FieldFrame.whole;
+    property <length> reach: root.first ? 0px : root.gap;
+    VerticalLayout {
+        padding-left: root.framed ? 10px : 0px;
+        padding-right: root.framed ? 10px : 0px;
+        padding-top: root.first ? 10px : 0px;
+        padding-bottom: root.last ? 10px : 0px;
+        body := FieldBody {
+            field: root.field;
+            presets: root.presets;
+        }
+    }
+
+    if root.framed: Rectangle {
+        x: 0px;
+        y: -root.reach;
+        width: 1px;
+        height: root.height + root.reach;
+        background: Colors.button-edge;
+    }
+    if root.framed: Rectangle {
+        x: root.width - 1px;
+        y: -root.reach;
+        width: 1px;
+        height: root.height + root.reach;
+        background: Colors.button-edge;
+    }
+    if root.first: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: 1px;
+        background: Colors.button-edge;
+    }
+    if root.last: Rectangle {
+        x: 0px;
+        y: root.height - 1px;
+        width: root.width;
+        height: 1px;
+        background: Colors.button-edge;
     }
 }
 
@@ -1399,7 +1546,7 @@ component FormDialog inherits Rectangle {
                     if root.side-fields.length > 0: side-view := ScrollView {
                         height: min(side-col.preferred-height, root.height - 150px);
                         content-height: side-col.preferred-height;
-                        max-width: 300px;
+                        max-width: 360px;
                         horizontal-stretch: 0;
                         side-col := VerticalLayout {
                             width: side-view.visible-width;
