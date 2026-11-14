@@ -1,4 +1,4 @@
-# DURUM — nerede kaldık (2026-10-26)
+# DURUM — nerede kaldık (2026-11-14)
 
 **Yeni oturuma yazılacak tek cümle:** «`docs/DURUM.md`'yi oku ve "Sıradaki adımlar"daki ilk
 bitmemiş işten devam et.» `.claude/CLAUDE.md` `AGENTS.md`'yi kendiliğinden yükler.
@@ -58,6 +58,7 @@ durumda teslim et"); `slint-gecis` = Slint + egui yan yana, `slint-yakinlik` —
 | Kullanıcı turu: tek arama kutusu (alt bul çubuğu kalktı, `.*`/`Aa`/`ab` düğmeleri), View > Theme yok, Settings açılır liste + ayırıcı, `reg.exe`/`cmd` konsolsuz, View kipinde yapıştırma kapalı, hayalet yalnızca seçili nesneyi gösterir | 2026-10-26 | `Derle.bat` + pencerede |
 | Avare AV-9, 10, 11, 13–17: yazdırma, ayar, tek sayfa, piksel, görünüm, şerit betikleri; 3 küçük uyum düzeltmesi (dizi olmayan `/Annots`, küçük resimde yarım piksel, tutamaç arama sırası) | 2026-10-26 | 19 betiğin hepsi `exit=0` (`tools/README.md`) |
 | Print önizlemesi Foxit'e yakın: büyük alan, ölçü okları + 210/297 yazıları, gölge + noktalı basılabilir alan, ikonlu `1 of 2` gezinme, `Units: mm`; formda grup kutuları (`Frame`, `frame_groups`) | 2026-10-27 | `Derle.bat` + pencerede |
+| Düşman girdi: `tests/hostile.rs` (sabit tohumlu bozma, 6 okuyucu); iki gerçek hata: `bfrange` ve `/W` aralığı milyarlarca kayıt üretiyordu, `/W` ve `/Differences` taşıyordu | 2026-11-14 | `Derle.bat`; 200 bin tur de temiz |
 
 ## Sıradaki adımlar
 
@@ -79,8 +80,12 @@ Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
   kâğıt yazıcı; dikey sekme şeridinde ok tuşları.
 - **Ölçek değişince pencere boyutu:** `SLINT_SCALE_FACTOR=2` ile (OS %135) kayıtlı boyut ekrandan
   taştı; büyütünce düzeldi. Gerçek OS ölçek değişiminde görülmedi (denenmedi).
-- **Çökmeme:** girdiye bağlı dizi indeksi denetlenmedi (`Derle.bat` yalnızca
-  `unwrap/expect/panic/unreachable` yakalar).
+- **Çökmeme:** `clippy::indexing_slicing` ile elle yazılı kodda ~85 nokta sayıldı (2026-11-14);
+  core'daki ~50'si ve tüm okuyucular `tests/hostile.rs` ile bozuk girdiyle zorlandı, çökme yok.
+  Okunmayanlar: `pdftouch-pdf` (PDF nesne modeli, lopdf üstü), `pdftouch-doc`, `pdftouch-app`
+  (`props.rs`, `shell.rs`, `printform.rs`, `winprint.rs`, `controller.rs`). Sonraki adım: bunları
+  `get()`'e çevirmek ya da `hostile.rs`'e lopdf'lu bozuk PDF vakası eklemek. `Derle.bat` yalnızca
+  `unwrap/expect/panic/unreachable` yakalar.
 - **Tek örnek yok:** Explorer'da çok dosya seçilince her dosya ayrı süreç açar (pencereye
   sürüklenenler aynı pencerede açılır).
 - **Arama:** Regex / Match case / Whole words var (`pdftouch_pdfium::FindPattern`, Python
@@ -248,13 +253,16 @@ göstergedir. Ölçüm 2026-10-26, S7 sonrası (yalnızca Slint):
     nesneler silinip şeffaf zeminde çizilir, `render_objects`); Python sayfa resminden kesit alır,
     üstteki/alttaki nesneler de görünür. Bul çubuğu Python'daki gibi altta değil, araç çubuğunda.
 
+20. **CMap kayıt sınırı** (`MAX_CMAP_CODES` = 1 Mi): `<00000000> <FFFFFFFF>` gibi `bfrange` Python'da
+    dört milyar kayıt üretir (bellek biter), Rust `CMapError::TooManyCodes` döner (font yüklenmez).
+    `/W` aralığı 0xFFFF'te kırpılır (iki baytlık kodun ötesi hiç sorulmaz): davranış aynı.
+
 ## A5'ten sonra düzeltilecek (Python'la aynı bırakıldı; ikisinde birlikte düzeltilmeli)
 
 - `Name::to_pdf()` kaçış yapmıyor (`/A#20B` → `/A B`, iki belirteç).
 - `cm`/`Tm` eksik işlenenle kısmi matris kuruyor (`1 2 3 cm` → `Matrix(1,2,3,1,0,0)`).
 - `fmt_num` çok küçük sayıları sıfıra yuvarlıyor (`1e-9` → `0`, tekil matris).
 - TJ dizisinde `true` sayı sayılıyor (zararsız).
-- Bozuk `/W` ya da `bfrange` aralığı dört milyar kayıt üretmeye kalkabilir (sınır yok).
 - Adı ad olmayan `/BaseFont` (`(Arial)`): Python `rial`, Rust adsız.
 
 Python projesinde kullanıcı isteğiyle tek rapor dosyası var (commit edilmedi):

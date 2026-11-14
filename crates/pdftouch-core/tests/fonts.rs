@@ -554,3 +554,44 @@ fn a_font_table_keeps_the_fonts_that_failed() {
     // nothing at all is the empty table
     assert!(FontTable::default().is_empty());
 }
+
+/// One `bfrange` line must not ask for four billion entries (found by `tests/hostile.rs`).
+#[test]
+fn a_huge_bfrange_is_refused_not_expanded() {
+    let huge = b"1 beginbfrange <00000000> <FFFFFFFF> <0041> endbfrange";
+    assert_eq!(parse_to_unicode(huge), Err(CMapError::TooManyCodes));
+    // many small ranges add up to the same thing
+    let mut many = b"beginbfrange ".to_vec();
+    for i in 0..10u32 {
+        many.extend_from_slice(
+            format!("<{:08X}> <{:08X}> <0041> ", i << 16, (i << 16) + 0xFFFF).as_bytes(),
+        );
+    }
+    many.extend_from_slice(b"endbfrange");
+    assert!(
+        parse_to_unicode(&many).is_ok(),
+        "ten full 16-bit ranges are still fine"
+    );
+    // and the whole 16-bit space is fine
+    let full = b"beginbfrange <0000> <FFFF> <0041> endbfrange";
+    assert_eq!(parse_to_unicode(full).map(|map| map.len()), Ok(65_536));
+}
+
+/// Found by `tests/hostile.rs` and read from the known debts: a `/W` range up to the largest
+/// 32-bit code made four billion entries, and a huge `first` or `/Differences` code overflowed.
+#[test]
+fn a_huge_width_range_is_clipped_and_huge_codes_do_not_overflow() {
+    let info = composite(
+        "<< /Subtype /Type0 /BaseFont /X /Encoding /Identity-H >>",
+        "<< /DW 1000 /W [0 4294967295 500  9223372036854775807 [1 2 3]] >>",
+        None,
+    )
+    .expect("a readable font");
+    assert_eq!(info.width(65), 500.0);
+    assert_eq!(info.width(0xFFFF), 500.0);
+
+    let info = font(
+        "<< /Subtype /TrueType /BaseFont /X /Encoding << /Differences [9223372036854775807 /A /B /C] >> >>",
+    );
+    assert!(info.is_ok(), "{info:?}");
+}

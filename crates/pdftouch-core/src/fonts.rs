@@ -255,7 +255,15 @@ pub enum CMapError {
     EmptyRangeDestination,
     /// A character code wider than 32 bits (see `docs/DURUM.md`, known deviations).
     CodeTooLarge,
+    /// More than [`MAX_CMAP_CODES`] codes in one CMap: a `bfrange` such as
+    /// `<00000000> <FFFFFFFF>` would otherwise fill the memory (see `docs/DURUM.md`,
+    /// known deviations).
+    TooManyCodes,
 }
+
+/// The most codes one `/ToUnicode` CMap may map. A real one holds a few thousand; the
+/// whole 16-bit code space is 65 536.
+pub const MAX_CMAP_CODES: usize = 1 << 20;
 
 impl fmt::Display for CMapError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -263,6 +271,7 @@ impl fmt::Display for CMapError {
             Self::OddHexDigits => f.write_str("a hex string with an odd number of digits"),
             Self::EmptyRangeDestination => f.write_str("a bfrange with an empty destination"),
             Self::CodeTooLarge => f.write_str("a character code wider than 32 bits"),
+            Self::TooManyCodes => f.write_str("a CMap that maps too many codes"),
         }
     }
 }
@@ -308,6 +317,9 @@ pub fn parse_to_unicode(data: &[u8]) -> std::result::Result<BTreeMap<u32, String
                 // the array runs as far as it runs; `hi` is not consulted, as in Python
                 RangeTarget::List(items) => {
                     for (i, text) in hex_strings(items).into_iter().enumerate() {
+                        if out.len() >= MAX_CMAP_CODES {
+                            return Err(CMapError::TooManyCodes);
+                        }
                         let code = u32::try_from(u64::from(lo) + i as u64)
                             .map_err(|_| CMapError::CodeTooLarge)?;
                         out.insert(code, utf16be_lossy(&hex_bytes(text)?));
@@ -321,6 +333,10 @@ pub fn parse_to_unicode(data: &[u8]) -> std::result::Result<BTreeMap<u32, String
                     let Some((&last, head)) = base.split_last() else {
                         return Err(CMapError::EmptyRangeDestination);
                     };
+                    let wanted = usize::try_from(hi - lo).unwrap_or(usize::MAX);
+                    if out.len().saturating_add(wanted) >= MAX_CMAP_CODES {
+                        return Err(CMapError::TooManyCodes);
+                    }
                     for i in 0..=(hi - lo) {
                         // the specification increments the last byte only, and it wraps
                         let mut text = head.to_vec();
@@ -640,6 +656,9 @@ impl FontInfo {
     }
 }
 
+/// The largest character code a show operation can make: two bytes.
+const MAX_CID: u32 = 0xFFFF;
+
 /// A Type0 font's `/W` array: `[ first [w ...] | first last w ]*`.
 fn load_cid_widths(descendant: &Dict, widths: &mut BTreeMap<u32, f64>) -> LoadResult<()> {
     let array = match descendant.get("W") {
@@ -653,7 +672,7 @@ fn load_cid_widths(descendant: &Dict, widths: &mut BTreeMap<u32, f64>) -> LoadRe
         match second {
             Object::Array(items) => {
                 for (k, width) in items.iter().enumerate() {
-                    put_width(widths, first + k as i64, number("W", width)?);
+                    put_width(widths, first.saturating_add(k as i64), number("W", width)?);
                 }
                 i += 2;
             }
@@ -661,8 +680,10 @@ fn load_cid_widths(descendant: &Dict, widths: &mut BTreeMap<u32, f64>) -> LoadRe
                 let last = integer("W", second)?;
                 let third = array.get(i + 2).ok_or(FontError::TruncatedWidths)?;
                 let width = number("W", third)?;
-                // a range that reaches past a character code is clipped, not skipped
-                for code in first.max(0)..=last.min(i64::from(u32::MAX)) {
+                // a range that reaches past a character code is clipped, not skipped; no show
+                // operation makes a code of more than two bytes, so nothing beyond them is
+                // ever asked for, and `[0 4294967295 w]` must not fill the memory
+                for code in first.max(0)..=last.min(i64::from(MAX_CID)) {
                     put_width(widths, code, width);
                 }
                 i += 3;
@@ -711,7 +732,7 @@ fn load_simple_encoding(
                 None => simple_map.remove(&key),
             };
         }
-        code += 1;
+        code = code.saturating_add(1);
     }
     Ok(())
 }
