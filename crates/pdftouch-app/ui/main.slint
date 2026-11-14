@@ -261,11 +261,11 @@ component ToolButton inherits Rectangle {
         }
     }
 
-    // resting on a button with a list opens the list almost at once (user's wish; Python waits 600 ms); a press or
+    // Python's HOVER_MENU_DELAY: resting on a button with a list opens the list; a press or
     // leaving cancels, and it opens once per visit
     property <bool> rested;
     Timer {
-        interval: 120ms;
+        interval: 600ms;
         running: item.menu && item.enabled && touch.has-hover && !touch.pressed && !root.rested;
         triggered => {
             root.rested = true;
@@ -1730,8 +1730,6 @@ export component MainWindow inherits Window {
     callback system-menu();
     // a menu asked for with Alt and its letter: opens under its title, then goes back to -1
     in-out property <int> menu-request: -1;
-    // a menu was opened from the bar: resting on another title switches to its menu (as in Windows)
-    in-out property <bool> menu-live;
     // the toolbars' tint: pale green for reading, pale amber for editing (transparent: none)
     in property <color> bar-tint;
     in property <length> tab-width: 150px;
@@ -2384,18 +2382,7 @@ export component MainWindow inherits Window {
             }
         }
     }
-    public function close-menus() {
-        menu-0.close();
-        menu-1.close();
-        menu-2.close();
-        menu-3.close();
-        menu-4.close();
-        menu-5.close();
-        menu-6.close();
-        menu-7.close();
-    }
     public function open-menu(index: int, at: Point) {
-        root.close-menus();
         if (index == 0) { menu-0.show(at); }
         if (index == 1) { menu-1.show(at); }
         if (index == 2) { menu-2.show(at); }
@@ -2562,16 +2549,9 @@ export component MainWindow inherits Window {
                         border-color: title-touch.has-hover ? Colors.hover-edge : transparent;
                         background: title-touch.has-hover ? Colors.hover : transparent;
                         property <int> request: root.menu-request;
-                        property <bool> over: title-touch.has-hover;
-                        changed over => {
-                            if (self.over && root.menu-live) {
-                                root.open-menu(index, { x: self.absolute-position.x, y: self.absolute-position.y + self.height });
-                            }
-                        }
                         changed request => {
                             if (self.request == index) {
                                 root.menu-request = -1;
-                                root.menu-live = true;
                                 root.open-menu(index, { x: self.absolute-position.x, y: self.absolute-position.y + self.height });
                             }
                         }
@@ -2607,7 +2587,6 @@ export component MainWindow inherits Window {
 
                         title-touch := TouchArea {
                             clicked => {
-                                root.menu-live = true;
                                 root.open-menu(index, { x: parent.absolute-position.x, y: parent.absolute-position.y + parent.height });
                             }
                         }

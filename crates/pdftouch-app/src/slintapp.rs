@@ -294,7 +294,6 @@ fn wire(window: &MainWindow, state: &Rc<RefCell<State>>) {
             let (Some(window), Ok(mut state)) = (weak.upgrade(), state.try_borrow_mut()) else {
                 return;
             };
-            window.set_menu_live(false);
             let action = usize::try_from(slot)
                 .ok()
                 .and_then(|slot| state.slots.get(slot).copied());
@@ -311,7 +310,6 @@ fn wire(window: &MainWindow, state: &Rc<RefCell<State>>) {
         let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
             return;
         };
-        window.set_menu_live(false);
         if let Ok(index) = usize::try_from(index) {
             state.ctl.perform(Action::OpenRecent(index));
         }
@@ -323,7 +321,6 @@ fn wire(window: &MainWindow, state: &Rc<RefCell<State>>) {
         let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
             return;
         };
-        window.set_menu_live(false);
         if let Ok(index) = usize::try_from(index) {
             state.ctl.shell.switch_to(index);
         }

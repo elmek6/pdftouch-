@@ -108,16 +108,7 @@ pub fn skeleton() -> String {
         );
     }
     out.push_str(
-        "public function close-menus() {
-",
-    );
-    for index in 0..Menu::ALL.len() {
-        let _ = writeln!(out, "    menu-{index}.close();");
-    }
-    out.push_str(
-        "}
-public function open-menu(index: int, at: Point) {
-    root.close-menus();
+        "public function open-menu(index: int, at: Point) {
 ",
     );
     for index in 0..Menu::ALL.len() {
