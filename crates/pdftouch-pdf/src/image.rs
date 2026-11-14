@@ -232,7 +232,9 @@ fn load_png(bytes: &[u8]) -> std::result::Result<LoadedImage, ImageError> {
     let frame = reader
         .next_frame(&mut buffer)
         .map_err(|_| ImageError::Damaged("the PNG pixels cannot be read"))?;
-    let samples = &buffer[..frame.buffer_size().min(buffer.len())];
+    let samples = buffer
+        .get(..frame.buffer_size().min(buffer.len()))
+        .unwrap_or_default();
     let pixels =
         usize::try_from(u64::from(width) * u64::from(height)).map_err(|_| ImageError::TooLarge)?;
 
@@ -250,14 +252,18 @@ fn load_png(bytes: &[u8]) -> std::result::Result<LoadedImage, ImageError> {
     if samples.len() < pixels.saturating_mul(channels) {
         return Err(ImageError::Damaged("the PNG has too few pixels"));
     }
-    let samples = &samples[..pixels * channels];
+    let samples = samples
+        .get(..pixels * channels)
+        .ok_or(ImageError::Damaged("the PNG has too few pixels"))?;
     let (pixels, alpha) = if has_alpha {
         let colour = channels - 1;
         let mut pixels = Vec::with_capacity(samples.len() / channels * colour);
         let mut alpha = Vec::with_capacity(samples.len() / channels);
         for pixel in samples.chunks_exact(channels) {
-            pixels.extend_from_slice(&pixel[..colour]);
-            alpha.push(pixel[colour]);
+            if let Some((last, rest)) = pixel.split_last() {
+                pixels.extend_from_slice(rest);
+                alpha.push(*last);
+            }
         }
         // a picture that is opaque everywhere needs no mask
         let alpha = alpha.iter().any(|value| *value != 255).then_some(alpha);
@@ -287,13 +293,19 @@ pub fn load_dib(bytes: &[u8]) -> std::result::Result<LoadedImage, ImageError> {
         let four = bytes
             .get(at..at + 4)
             .ok_or(ImageError::Damaged("the bitmap header ends too soon"))?;
-        Ok(u32::from_le_bytes([four[0], four[1], four[2], four[3]]))
+        let four: [u8; 4] = four
+            .try_into()
+            .map_err(|_| ImageError::Damaged("the bitmap header ends too soon"))?;
+        Ok(u32::from_le_bytes(four))
     };
     let le16 = |at: usize| -> std::result::Result<u16, ImageError> {
         let two = bytes
             .get(at..at + 2)
             .ok_or(ImageError::Damaged("the bitmap header ends too soon"))?;
-        Ok(u16::from_le_bytes([two[0], two[1]]))
+        let two: [u8; 2] = two
+            .try_into()
+            .map_err(|_| ImageError::Damaged("the bitmap header ends too soon"))?;
+        Ok(u16::from_le_bytes(two))
     };
     let header = le32(0)? as usize;
     if header < 40 {
@@ -346,9 +358,14 @@ pub fn load_dib(bytes: &[u8]) -> std::result::Result<LoadedImage, ImageError> {
         } else {
             row
         };
-        let line = &body[source * stride..source * stride + width as usize * per_pixel];
+        let from = source.saturating_mul(stride);
+        let line = body
+            .get(from..from.saturating_add(width as usize * per_pixel))
+            .ok_or(ImageError::Damaged("the bitmap has too few pixels"))?;
         for pixel in line.chunks_exact(per_pixel) {
-            pixels.extend_from_slice(&[pixel[2], pixel[1], pixel[0]]);
+            if let [blue, green, red, ..] = *pixel {
+                pixels.extend_from_slice(&[red, green, blue]);
+            }
         }
     }
     Ok(LoadedImage {

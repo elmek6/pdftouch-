@@ -81,9 +81,9 @@ Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
 - **Ölçek değişince pencere boyutu:** `SLINT_SCALE_FACTOR=2` ile (OS %135) kayıtlı boyut ekrandan
   taştı; büyütünce düzeldi. Gerçek OS ölçek değişiminde görülmedi (denenmedi).
 - **Çökmeme:** `clippy::indexing_slicing` ile elle yazılı kodda ~85 nokta sayıldı (2026-11-14);
-  core'daki ~50'si ve tüm okuyucular `tests/hostile.rs` ile bozuk girdiyle zorlandı, çökme yok.
-  Okunmayanlar: `pdftouch-pdf` (PDF nesne modeli, lopdf üstü), `pdftouch-doc`, `pdftouch-app`
-  (`props.rs`, `shell.rs`, `printform.rs`, `winprint.rs`, `controller.rs`). Sonraki adım: bunları
+  `pdftouch-pdf`, `-doc` ve `-app`'taki 27'si aynı gün `get()`/desenle çevrildi (kalan: 0).
+  Kalanlar `pdftouch-core`'da (~70: lexer, imagefile, editor, fonts, clipboard…); bunların
+  çoğu `tests/hostile.rs` ile bozuk girdiyle zorlandı, çökme yok. Sonraki adım: core'dakileri
   `get()`'e çevirmek ya da `hostile.rs`'e lopdf'lu bozuk PDF vakası eklemek. `Derle.bat` yalnızca
   `unwrap/expect/panic/unreachable` yakalar.
 - **Tek örnek yok:** Explorer'da çok dosya seçilince her dosya ayrı süreç açar (pencereye

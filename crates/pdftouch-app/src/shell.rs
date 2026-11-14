@@ -296,7 +296,12 @@ impl Shell {
         if let Some(index) = self.index_of(path) {
             self.switch_to(index);
             self.remember(path);
-            return Ok(format!("{} is already open.", self.docs[index].name()));
+            let name = self
+                .docs
+                .get(index)
+                .map(|doc| doc.name())
+                .unwrap_or_default();
+            return Ok(format!("{name} is already open."));
         }
         if imagedoc::is_image_file(path) {
             return self.open_image(path).map_err(OpenError::Failed);
@@ -619,8 +624,12 @@ impl Shell {
     /// Select the next (`step > 0`) or previous selectable object, wrapping round.
     pub fn step_selection(&mut self, step: isize) {
         let Some(layout) = self.layout() else { return };
-        let allowed: Vec<usize> = (0..layout.kinds.len())
-            .filter(|&index| !self.hidden.contains(&layout.kinds[index]))
+        let allowed: Vec<usize> = layout
+            .kinds
+            .iter()
+            .enumerate()
+            .filter(|(_, kind)| !self.hidden.contains(kind))
+            .map(|(index, _)| index)
             .collect();
         if allowed.is_empty() || !self.editable() {
             return;
@@ -634,7 +643,9 @@ impl Shell {
             None if step > 0 => 0,
             None => allowed.len() - 1,
         };
-        self.select(&[allowed[next]]);
+        if let Some(&target) = allowed.get(next) {
+            self.select(&[target]);
+        }
     }
 
     /// Move the selected objects by a page-space offset, as one undo step.

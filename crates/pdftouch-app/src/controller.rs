@@ -637,7 +637,13 @@ impl Controller {
             }
             Action::Open => self.open_dialog(),
             Action::Close => match self.shell.current_index() {
-                Some(index) if self.shell.docs()[index].document.dirty() => {
+                Some(index)
+                    if self
+                        .shell
+                        .docs()
+                        .get(index)
+                        .is_some_and(|doc| doc.document.dirty()) =>
+                {
                     self.dialog = Some(Dialog::Unsaved(CloseTarget::Document(index)));
                 }
                 Some(_) => self.shell.close_current(),
@@ -1094,8 +1100,13 @@ impl Controller {
             Answer::Save => {
                 let indices: Vec<usize> = match target {
                     CloseTarget::Document(index) => vec![index],
-                    CloseTarget::All | CloseTarget::Quit => (0..self.shell.docs().len())
-                        .filter(|index| self.shell.docs()[*index].document.dirty())
+                    CloseTarget::All | CloseTarget::Quit => self
+                        .shell
+                        .docs()
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, doc)| doc.document.dirty())
+                        .map(|(index, _)| index)
                         .collect(),
                 };
                 for index in indices {

@@ -541,7 +541,7 @@ impl Shell {
         }
         for (label, fill) in [("Fill color", true), ("Stroke color", false)] {
             let colours: Vec<Option<Rgb>> = objects.iter().map(|o| colour_of(o, fill)).collect();
-            let same = colours.windows(2).all(|pair| pair[0] == pair[1]);
+            let same = colours.windows(2).all(|pair| pair.first() == pair.get(1));
             let mut row = match colours.first() {
                 Some(Some(colour)) if same => Row::info(label, color_text(*colour)),
                 _ => Row::info(label, "Mixed"),
@@ -552,7 +552,7 @@ impl Shell {
             rows.push(row);
         }
         let clipped: Vec<bool> = objects.iter().map(|o| !o.state.clips.is_empty()).collect();
-        let clipping = if clipped.windows(2).any(|pair| pair[0] != pair[1]) {
+        let clipping = if clipped.windows(2).any(|pair| pair.first() != pair.get(1)) {
             "Mixed"
         } else if clipped.first() == Some(&true) {
             "Yes"

@@ -451,8 +451,8 @@ impl Canvas {
                 let source_x = ((x - area.left) as usize * picture.width / area.width as usize)
                     .min(picture.width - 1);
                 let at = (source_y * picture.width + source_x) * 3;
-                if let Some(pixel) = picture.rgb.get(at..at + 3) {
-                    self.put(x, y, [pixel[0], pixel[1], pixel[2]], 255);
+                if let Some(&[red, green, blue]) = picture.rgb.get(at..at + 3) {
+                    self.put(x, y, [red, green, blue], 255);
                 }
             }
         }

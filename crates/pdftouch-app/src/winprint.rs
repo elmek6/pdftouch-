@@ -179,7 +179,9 @@ fn aligned(bytes: &[u8]) -> Vec<u64> {
     let mut words = vec![0u64; bytes.len().div_ceil(8)];
     for (slot, chunk) in words.iter_mut().zip(bytes.chunks(8)) {
         let mut word = [0u8; 8];
-        word[..chunk.len()].copy_from_slice(chunk);
+        for (target, byte) in word.iter_mut().zip(chunk) {
+            *target = *byte;
+        }
         *slot = u64::from_ne_bytes(word);
     }
     words
