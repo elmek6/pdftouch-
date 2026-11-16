@@ -612,9 +612,8 @@ impl Controller {
                         .current()
                         .is_some_and(|open| open.image.is_some())
             }
-            Action::EditObject | Action::SetToBackground | Action::SetToForeground => {
-                self.shell.selection().len() == 1
-            }
+            Action::EditObject => self.shell.selection().len() == 1,
+            Action::SetToBackground | Action::SetToForeground => !self.shell.selection().is_empty(),
             Action::Undo => open.is_some_and(|open| open.document.can_undo()),
             Action::Redo => open.is_some_and(|open| open.document.can_redo()),
             Action::DeletePage | Action::DeletePages | Action::MovePage => {

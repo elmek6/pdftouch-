@@ -94,20 +94,49 @@ impl Shell {
         let Some(open) = self.current_mut() else {
             return Err("No document is open.".to_owned());
         };
-        let [index] = open.selection[..] else {
-            return Err("Select one object first.".to_owned());
-        };
+        let mut chosen = open.selection.clone();
+        chosen.sort_unstable();
+        chosen.dedup();
+        if chosen.is_empty() {
+            return Err("Select an object first.".to_owned());
+        }
+        // front: lowest first, each move pulls the later ones down by one;
+        // back: highest first, each move pushes the earlier ones up by one.
+        // Either way the moved objects keep their order among themselves.
+        if !front {
+            chosen.reverse();
+        }
         let (moved, _) = open
             .document
             .edit(page, |editor| {
-                if front {
-                    clipboard::to_front(editor, index)
-                } else {
-                    clipboard::to_back(editor, index)
+                let mut moved = Vec::with_capacity(chosen.len());
+                for (done, &index) in chosen.iter().enumerate() {
+                    let now = if front {
+                        index.checked_sub(done)
+                    } else {
+                        index.checked_add(done)
+                    };
+                    let Some(now) = now else {
+                        continue;
+                    };
+                    moved.push(if front {
+                        clipboard::to_front(editor, now)?
+                    } else {
+                        clipboard::to_back(editor, now)?
+                    });
                 }
+                Ok(moved)
             })
             .map_err(said)?;
-        self.select(&[moved]);
+        // the moved objects end up as one run at the end or at the start
+        let count = moved.len();
+        let run: Vec<usize> = if front {
+            let last = moved.last().copied().unwrap_or(0);
+            (last + 1 - count.min(last + 1)..=last).collect()
+        } else {
+            (0..count).collect()
+        };
+        self.select(&run);
         let place = if front { "front" } else { "back" };
         Ok(format!("Moved to the {place} (Ctrl+Z undoes it)."))
     }

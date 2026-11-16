@@ -23,7 +23,7 @@ use std::ops::Range;
 use crate::editor::{
     EditError, NewObject, PageEditor, PageModel, ResourceCategory, Result, matrix_op,
 };
-use crate::interpreter::{ObjectData, Operator};
+use crate::interpreter::{Clip as ClipPath, ObjectData, Operator};
 use crate::kinds::Kind;
 use crate::lexer::{Instruction, Name, Object, op, tokenize};
 use crate::matrix::{IDENTITY, Matrix};
@@ -114,12 +114,21 @@ pub struct Clip<R> {
 /// built with; a clip whose CTM cannot be inverted ends the chain, because there is no
 /// way to express what follows it.
 pub fn snippet<M: PageModel>(editor: &PageEditor<M>, index: usize) -> Result<Vec<u8>> {
+    snippet_keeping(editor, index, &|_| true)
+}
+
+/// [`snippet`], rebuilding only the clipping paths `keep` accepts.
+fn snippet_keeping<M: PageModel>(
+    editor: &PageEditor<M>,
+    index: usize,
+    keep: &dyn Fn(&ClipPath) -> bool,
+) -> Result<Vec<u8>> {
     let object = editor.object(index)?;
     let state = &object.state;
     let mut parts: Vec<Vec<u8>> = vec![b"q".to_vec()];
 
     let mut current = IDENTITY;
-    for clip in &state.clips {
+    for clip in state.clips.iter().filter(|clip| keep(clip)) {
         let Some(inverse) = current.inverse() else {
             break;
         };
@@ -433,6 +442,82 @@ pub fn to_front<M: PageModel>(editor: &mut PageEditor<M>, index: usize) -> Resul
         return Err(EditError::NothingDrawn(NewObject::Restack));
     }
     Ok(new.end - 1)
+}
+
+/// The page-space box `[left, bottom, right, top]` around a clipping path, or `None` when
+/// its instructions hold no point (or a number that is not finite).
+pub fn clip_bounds(clip: &ClipPath) -> Option<[f64; 4]> {
+    let instructions = tokenize(&clip.path).ok()?;
+    let mut points: Vec<(f64, f64)> = Vec::new();
+    for instruction in &instructions {
+        let numbers: Vec<f64> = instruction
+            .operands
+            .iter()
+            .filter_map(|operand| match operand {
+                Object::Int(value) => Some(*value as f64),
+                Object::Real(value) => Some(*value),
+                _ => None,
+            })
+            .collect();
+        if instruction.op == "re" {
+            if let [x, y, w, h] = numbers[..] {
+                points.extend([(x, y), (x + w, y), (x, y + h), (x + w, y + h)]);
+            }
+        } else {
+            points.extend(numbers.as_chunks::<2>().0.iter().map(|&[x, y]| (x, y)));
+        }
+    }
+    let mut bounds: Option<[f64; 4]> = None;
+    for (x, y) in points {
+        let (x, y) = clip.ctm.apply(x, y);
+        if !x.is_finite() || !y.is_finite() {
+            return None;
+        }
+        bounds = Some(match bounds {
+            None => [x, y, x, y],
+            Some([l, b, r, t]) => [l.min(x), b.min(y), r.max(x), t.max(y)],
+        });
+    }
+    bounds
+}
+
+/// Whether box `outer` holds box `inner`, give or take `CLIP_SLACK` points.
+fn holds(outer: [f64; 4], inner: [f64; 4]) -> bool {
+    const CLIP_SLACK: f64 = 0.5;
+    inner[0] >= outer[0] - CLIP_SLACK
+        && inner[1] >= outer[1] - CLIP_SLACK
+        && inner[2] <= outer[2] + CLIP_SLACK
+        && inner[3] <= outer[3] + CLIP_SLACK
+}
+
+/// After a move: when the object at `index`, now covering `now` (page space), leaves a
+/// clipping path that held it whole where it was (`was`), that clip no longer only frames
+/// it but cuts it off. Such clips are dropped and the object is drawn again on top of
+/// everything, out of their reach; clips that already cut it stay. Returns the object's
+/// new index, or `None` when nothing had to change.
+pub fn free_from_clips<M: PageModel>(
+    editor: &mut PageEditor<M>,
+    index: usize,
+    was: [f64; 4],
+    now: [f64; 4],
+) -> Result<Option<usize>> {
+    let framing = |clip: &ClipPath| clip_bounds(clip).is_some_and(|bounds| holds(bounds, was));
+    let cuts_now = editor
+        .object(index)?
+        .state
+        .clips
+        .iter()
+        .any(|clip| framing(clip) && clip_bounds(clip).is_some_and(|b| !holds(b, now)));
+    if !cuts_now {
+        return Ok(None);
+    }
+    let body = snippet_keeping(editor, index, &|clip| !framing(clip))?;
+    editor.delete_object(index)?;
+    let new = editor.append_isolated(&body)?;
+    if new.is_empty() {
+        return Err(EditError::NothingDrawn(NewObject::Restack));
+    }
+    Ok(Some(new.end - 1))
 }
 
 /// Draw the object first, behind everything; returns its new index, which is 0.

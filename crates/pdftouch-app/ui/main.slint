@@ -334,7 +334,8 @@ component ToolSeparator inherits Rectangle {
 component ToolRow inherits Rectangle {
     in property <[ToolItem]> tools;
     callback picked(int);
-    callback arrow(length, length);
+    // the list of tool `int` opens at the point
+    callback arrow(length, length, int);
     height: 34px;
     HorizontalLayout {
         padding: 2px;
@@ -354,7 +355,7 @@ component ToolRow inherits Rectangle {
                     root.picked(index);
                 }
                 arrow(x, y) => {
-                    root.arrow(x, y);
+                    root.arrow(x, y, index);
                 }
             }
         }
@@ -1631,6 +1632,9 @@ export component MainWindow inherits Window {
     callback open-recent(int);
     property <length> recent-x;
     property <length> recent-y;
+    // the tool whose list is open: a click on that tool, which the open list would swallow,
+    // still runs it
+    property <int> recent-tool;
     callback switch-document(int);
 
     // toolbars
@@ -2606,9 +2610,10 @@ export component MainWindow inherits Window {
                             picked(index) => {
                                 root.tool(0, index);
                             }
-                            arrow(x, y) => {
+                            arrow(x, y, index) => {
+                                root.recent-tool = index;
                                 root.recent-x = x - root.absolute-position.x;
-                                root.recent-y = y - root.absolute-position.y;
+                                root.recent-y = y - root.absolute-position.y - 30px;
                                 recent-list.show();
                             }
                         }
@@ -3167,27 +3172,42 @@ export component MainWindow inherits Window {
     recent-list := PopupWindow {
         x: root.recent-x;
         y: root.recent-y;
-        Rectangle {
-            background: Colors.menu;
-            border-color: Colors.button-edge;
-            border-width: 1px;
-            VerticalLayout {
-                padding: 2px;
-                for file[index] in root.recent: Rectangle {
-                    height: 24px;
-                    min-width: recent-text.preferred-width + 24px;
-                    background: recent-area.has-hover && file.enabled ? Colors.hover : transparent;
-                    recent-text := Text {
-                        text: file.title;
-                        color: file.enabled ? Colors.text : Colors.text-disabled;
-                        x: 10px;
-                        horizontal-alignment: left;
+        VerticalLayout {
+            // over the tool itself (the list opens on hover): a click there runs the tool
+            Rectangle {
+                height: 30px;
+                TouchArea {
+                    x: 0px;
+                    width: 30px;
+                    clicked => {
+                        recent-list.close();
+                        root.tool(0, root.recent-tool);
                     }
+                }
+            }
 
-                    recent-area := TouchArea {
-                        enabled: file.enabled;
-                        clicked => {
-                            root.open-recent(index);
+            Rectangle {
+                background: Colors.menu;
+                border-color: Colors.button-edge;
+                border-width: 1px;
+                VerticalLayout {
+                    padding: 2px;
+                    for file[index] in root.recent: Rectangle {
+                        height: 24px;
+                        min-width: recent-text.preferred-width + 24px;
+                        background: recent-area.has-hover && file.enabled ? Colors.hover : transparent;
+                        recent-text := Text {
+                            text: file.title;
+                            color: file.enabled ? Colors.text : Colors.text-disabled;
+                            x: 10px;
+                            horizontal-alignment: left;
+                        }
+
+                        recent-area := TouchArea {
+                            enabled: file.enabled;
+                            clicked => {
+                                root.open-recent(index);
+                            }
                         }
                     }
                 }

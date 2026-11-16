@@ -579,9 +579,9 @@ impl Action {
             Self::RotateRight => "Rotate the current page 90° clockwise".to_owned(),
             Self::RotateLeft => "Rotate the current page 90° counterclockwise".to_owned(),
             Self::GoToPage => "Type a page number in the status bar".to_owned(),
-            Self::SetToBackground => "Draw the selected object behind everything else".to_owned(),
+            Self::SetToBackground => "Draw the selected objects behind everything else".to_owned(),
             Self::SetToForeground => {
-                "Draw the selected object on top of everything else".to_owned()
+                "Draw the selected objects on top of everything else".to_owned()
             }
             Self::Filter(kind) => format!("Whether a {} may be selected", kind.label()),
             Self::OpenRecent(_) => "Open this file again".to_owned(),

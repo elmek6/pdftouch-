@@ -100,8 +100,19 @@ fn moving_an_object_to_the_front_or_back_changes_the_drawing_order_only() {
     assert_eq!(shell.layout().expect("a page").bounds[0], blue);
     assert_eq!(shell.selection(), &[0]);
 
+    // several at once: they go together and keep their order among themselves
+    let order = shell.layout().expect("a page").bounds;
     shell.select(&[0, 1]);
-    assert!(shell.set_order(true).is_err(), "only one object at a time");
+    shell.set_order(true).expect("both to the front");
+    let after = shell.layout().expect("a page").bounds;
+    assert_eq!(&after[1..], &order[..2]);
+    assert_eq!(shell.selection(), &[1, 2]);
+    shell.set_order(false).expect("both to the back");
+    assert_eq!(&shell.layout().expect("a page").bounds[..2], &order[..2]);
+    assert_eq!(shell.selection(), &[0, 1]);
+
+    shell.deselect();
+    assert!(shell.set_order(true).is_err(), "nothing selected");
 }
 
 #[test]

@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use pdftouch_core::clipboard::DocumentId;
+use pdftouch_core::clipboard::{self, DocumentId};
 use pdftouch_core::editor::{EditError, PageEditor};
 use pdftouch_core::kinds::Kind;
 use pdftouch_core::matrix::Matrix;
@@ -649,11 +649,54 @@ impl Shell {
     }
 
     /// Move the selected objects by a page-space offset, as one undo step.
+    ///
+    /// An object moved out of a clipping path that only framed it is taken out of that
+    /// clip (and drawn on top), so it does not vanish where the clip ends.
     pub fn move_selection(&mut self, dx: f64, dy: f64) -> Outcome {
-        self.change_selection(|editor, index| {
-            editor.transform_object(index, Matrix::translate(dx, dy))
-        })
-        .map(|count| format!("{} moved.", noun(count)))
+        let bounds = self
+            .layout()
+            .map(|layout| layout.bounds)
+            .unwrap_or_default();
+        let (page, open) = self.require_mut()?;
+        let mut objects = open.selection.clone();
+        objects.sort_unstable();
+        objects.dedup();
+        if objects.is_empty() {
+            return Err("Nothing is selected.".to_owned());
+        }
+        let selection = open
+            .document
+            .edit(page, |editor| {
+                for &index in &objects {
+                    editor.transform_object(index, Matrix::translate(dx, dy))?;
+                }
+                // lowest first: each one freed goes to the end and pulls the later ones down
+                let mut kept = Vec::new();
+                let mut freed = Vec::new();
+                for &index in &objects {
+                    let now_at = index - freed.len().min(index);
+                    let Some(&was) = bounds.get(index) else {
+                        kept.push(now_at);
+                        continue;
+                    };
+                    let now = [was[0] + dx, was[1] + dy, was[2] + dx, was[3] + dy];
+                    match clipboard::free_from_clips(editor, now_at, was, now)? {
+                        Some(at) => freed.push(at),
+                        None => kept.push(now_at),
+                    }
+                }
+                // the kept ones that lay after a freed one moved down again
+                let total = editor.objects().len();
+                let freed_count = freed.len();
+                let mut selection: Vec<usize> = kept;
+                selection.extend(total - freed_count.min(total)..total);
+                Ok(selection)
+            })
+            .map_err(said)?
+            .0;
+        let count = objects.len();
+        open.selection = selection;
+        Ok(format!("{} moved.", noun(count)))
     }
 
     /// Scale one object by a page-space matrix, as one undo step.
