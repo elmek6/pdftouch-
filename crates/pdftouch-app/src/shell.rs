@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use pdftouch_core::clipboard::{self, DocumentId};
+use pdftouch_core::clipboard::{self, DocumentId, Moved};
 use pdftouch_core::editor::{EditError, PageEditor};
 use pdftouch_core::kinds::Kind;
 use pdftouch_core::matrix::Matrix;
@@ -667,30 +667,23 @@ impl Shell {
         let selection = open
             .document
             .edit(page, |editor| {
-                for &index in &objects {
-                    editor.transform_object(index, Matrix::translate(dx, dy))?;
-                }
-                // lowest first: each one freed goes to the end and pulls the later ones down
-                let mut kept = Vec::new();
-                let mut freed = Vec::new();
-                for &index in &objects {
-                    let now_at = index - freed.len().min(index);
-                    let Some(&was) = bounds.get(index) else {
-                        kept.push(now_at);
-                        continue;
-                    };
-                    let now = [was[0] + dx, was[1] + dy, was[2] + dx, was[3] + dy];
-                    match clipboard::free_from_clips(editor, now_at, was, now)? {
-                        Some(at) => freed.push(at),
-                        None => kept.push(now_at),
+                editor.batch(|editor| {
+                    for &index in &objects {
+                        editor.transform_object(index, Matrix::translate(dx, dy))?;
                     }
-                }
-                // the kept ones that lay after a freed one moved down again
-                let total = editor.objects().len();
-                let freed_count = freed.len();
-                let mut selection: Vec<usize> = kept;
-                selection.extend(total - freed_count.min(total)..total);
-                Ok(selection)
+                    Ok(())
+                })?;
+                let moved: Vec<Moved> = objects
+                    .iter()
+                    .filter_map(|&index| {
+                        bounds.get(index).map(|&was| Moved {
+                            index,
+                            was,
+                            now: [was[0] + dx, was[1] + dy, was[2] + dx, was[3] + dy],
+                        })
+                    })
+                    .collect();
+                clipboard::free_from_clips(editor, &moved)
             })
             .map_err(said)?
             .0;
@@ -720,10 +713,12 @@ impl Shell {
         }
         open.document
             .edit(page, |editor| {
-                for &index in &objects {
-                    change(editor, index)?;
-                }
-                Ok(())
+                editor.batch(|editor| {
+                    for &index in &objects {
+                        change(editor, index)?;
+                    }
+                    Ok(())
+                })
             })
             .map_err(said)?;
         Ok(objects.len())

@@ -490,34 +490,99 @@ fn holds(outer: [f64; 4], inner: [f64; 4]) -> bool {
         && inner[3] <= outer[3] + CLIP_SLACK
 }
 
-/// After a move: when the object at `index`, now covering `now` (page space), leaves a
-/// clipping path that held it whole where it was (`was`), that clip no longer only frames
-/// it but cuts it off. Such clips are dropped and the object is drawn again on top of
-/// everything, out of their reach; clips that already cut it stay. Returns the object's
-/// new index, or `None` when nothing had to change.
+/// One object that was moved: where it is in the list, and its page-space box
+/// `[left, bottom, right, top]` before and after the move.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Moved {
+    /// Its index.
+    pub index: usize,
+    /// Its box where it was.
+    pub was: [f64; 4],
+    /// Its box where it is now.
+    pub now: [f64; 4],
+}
+
+/// After a move: an object that leaves a clipping path which held it whole where it was is
+/// no longer framed by that clip but cut off by it. Such clips are dropped and the object is
+/// drawn again on top of everything, out of their reach; clips that already cut it stay.
+///
+/// Returns every object's index afterwards, in the order given: the freed ones end up, in
+/// their old order, at the end of the list.
 pub fn free_from_clips<M: PageModel>(
     editor: &mut PageEditor<M>,
-    index: usize,
-    was: [f64; 4],
-    now: [f64; 4],
-) -> Result<Option<usize>> {
-    let framing = |clip: &ClipPath| clip_bounds(clip).is_some_and(|bounds| holds(bounds, was));
-    let cuts_now = editor
-        .object(index)?
-        .state
-        .clips
-        .iter()
-        .any(|clip| framing(clip) && clip_bounds(clip).is_some_and(|b| !holds(b, now)));
-    if !cuts_now {
-        return Ok(None);
+    moved: &[Moved],
+) -> Result<Vec<usize>> {
+    let mut freed: Vec<(usize, Vec<u8>)> = Vec::new();
+    for item in moved {
+        let framing =
+            |clip: &ClipPath| clip_bounds(clip).is_some_and(|bounds| holds(bounds, item.was));
+        let cuts_now = editor.object(item.index)?.state.clips.iter().any(|clip| {
+            framing(clip) && clip_bounds(clip).is_some_and(|bounds| !holds(bounds, item.now))
+        });
+        if cuts_now {
+            freed.push((
+                item.index,
+                snippet_keeping(editor, item.index, &|clip| !framing(clip))?,
+            ));
+        }
     }
-    let body = snippet_keeping(editor, index, &|clip| !framing(clip))?;
-    editor.delete_object(index)?;
-    let new = editor.append_isolated(&body)?;
-    if new.is_empty() {
+    if freed.is_empty() {
+        return Ok(moved.iter().map(|item| item.index).collect());
+    }
+    freed.sort_by_key(|(index, _)| *index);
+    let gone: Vec<usize> = freed.iter().map(|(index, _)| *index).collect();
+    let bodies: Vec<Vec<u8>> = freed.into_iter().map(|(_, body)| body).collect();
+    editor.batch(|editor| {
+        for &index in &gone {
+            editor.delete_object(index)?;
+        }
+        Ok(())
+    })?;
+    let new = editor.append_isolated(&bodies.join(&b'\n'))?;
+    if new.len() != gone.len() {
         return Err(EditError::NothingDrawn(NewObject::Restack));
     }
-    Ok(Some(new.end - 1))
+    Ok(moved
+        .iter()
+        .map(|item| match gone.binary_search(&item.index) {
+            Ok(rank) => new.start + rank,
+            Err(before) => item.index - before,
+        })
+        .collect())
+}
+
+/// Draw the objects last (`front`) or first, keeping their order among themselves, in one
+/// step; returns their new indices.
+pub fn restack<M: PageModel>(
+    editor: &mut PageEditor<M>,
+    indices: &[usize],
+    front: bool,
+) -> Result<Range<usize>> {
+    let mut chosen = indices.to_vec();
+    chosen.sort_unstable();
+    chosen.dedup();
+    let bodies = chosen
+        .iter()
+        .map(|&index| snippet(editor, index))
+        .collect::<Result<Vec<_>>>()?;
+    editor.batch(|editor| {
+        for &index in &chosen {
+            editor.delete_object(index)?;
+        }
+        Ok(())
+    })?;
+    let body = bodies.join(&b'\n');
+    let new = if front {
+        editor.append_isolated(&body)?
+    } else {
+        let before = editor.objects().len();
+        editor.prepend(&body)?;
+        0..editor.objects().len().saturating_sub(before)
+    };
+    if new.len() != chosen.len() {
+        return Err(EditError::NothingDrawn(NewObject::Restack));
+    }
+    Ok(new)
 }
 
 /// Draw the object first, behind everything; returns its new index, which is 0.

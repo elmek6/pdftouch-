@@ -61,6 +61,8 @@ impl NewObject {
 pub enum EditError {
     /// There is no object with this index.
     NoSuchObject(usize),
+    /// One batch changed the same instructions twice.
+    BatchOverlap,
     /// The object is not text.
     NotText {
         /// Its index.
@@ -125,6 +127,7 @@ impl std::fmt::Display for EditError {
                 write!(f, "object {index} is {}, not a path", kind.label())
             }
             Self::ClippingPath { index } => write!(f, "path {index} is also a clipping path"),
+            Self::BatchOverlap => write!(f, "one change touched the same object twice"),
             Self::ClippingPathMove { index } => write!(
                 f,
                 "path {index} is also a clipping path; moving it would change the clip"
@@ -401,6 +404,8 @@ pub struct PageEditor<M: PageModel> {
     objects: Vec<PageObject>,
     end_state: GState,
     history: Vec<Splice>,
+    /// Inside [`Self::batch`]: the replacements waiting, as instruction runs and new bytes.
+    pending: Option<Vec<(usize, usize, Vec<u8>)>>,
 }
 
 impl<M: PageModel> PageEditor<M> {
@@ -415,6 +420,7 @@ impl<M: PageModel> PageEditor<M> {
             objects: Vec::new(),
             end_state: GState::default(),
             history: Vec::new(),
+            pending: None,
         };
         editor.reindex()?;
         Ok(editor)
@@ -489,10 +495,74 @@ impl<M: PageModel> PageEditor<M> {
         Ok(())
     }
 
+    /// Run `change` reading the content as it was, and apply the replacements it makes all at
+    /// once at the end: the page is read again once, not once per object, which is what makes
+    /// changing hundreds of objects (a barcode) quick. The changes must touch distinct objects;
+    /// adding at the start or the end applies what waits first. Nested batches are one batch.
+    pub fn batch<T>(&mut self, change: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        if self.pending.is_some() {
+            return change(self);
+        }
+        self.pending = Some(Vec::new());
+        let value = change(self);
+        let applied = self.apply_pending();
+        let value = value?;
+        applied?;
+        Ok(value)
+    }
+
+    /// Apply the replacements a batch collected, last first, and read the page again once.
+    fn apply_pending(&mut self) -> Result<()> {
+        let Some(mut waiting) = self.pending.take() else {
+            return Ok(());
+        };
+        if waiting.is_empty() {
+            return Ok(());
+        }
+        waiting.sort_by_key(|a| std::cmp::Reverse(a.0));
+        // last first: a run must end before the one after it (already applied) begins
+        if waiting.windows(2).any(|pair| match pair {
+            [later, earlier] => earlier.1 >= later.0,
+            _ => false,
+        }) {
+            return Err(EditError::BatchOverlap);
+        }
+        for (first, last, new) in waiting {
+            self.splice_bytes(first, last, &new)?;
+        }
+        self.reindex()
+    }
+
+    /// Inside a batch, apply what waits and go on batching what follows.
+    fn flush_pending(&mut self) -> Result<()> {
+        let batching = self.pending.is_some();
+        self.apply_pending()?;
+        if batching {
+            self.pending = Some(Vec::new());
+        }
+        Ok(())
+    }
+
     /// Replace the bytes of instructions `first..=last`.
     fn splice(&mut self, first: usize, last: usize, new: &[u8]) -> Result<()> {
-        let start = self.instructions[first].start;
-        let end = self.instructions[last].end;
+        if let Some(waiting) = self.pending.as_mut() {
+            waiting.push((first, last, new.to_vec()));
+            return Ok(());
+        }
+        self.splice_bytes(first, last, new)?;
+        self.reindex()
+    }
+
+    /// [`Self::splice`] without reading the page again.
+    fn splice_bytes(&mut self, first: usize, last: usize, new: &[u8]) -> Result<()> {
+        let (Some(first), Some(last)) = (self.instructions.get(first), self.instructions.get(last))
+        else {
+            return Err(EditError::NoSuchObject(first));
+        };
+        let (start, end) = (first.start, last.end);
+        if start > end || end > self.data.len() {
+            return Err(EditError::BatchOverlap);
+        }
         let mut new = new.to_vec();
         // streams may omit spaces next to delimiters ("TD[(a)]TJ"): keep the new tokens apart
         if let Some(&byte) = new.first()
@@ -513,11 +583,12 @@ impl<M: PageModel> PageEditor<M> {
         data.extend_from_slice(&self.data[end..]);
         self.data = data;
         self.history.push(Splice { start, end, new });
-        self.reindex()
+        Ok(())
     }
 
     /// Add instructions at the end of the stream (they draw on top of everything).
     pub fn append(&mut self, new: &[u8]) -> Result<()> {
+        self.flush_pending()?;
         let glued = self
             .data
             .last()
@@ -539,6 +610,7 @@ impl<M: PageModel> PageEditor<M> {
 
     /// Add instructions at the start of the stream (drawn behind everything).
     pub fn prepend(&mut self, new: &[u8]) -> Result<()> {
+        self.flush_pending()?;
         let mut added = new.to_vec();
         added.push(b'\n');
         let mut data = Vec::with_capacity(self.data.len() + added.len());

@@ -73,12 +73,15 @@ impl Shell {
         }
         // from the end: the indices of the earlier ones stay valid
         objects.sort_unstable_by(|a, b| b.cmp(a));
+        objects.dedup();
         open.document
             .edit(page, |editor| {
-                for &index in &objects {
-                    editor.delete_object(index)?;
-                }
-                Ok(())
+                editor.batch(|editor| {
+                    for &index in &objects {
+                        editor.delete_object(index)?;
+                    }
+                    Ok(())
+                })
             })
             .map_err(said)?;
         open.selection.clear();
@@ -94,48 +97,15 @@ impl Shell {
         let Some(open) = self.current_mut() else {
             return Err("No document is open.".to_owned());
         };
-        let mut chosen = open.selection.clone();
-        chosen.sort_unstable();
-        chosen.dedup();
+        let chosen = open.selection.clone();
         if chosen.is_empty() {
             return Err("Select an object first.".to_owned());
         }
-        // front: lowest first, each move pulls the later ones down by one;
-        // back: highest first, each move pushes the earlier ones up by one.
-        // Either way the moved objects keep their order among themselves.
-        if !front {
-            chosen.reverse();
-        }
         let (moved, _) = open
             .document
-            .edit(page, |editor| {
-                let mut moved = Vec::with_capacity(chosen.len());
-                for (done, &index) in chosen.iter().enumerate() {
-                    let now = if front {
-                        index.checked_sub(done)
-                    } else {
-                        index.checked_add(done)
-                    };
-                    let Some(now) = now else {
-                        continue;
-                    };
-                    moved.push(if front {
-                        clipboard::to_front(editor, now)?
-                    } else {
-                        clipboard::to_back(editor, now)?
-                    });
-                }
-                Ok(moved)
-            })
+            .edit(page, |editor| clipboard::restack(editor, &chosen, front))
             .map_err(said)?;
-        // the moved objects end up as one run at the end or at the start
-        let count = moved.len();
-        let run: Vec<usize> = if front {
-            let last = moved.last().copied().unwrap_or(0);
-            (last + 1 - count.min(last + 1)..=last).collect()
-        } else {
-            (0..count).collect()
-        };
+        let run: Vec<usize> = moved.collect();
         self.select(&run);
         let place = if front { "front" } else { "back" };
         Ok(format!("Moved to the {place} (Ctrl+Z undoes it)."))

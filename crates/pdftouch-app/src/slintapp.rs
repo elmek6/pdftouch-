@@ -1371,8 +1371,12 @@ fn tool_row(state: &mut State, entries: &[Entry]) -> (Vec<ToolItem>, Vec<Action>
                 let action = *action;
                 let icon = icon(state, action, IconSize::Tool);
                 let has_icon = action.icon().is_some() && icon.size().width > 0;
-                let mode = (action == Action::EditMode).then(|| state.ctl.shell.mode());
-                // Python's mode button: "View" in green, "Edit" in amber, bold text
+                // the mode button names the mode a click goes to (the user's choice; Python
+                // names the current one): "View" in green, "Edit" in amber, bold text
+                let mode = (action == Action::EditMode).then(|| match state.ctl.shell.mode() {
+                    Mode::View => Mode::Edit,
+                    Mode::Edit => Mode::View,
+                });
                 let (tint, tint_text) = match mode {
                     Some(Mode::View) => (
                         slint::Color::from_rgb_u8(0x2e, 0x9e, 0x4f),

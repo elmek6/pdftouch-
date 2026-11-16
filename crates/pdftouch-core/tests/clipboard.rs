@@ -6,9 +6,9 @@
 use std::collections::BTreeMap;
 
 use pdftouch_core::clipboard::{
-    Clip, ClipResource, ClipSource, DocumentId, PasteTarget, Rename, copy_object, copy_objects,
-    free_clip_name, free_from_clips, paste, paste_all, references, rewrite, snippet, to_back,
-    to_front,
+    Clip, ClipResource, ClipSource, DocumentId, Moved, PasteTarget, Rename, copy_object,
+    copy_objects, free_clip_name, free_from_clips, paste, paste_all, references, restack, rewrite,
+    snippet, to_back, to_front,
 };
 use pdftouch_core::editor::{EditError, PageEditor, PageModel, ResourceCategory};
 use pdftouch_core::fonts::FontInfo;
@@ -444,10 +444,16 @@ fn restacking_keeps_the_object_that_was_moved_whole() {
 fn an_object_moved_out_of_a_framing_clip_is_freed_and_drawn_on_top() {
     // the clip frames the square; the square is moved 50 pt right, out of it
     let mut editor = open("q 0 0 20 20 re W n 5 5 2 2 re f Q 0 0 1 1 re f");
-    let freed = free_from_clips(&mut editor, 0, [5.0, 5.0, 7.0, 7.0], [55.0, 5.0, 57.0, 7.0])
-        .expect("editable")
-        .expect("freed");
-    assert_eq!(freed, 1);
+    let freed = free_from_clips(
+        &mut editor,
+        &[Moved {
+            index: 0,
+            was: [5.0, 5.0, 7.0, 7.0],
+            now: [55.0, 5.0, 57.0, 7.0],
+        }],
+    )
+    .expect("editable");
+    assert_eq!(freed, [1]);
     let body = text(&editor);
     let tail = &body[body.find("0 0 1 1 re").expect("other")..];
     assert!(tail.contains("5 5 2 2 re"), "{body}");
@@ -461,9 +467,16 @@ fn an_object_moved_out_of_a_framing_clip_is_freed_and_drawn_on_top() {
 fn an_object_that_stays_inside_its_clip_is_left_alone() {
     let mut editor = open("q 0 0 20 20 re W n 5 5 2 2 re f Q");
     let before = text(&editor);
-    let freed = free_from_clips(&mut editor, 0, [5.0, 5.0, 7.0, 7.0], [10.0, 5.0, 12.0, 7.0])
-        .expect("editable");
-    assert_eq!(freed, None);
+    let freed = free_from_clips(
+        &mut editor,
+        &[Moved {
+            index: 0,
+            was: [5.0, 5.0, 7.0, 7.0],
+            now: [10.0, 5.0, 12.0, 7.0],
+        }],
+    )
+    .expect("editable");
+    assert_eq!(freed, [0]);
     assert_eq!(text(&editor), before);
 }
 
@@ -471,9 +484,36 @@ fn an_object_that_stays_inside_its_clip_is_left_alone() {
 fn a_clip_that_already_cut_the_object_stays() {
     // the clip cuts the square where it was, so it is part of how the square looks
     let mut editor = open("q 0 0 6 20 re W n 5 5 2 2 re f Q q 0 0 100 100 re W n Q");
-    let freed = free_from_clips(&mut editor, 0, [5.0, 5.0, 7.0, 7.0], [55.0, 5.0, 57.0, 7.0])
-        .expect("editable");
-    assert_eq!(freed, None);
+    let freed = free_from_clips(
+        &mut editor,
+        &[Moved {
+            index: 0,
+            was: [5.0, 5.0, 7.0, 7.0],
+            now: [55.0, 5.0, 57.0, 7.0],
+        }],
+    )
+    .expect("editable");
+    assert_eq!(freed, [0]);
+}
+
+#[test]
+fn several_objects_restack_in_one_step_and_keep_their_order() {
+    let mut editor = open("0 0 1 1 re f 0 0 2 2 re f 0 0 3 3 re f 0 0 4 4 re f");
+    let front = restack(&mut editor, &[2, 0], true).expect("two objects");
+    assert_eq!(front, 2..4);
+    let body = text(&editor);
+    let order: Vec<usize> = ["0 0 2 2 re", "0 0 4 4 re", "0 0 1 1 re", "0 0 3 3 re"]
+        .iter()
+        .map(|square| body.find(square).expect("drawn"))
+        .collect();
+    assert!(order.is_sorted(), "{body}");
+
+    let back = restack(&mut editor, &[2, 3], false).expect("two objects");
+    assert_eq!(back, 0..2);
+    let body = text(&editor);
+    assert!(body.find("0 0 1 1 re") < body.find("0 0 3 3 re"), "{body}");
+    assert!(body.find("0 0 3 3 re") < body.find("0 0 2 2 re"), "{body}");
+    assert_eq!(editor.objects().len(), 4);
 }
 
 // -------------------------------------------------------------------- object ids
