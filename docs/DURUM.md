@@ -1,3 +1,4 @@
+| Görünüm uyumu (Python'a): pencere açmadan PNG üretimi (`screens.rs`, `Headless`), Print penceresi alanları yan yana, menü etiket/kısayolları (Ctrl+F4, Find…, Find Next/Previous) | `e382ca5`, `f13e78e`, `8c5d30a`, `6b35124`, `9004461` | fmt + clippy + tüm testler temiz (2026-11-17); `Derle.bat` çıktısı alınamadı, gözle denenmedi |
 # DURUM — nerede kaldık (2026-11-14)
 
 **Yeni oturuma yazılacak tek cümle:** «`docs/DURUM.md`'yi oku ve "Sıradaki adımlar"daki ilk
@@ -216,6 +217,7 @@ göstergedir. Ölçüm 2026-10-26, S7 sonrası (yalnızca Slint):
 - Release derlemesi: `Derle.bat` içinde 4 dk 50 sn; yalnızca `pdftouch-app` değişince de ~4 dk 46 sn
   (pahalı kısım `main.slint`'ten üretilen kod).
 - Bellek: boş pencere ~32 MB, 12 sayfalık belgeyle ~42 MB (çalışma kümesi).
+- **Görünüm uyumu işi (2026-11-17):** app `src/` 16659, `.slint` 3375, `tests/` 6252 satır (`wc -l`); işin kendisi ~+250 satır (`Headless`, `screens.rs`, form satırları). Print penceresi 22 alan satırından ~14 satıra indi.
 - **Gözlem:** Rust'ta çekirdek ucuz ve doğrulanabilir; pahalı kalem arayüz (egui'de her şey elle
   kurulur). B4+B7 app'e ~2.700 satır, B3 ~1.050, B6 ~1.500 satır `src/` ekledi.
 
