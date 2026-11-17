@@ -708,6 +708,34 @@ component PropPanel inherits Rectangle {
     // the box was left (true: apply what was typed)
     callback finished(bool);
     background: Colors.tree;
+    VerticalLayout {
+        // Python's tree has a header over the two columns
+        Rectangle {
+            height: 24px;
+            background: Colors.tree-header;
+            Text {
+                x: 8px;
+                text: "Property";
+                vertical-alignment: center;
+                color: Colors.text;
+                font-size: 13px;
+            }
+
+            Rectangle {
+                x: parent.width * 0.42 + 4px;
+                width: 1px;
+                background: Colors.button-edge;
+            }
+
+            Text {
+                x: parent.width * 0.42 + 12px;
+                text: "Value";
+                vertical-alignment: center;
+                color: Colors.text;
+                font-size: 13px;
+            }
+        }
+
     ScrollView {
         VerticalLayout {
             alignment: start;
@@ -825,6 +853,7 @@ component PropPanel inherits Rectangle {
                 }
             }
         }
+    }
     }
 
     popup := PopupWindow {
@@ -1710,6 +1739,9 @@ export component MainWindow inherits Window {
     in property <[ToolItem]> tools-top;
     in property <[ToolItem]> tools-edit;
     in property <bool> show-edit-tools;
+    // the Filter button at the end of the second row opens the Filter menu
+    in property <image> filter-icon;
+    in property <int> filter-menu: -1;
     callback tool(int, int);
     in-out property <string> find-text;
     in-out property <bool> find-regex;
@@ -2811,6 +2843,27 @@ export component MainWindow inherits Window {
                         picked(index) => {
                             root.tool(1, index);
                         }
+
+                        if root.filter-menu >= 0: ToolButton {
+                            item: {
+                                kind: ToolKind.button,
+                                label: "",
+                                tip: "Filter: which kinds of objects can be selected",
+                                enabled: root.has-document,
+                                on: false,
+                                icon: root.filter-icon,
+                                tint: transparent,
+                                tint-text: transparent,
+                                menu: true,
+                            };
+                            y: 0px;
+                            clicked => {
+                                root.open-menu(root.filter-menu, { x: self.absolute-position.x, y: self.absolute-position.y + self.height });
+                            }
+                            arrow(x, y) => {
+                                root.open-menu(root.filter-menu, { x: x, y: y });
+                            }
+                        }
                     }
                 }
             }
@@ -3204,10 +3257,10 @@ export component MainWindow inherits Window {
                         HorizontalLayout {
                             padding: 1px;
                             zoom-edit := LineEdit {
-                                width: 62px;
+                                width: 96px;
                                 accessible-label: "Zoom";
                                 enabled: root.has-document;
-                                horizontal-alignment: center;
+                                horizontal-alignment: left;
                                 text <=> root.zoom-box;
                                 accepted => {
                                     root.zoom-submit();

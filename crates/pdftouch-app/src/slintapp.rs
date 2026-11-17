@@ -1023,6 +1023,7 @@ fn fit_page(window: &MainWindow, state: &mut State) {
     );
     if let Some(zoom) = view::zoom_fitting(facts.size, room, fit == Fit::Width) {
         state.ctl.shell.set_zoom(zoom);
+        state.ctl.fitted = Some((fit, state.ctl.shell.zoom()));
     }
 }
 
@@ -1481,6 +1482,14 @@ fn toolbars(window: &MainWindow, state: &mut State) {
     window.set_tools_top(ModelRc::new(VecModel::from(top)));
     window.set_tools_edit(ModelRc::new(VecModel::from(bottom)));
     window.set_show_edit_tools(edit);
+    window.set_filter_icon(icon(state, Action::MakeAllSelectable, IconSize::Tool));
+    window.set_filter_menu(
+        crate::menu::Menu::ALL
+            .iter()
+            .position(|menu| *menu == crate::menu::Menu::Filter)
+            .and_then(|menu| i32::try_from(menu).ok())
+            .unwrap_or(-1),
+    );
     // Python tints the toolbars: pale green for reading, pale amber for editing (light look only)
     window.set_bar_tint(if state.ctl.theme.kind == crate::theme::ThemeKind::Dark {
         slint::Color::default()

@@ -28,8 +28,8 @@ impl Fit {
     /// The name in the zoom list (and what can be typed in the zoom box).
     pub fn label(self) -> &'static str {
         match self {
-            Fit::Width => "Fit width",
-            Fit::Page => "Fit page",
+            Fit::Width => "Fit Width",
+            Fit::Page => "Fit Page",
         }
     }
 }

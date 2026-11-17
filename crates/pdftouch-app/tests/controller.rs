@@ -223,6 +223,12 @@ fn the_zoom_box_takes_a_percentage_or_a_fit_and_ignores_the_rest() {
     assert_eq!(ctl.zoom_label(), "400%");
     assert_eq!(ctl.submit_zoom_box("fit page"), Some(Fit::Page));
     assert_eq!(ctl.submit_zoom_box("Fit width"), Some(Fit::Width));
+    // after a fit the box names it, until the zoom moves away from what the fit gave
+    let zoom = ctl.shell.zoom();
+    ctl.fitted = Some((Fit::Page, zoom));
+    assert_eq!(ctl.zoom_label(), "Fit Page");
+    ctl.submit_zoom_box("150");
+    assert_eq!(ctl.zoom_label(), "150%");
 }
 
 #[test]

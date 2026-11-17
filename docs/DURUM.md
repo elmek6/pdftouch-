@@ -74,10 +74,7 @@ sayfa ayarı diyalogları Windows'un kendisidir: Qt sürümü çizildi / sayfa a
 2. **Yan yana karşılaştır, fark listesi çıkar:** Print penceresi (alan yerleşimi, Status/Type satırları,
    grup kutuları, `Document:`/`Paper:` satırları, ölçü okları, gezinme), sonra menüler (sıra, ikon,
    kısayol yazısı, ayırıcı), sonra diğer diyaloglar. Fark ölçütü: yerleşim ve boyut sapması en çok %5.
-   **Fark listesi (2026-11-17, ana pencere):** Python'da var, Rust'ta yok: özellik listesinde `Property | Value`
-   başlık satırı ve `Editing: Off` satırı; ikinci araç satırı sonunda Filter (huni) düğmesi; durum
-   çubuğunda yakınlaştırma kutusu `Fit Page` açılır liste (Rust: `178%`). Rust'ta var, Python'da yok:
-   arama kutusunun yanında `.*`/`Aa`/`ab` düğmeleri ve `(Enter: next)` ipucu (kullanıcı isteğiyle).
+   **Ana pencere fark listesi (2026-11-17) kapandı:** özellik listesinde `Property | Value` başlığı, ikinci araç satırı sonunda Filter (huni) düğmesi (Filter menüsünü açar; ikon `filter`), yakınlaştırma kutusu uygulanan fit'in adını gösterir (`Fit Width`/`Fit Page`; yeni belge Rust'ta genişliğe oturur, Python'da sayfaya: bilinçli kalan fark). `Editing: Off` satırı zaten var, yalnızca sayfa düzenlenemezken çıkar (Python gibi). Rust'ta fazladan: arama düğmeleri ve `(Enter: next)` ipucu (kullanıcı isteğiyle).
 3. **Print penceresi** (2026-11-17: alanlar yan yana, Status/Type satırları (`winprint::printer_info`), kutu kenarları kesintisiz, Print What kutu dışında). 2026-11-17: `Pages from` radyosu From/To kutularıyla aynı satırda, etiket sütunu sıkı, kaydırma/düzenleme kutuları Python gibi geniş, oklar ve Print düğmesi gri, grup başlıkları normal ağırlık. Kalan: ana pencere koyu perde altında (başsız çizim kaynaklı olabilir, dokunulmadı).
 4. **Menü davranışı:** menü açıkken başka başlığın üstüne gelince o menü açılsın (Windows gibi); Open
    okunun Recent Files listesi fareyle üstünde durunca hemen açılsın. İlk deneme (`10b56db`, geri
