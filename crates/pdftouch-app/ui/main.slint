@@ -1528,7 +1528,7 @@ component FormDialog inherits Rectangle {
                             // a field that stands beside the one before it is drawn in that
                             // one's row, which leaves its own row empty
                             for field[index] in root.fields: HorizontalLayout {
-                                padding-top: index == 0 ? 0px : 6px;
+                                padding-top: (index == 0 || field.beside) ? 0px : 6px;
                                 spacing: 0px;
                                 visible: !field.beside;
                                 max-height: field.beside ? 0px : 10000px;

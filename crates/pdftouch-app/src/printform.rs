@@ -124,6 +124,8 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
             enabled: !values.printer.is_empty(),
             ..Field::button(Id::PrinterProperties, "Properties…").beside()
         },
+        Field::note(format!("Status: {}", dialog.info.status)),
+        Field::note(format!("Type: {}", dialog.info.kind)),
         Field::group("Print Range"),
         Field::radio(
             Id::RangeMode,
@@ -229,15 +231,6 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
             enabled: free,
             ..Field::number(Id::PositionY, "Y:", values.position_mm.1, "mm").beside()
         },
-        Field {
-            narrow: true,
-            ..Field::choice(
-                Id::PrintWhat,
-                "Print What:",
-                vec!["Document and Markups".to_owned(), "Document".to_owned()],
-                usize::from(!values.annotations),
-            )
-        },
     ]);
 
     let (paper_w, paper_h) = dialog.caps.paper;
@@ -278,6 +271,16 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
     }
     frame_groups(&mut fields);
     frame_groups(&mut side);
+    // like Python's window, "Print What" stands under the boxes, not in one
+    fields.push(Field {
+        narrow: true,
+        ..Field::choice(
+            Id::PrintWhat,
+            "Print What:",
+            vec!["Document and Markups".to_owned(), "Document".to_owned()],
+            usize::from(!values.annotations),
+        )
+    });
     let refusal = if dialog.setup {
         None
     } else {

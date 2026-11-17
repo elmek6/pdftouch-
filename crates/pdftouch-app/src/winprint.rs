@@ -17,8 +17,9 @@ use windows_sys::Win32::Graphics::Gdi::{
     StretchDIBits,
 };
 use windows_sys::Win32::Graphics::Printing::{
-    ClosePrinter, DocumentPropertiesW, EnumPrintersW, GetDefaultPrinterW, OpenPrinterW,
-    PRINTER_ENUM_CONNECTIONS, PRINTER_ENUM_LOCAL, PRINTER_HANDLE, PRINTER_INFO_4W,
+    ClosePrinter, DocumentPropertiesW, EnumPrintersW, GetDefaultPrinterW, GetPrinterW,
+    OpenPrinterW, PRINTER_ENUM_CONNECTIONS, PRINTER_ENUM_LOCAL, PRINTER_HANDLE, PRINTER_INFO_2W,
+    PRINTER_INFO_4W,
 };
 use windows_sys::Win32::Storage::Xps::{AbortDoc, DOCINFOW, EndDoc, EndPage, StartDocW, StartPage};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
@@ -74,6 +75,83 @@ pub fn printers() -> Vec<String> {
         }
     }
     names
+}
+
+/// What the Print window says under the printer's name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PrinterInfo {
+    /// "Ready", "Paused", "Offline"…
+    pub status: String,
+    /// The driver's name.
+    pub kind: String,
+}
+
+/// The printer's status and driver; empty texts when the spooler does not say.
+pub fn printer_info(printer: &str) -> PrinterInfo {
+    let name = wide(printer);
+    let mut handle = PRINTER_HANDLE::default();
+    // SAFETY: `name` is a terminated string and `handle` is written by the call.
+    if unsafe { OpenPrinterW(name.as_ptr(), &raw mut handle, null()) } == 0 {
+        return PrinterInfo::default();
+    }
+    let info = printer_info_open(handle);
+    // SAFETY: the handle was opened above and is closed once.
+    unsafe { ClosePrinter(handle) };
+    info
+}
+
+fn printer_info_open(handle: PRINTER_HANDLE) -> PrinterInfo {
+    let mut needed = 0u32;
+    // SAFETY: no buffer, the call only says how many bytes it needs.
+    unsafe { GetPrinterW(handle, 2, null_mut(), 0, &raw mut needed) };
+    if needed == 0 || needed > 1 << 20 {
+        return PrinterInfo::default();
+    }
+    // 8-byte units, so the structure the call writes is aligned
+    let mut buffer = vec![0u64; (needed as usize).div_ceil(8)];
+    let bytes = buffer.len() as u32 * 8;
+    // SAFETY: the buffer is `bytes` long and lives past the call.
+    let ok = unsafe {
+        GetPrinterW(
+            handle,
+            2,
+            buffer.as_mut_ptr().cast(),
+            bytes,
+            &raw mut needed,
+        )
+    };
+    if ok == 0 {
+        return PrinterInfo::default();
+    }
+    let info = buffer.as_ptr().cast::<PRINTER_INFO_2W>();
+    // SAFETY: the call wrote one structure at the start of the buffer, and the texts it points
+    // to are inside it.
+    let (status, kind) = unsafe { ((*info).Status, text_at((*info).pDriverName)) };
+    PrinterInfo {
+        status: status_text(status).to_owned(),
+        kind: kind.unwrap_or_default(),
+    }
+}
+
+/// The words for the spooler's status bits, the most telling first.
+fn status_text(status: u32) -> &'static str {
+    const WORDS: [(u32, &str); 11] = [
+        (0x2, "Error"),
+        (0x8, "Paper jam"),
+        (0x10, "Out of paper"),
+        (0x40, "Paper problem"),
+        (0x80, "Offline"),
+        (0x1, "Paused"),
+        (0x4, "Being deleted"),
+        (0x400, "Printing"),
+        (0x200, "Busy"),
+        (0x1000, "Not available"),
+        (0x2000, "Waiting"),
+    ];
+    WORDS
+        .iter()
+        .find(|(bit, _)| status & bit != 0)
+        .map_or("Ready", |(_, word)| word)
 }
 
 /// The default printer's name, when there is one.

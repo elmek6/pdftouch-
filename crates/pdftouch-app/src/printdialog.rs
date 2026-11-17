@@ -115,6 +115,8 @@ pub struct PrintDialog {
     modes: HashMap<String, DevMode>,
     /// The chosen printer's paper.
     pub caps: Caps,
+    /// The chosen printer's status and driver.
+    pub info: winprint::PrinterInfo,
     /// Why the printer's paper could not be read.
     pub caps_error: Option<String>,
     caps_stale: bool,
@@ -146,6 +148,7 @@ impl PrintDialog {
             printers,
             modes: HashMap::new(),
             caps: Caps::A4,
+            info: winprint::PrinterInfo::default(),
             caps_error: None,
             caps_stale: true,
             sheet: 0,
@@ -168,6 +171,11 @@ impl PrintDialog {
             return;
         }
         self.caps_stale = false;
+        self.info = if self.form.printer.is_empty() {
+            winprint::PrinterInfo::default()
+        } else {
+            winprint::printer_info(&self.form.printer)
+        };
         if self.form.printer.is_empty() {
             self.caps = Caps::A4;
             self.caps_error = None;
