@@ -1,6 +1,6 @@
 //! The M1 skeleton: protocol messages, help, status, errors.
 
-use pdftouch_mcp::{INSTRUCTIONS, PROTOCOL_VERSION, Server, handle_line};
+use pdftouch_mcp::{INSTRUCTIONS, PROTOCOL_VERSION, Server, Tool, handle_line};
 use serde_json::{Value, json};
 
 fn ask(server: &mut Server, request: Value) -> Value {
@@ -53,7 +53,7 @@ fn ping_answers_empty() {
 }
 
 #[test]
-fn tools_list_has_help_and_status() {
+fn tools_list_comes_from_the_tool_table() {
     let mut server = Server::new();
     let reply = ask(
         &mut server,
@@ -65,7 +65,24 @@ fn tools_list_has_help_and_status() {
         .iter()
         .map(|tool| tool["name"].as_str().expect("name"))
         .collect();
-    assert_eq!(names, ["help", "status"]);
+    let table: Vec<&str> = Tool::ALL.iter().map(|tool| tool.name()).collect();
+    assert_eq!(names, table);
+    for wanted in [
+        "help",
+        "status",
+        "open_document",
+        "new_document",
+        "list_documents",
+        "document_info",
+        "close_document",
+        "list_objects",
+        "get_object",
+        "find_text",
+        "render_page",
+        "render_object",
+    ] {
+        assert!(names.contains(&wanted), "{wanted} is missing");
+    }
     for tool in reply["result"]["tools"].as_array().expect("tools") {
         assert_eq!(tool["inputSchema"]["type"], "object");
     }
@@ -148,4 +165,24 @@ fn broken_json_is_32700_and_the_server_goes_on() {
     );
     assert_eq!(reply["result"], json!({}));
     assert_eq!(handle_line(&mut server, "   "), None);
+}
+
+#[test]
+fn every_tool_in_the_table_is_dispatched() {
+    // Empty arguments are wrong for most tools, right for a few; either way the tool is known
+    // (never "no tool named"), the answer is typed, and the server stays up.
+    let mut server = Server::new();
+    for tool in Tool::ALL {
+        let result = call(&mut server, tool.name(), json!({}));
+        if result["isError"] == true {
+            let error = error_of(&result);
+            let message = error["message"].as_str().unwrap_or_default();
+            assert!(!message.starts_with("no tool named"), "{}", tool.name());
+        }
+    }
+    let reply = ask(
+        &mut server,
+        json!({"jsonrpc": "2.0", "id": 9, "method": "ping"}),
+    );
+    assert_eq!(reply["result"], json!({}));
 }

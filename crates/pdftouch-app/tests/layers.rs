@@ -67,7 +67,11 @@ const CONFINED: &[(&str, u8)] = &[
 ];
 
 /// Outside crates that only the listed workspace crates may use: (dependency, crate).
-const OWNED: &[(&str, &str)] = &[("serde", "pdftouch-mcp"), ("serde_json", "pdftouch-mcp")];
+const OWNED: &[(&str, &str)] = &[
+    ("serde", "pdftouch-mcp"),
+    ("serde_json", "pdftouch-mcp"),
+    ("sha2", "pdftouch-mcp"),
+];
 
 /// The folder that holds the workspace `Cargo.toml`.
 fn workspace_root() -> PathBuf {

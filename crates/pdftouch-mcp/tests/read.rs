@@ -1,0 +1,670 @@
+//! The M2 read tools, end to end through `tools/call`: open, list, info, close, objects, text,
+//! pictures. Every file is built here in code; nothing is read from outside the test folder.
+//! Tests that need `pdfium.dll` say so and pass without it.
+
+use std::io::Cursor;
+use std::path::PathBuf;
+
+use pdftouch_core::kinds::Kind;
+use pdftouch_mcp::{Config, Server, handle_line, renderer_available};
+use pdftouch_pdf::{PdfFile, PdfWorkspace};
+use serde_json::{Value, json};
+
+// --------------------------------------------------------------------- building files
+
+const PAGE_ONE: &str = concat!(
+    "1 0 0 rg 10 10 60 40 re f\n",
+    "0 0 1 RG 100 10 m 150 60 l S\n",
+    "0 g BT /F1 12 Tf 20 70 Td (Hello World) Tj ET\n",
+);
+const PAGE_TWO: &str = "BT /F1 12 Tf 20 70 Td (Second page) Tj ET\n";
+
+/// A file of 200 x 100 pt pages with this content each, and a `/Title`.
+fn pdf_of(contents: &[&str]) -> Vec<u8> {
+    use lopdf::{Dictionary, Object, Stream};
+    let mut doc = lopdf::Document::with_version("1.7");
+    let pages_id = doc.new_object_id();
+    let mut font = Dictionary::new();
+    font.set("Type", Object::Name(b"Font".to_vec()));
+    font.set("Subtype", Object::Name(b"Type1".to_vec()));
+    font.set("BaseFont", Object::Name(b"Helvetica".to_vec()));
+    let font_id = doc.add_object(Object::Dictionary(font));
+    let mut page_ids = Vec::new();
+    for content in contents {
+        let content = doc.add_object(Object::Stream(Stream::new(
+            Dictionary::new(),
+            content.as_bytes().to_vec(),
+        )));
+        let mut fonts = Dictionary::new();
+        fonts.set("F1", Object::Reference(font_id));
+        let mut resources = Dictionary::new();
+        resources.set("Font", Object::Dictionary(fonts));
+        let mut page = Dictionary::new();
+        page.set("Type", Object::Name(b"Page".to_vec()));
+        page.set("Parent", Object::Reference(pages_id));
+        page.set("Contents", Object::Reference(content));
+        page.set("Resources", Object::Dictionary(resources));
+        page.set(
+            "MediaBox",
+            pdftouch_pdf::convert::box_array([0.0, 0.0, 200.0, 100.0]),
+        );
+        page_ids.push(doc.add_object(Object::Dictionary(page)));
+    }
+    let mut tree = Dictionary::new();
+    tree.set("Type", Object::Name(b"Pages".to_vec()));
+    tree.set(
+        "Kids",
+        Object::Array(page_ids.iter().map(|id| Object::Reference(*id)).collect()),
+    );
+    tree.set("Count", Object::Integer(page_ids.len() as i64));
+    doc.objects.insert(pages_id, Object::Dictionary(tree));
+    let mut catalog = Dictionary::new();
+    catalog.set("Type", Object::Name(b"Catalog".to_vec()));
+    catalog.set("Pages", Object::Reference(pages_id));
+    let catalog_id = doc.add_object(Object::Dictionary(catalog));
+    doc.trailer.set("Root", Object::Reference(catalog_id));
+    let mut info = Dictionary::new();
+    info.set("Title", Object::string_literal("Secret Title"));
+    let info_id = doc.add_object(Object::Dictionary(info));
+    doc.trailer.set("Info", Object::Reference(info_id));
+    let mut data = Vec::new();
+    doc.save_to(&mut data).expect("the file is written");
+    data
+}
+
+// --------------------------------------------------------------------- the harness
+
+struct Harness {
+    server: Server,
+    root: PathBuf,
+}
+
+impl Harness {
+    fn new(name: &str, redact: bool) -> Self {
+        let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("mcp-read-{name}"));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("the test folder is made");
+        let config = Config::new(std::slice::from_ref(&root), redact).expect("the root exists");
+        Self {
+            server: Server::with_config(config),
+            root,
+        }
+    }
+
+    fn write(&self, name: &str, bytes: &[u8]) {
+        std::fs::write(self.root.join(name), bytes).expect("the file is written");
+    }
+
+    fn call(&mut self, tool: &str, arguments: Value) -> Value {
+        let request = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                             "params": {"name": tool, "arguments": arguments}});
+        let reply = handle_line(&mut self.server, &request.to_string()).expect("a reply");
+        let reply: Value = serde_json::from_str(&reply).expect("JSON");
+        reply["result"].clone()
+    }
+
+    /// A successful call's structured data.
+    fn ok(&mut self, tool: &str, arguments: Value) -> Value {
+        let result = self.call(tool, arguments);
+        assert!(result.get("isError").is_none(), "{tool}: {result}");
+        result["structuredContent"].clone()
+    }
+
+    /// A failed call's error object.
+    fn err(&mut self, tool: &str, arguments: Value) -> Value {
+        let result = self.call(tool, arguments);
+        assert_eq!(result["isError"], true, "{tool} should fail: {result}");
+        serde_json::from_str(result["content"][0]["text"].as_str().expect("text")).expect("JSON")
+    }
+
+    fn open(&mut self, name: &str, bytes: &[u8]) -> u64 {
+        self.write(name, bytes);
+        self.ok("open_document", json!({"path": name}))["doc"]
+            .as_u64()
+            .expect("a doc id")
+    }
+}
+
+fn two_pages() -> Vec<u8> {
+    pdf_of(&[PAGE_ONE, PAGE_TWO])
+}
+
+macro_rules! pdfium {
+    () => {
+        if !renderer_available() {
+            eprintln!("pdfium.dll yok, bu test atlandi (vendor/pdfium.dll)");
+            return;
+        }
+    };
+}
+
+fn base64_decode(text: &str) -> Vec<u8> {
+    let value = |c: u8| match c {
+        b'A'..=b'Z' => Some(c - b'A'),
+        b'a'..=b'z' => Some(c - b'a' + 26),
+        b'0'..=b'9' => Some(c - b'0' + 52),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        _ => None,
+    };
+    let mut out = Vec::new();
+    let mut bits = 0u32;
+    let mut count = 0;
+    for c in text.bytes() {
+        if let Some(v) = value(c) {
+            bits = (bits << 6) | u32::from(v);
+            count += 6;
+            if count >= 8 {
+                count -= 8;
+                out.push((bits >> count) as u8);
+                bits &= (1 << count) - 1;
+            }
+        }
+    }
+    out
+}
+
+/// The PNG of an image reply, decoded: (width, height, RGB or RGBA bytes, has alpha).
+fn decode_picture(result: &Value) -> (usize, usize, Vec<u8>, bool) {
+    assert!(result.get("isError").is_none(), "{result}");
+    assert_eq!(result["content"][0]["type"], "image");
+    assert_eq!(result["content"][0]["mimeType"], "image/png");
+    let png = base64_decode(result["content"][0]["data"].as_str().expect("data"));
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+    let decoder = png::Decoder::new(Cursor::new(png));
+    let mut reader = decoder.read_info().expect("a PNG header");
+    let mut buffer = vec![0; reader.output_buffer_size().expect("a size")];
+    let frame = reader.next_frame(&mut buffer).expect("a PNG frame");
+    buffer.truncate(frame.buffer_size());
+    let alpha = frame.color_type == png::ColorType::Rgba;
+    (frame.width as usize, frame.height as usize, buffer, alpha)
+}
+
+// --------------------------------------------------------------------- documents
+
+#[test]
+fn open_list_info_close() {
+    let mut h = Harness::new("docs", false);
+    let doc = h.open("a.pdf", &two_pages());
+    assert_eq!(doc, 1);
+    let list = h.ok("list_documents", json!({}));
+    assert_eq!(list["documents"][0]["name"], "a.pdf");
+    assert_eq!(list["documents"][0]["pages"], 2);
+    assert_eq!(list["documents"][0]["dirty"], false);
+    let info = h.ok("document_info", json!({"doc": doc}));
+    assert_eq!(info["pages"], 2);
+    assert_eq!(info["epoch"], 0);
+    assert_eq!(info["info"]["title"]["text"], "Secret Title");
+    let sizes = info["page_sizes"].as_array().expect("sizes");
+    assert_eq!(sizes.len(), 2);
+    assert_eq!(sizes[0]["page"], 1);
+    let width = sizes[0]["width_mm"].as_f64().expect("mm");
+    assert!((width - 200.0 * 25.4 / 72.0).abs() < 0.01, "{width}");
+    h.ok("close_document", json!({"doc": doc}));
+    assert_eq!(h.ok("list_documents", json!({}))["documents"], json!([]));
+    assert_eq!(
+        h.err("document_info", json!({"doc": doc}))["code"],
+        "not_found"
+    );
+}
+
+#[test]
+fn opening_a_file_twice_gives_the_same_document() {
+    let mut h = Harness::new("twice", false);
+    let first = h.open("a.pdf", &two_pages());
+    let again = h.ok("open_document", json!({"path": "a.pdf"}));
+    assert_eq!(again["doc"], first);
+    assert_eq!(
+        h.ok("list_documents", json!({}))["documents"]
+            .as_array()
+            .map(Vec::len),
+        Some(1)
+    );
+}
+
+#[test]
+fn open_reports_read_only_pages_only_without_the_renderer() {
+    let mut h = Harness::new("readonly", false);
+    h.write("a.pdf", &two_pages());
+    let opened = h.ok("open_document", json!({"path": "a.pdf"}));
+    assert_eq!(opened["pages"], 2);
+    if renderer_available() {
+        assert_eq!(opened["read_only_pages"], json!([]));
+    } else {
+        assert_eq!(opened["read_only_pages"], json!([1, 2]));
+    }
+}
+
+#[test]
+fn a_new_document_is_unsaved_until_discarded() {
+    let mut h = Harness::new("new", false);
+    let made = h.ok("new_document", json!({"size": "A4", "pages": 3}));
+    assert_eq!(made["pages"], 3);
+    let doc = made["doc"].as_u64().expect("doc");
+    assert_eq!(
+        h.ok("list_documents", json!({}))["documents"][0]["dirty"],
+        true
+    );
+    assert_eq!(
+        h.err("close_document", json!({"doc": doc}))["code"],
+        "unsaved"
+    );
+    h.ok("close_document", json!({"doc": doc, "discard": true}));
+    assert_eq!(
+        h.err("new_document", json!({"size": "A4", "pages": 0}))["code"],
+        "invalid_argument"
+    );
+    assert_eq!(
+        h.err("new_document", json!({"size": "A4", "pages": 100000}))["code"],
+        "limit_exceeded"
+    );
+    assert_eq!(
+        h.err("new_document", json!({"size": "A9", "pages": 1}))["code"],
+        "invalid_argument"
+    );
+}
+
+// --------------------------------------------------------------------- roots
+
+#[test]
+fn files_outside_the_roots_are_refused() {
+    let mut h = Harness::new("roots", false);
+    let outside = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("mcp-read-roots-outside.pdf");
+    std::fs::write(&outside, two_pages()).expect("the file is written");
+    let absolute = outside.to_string_lossy().into_owned();
+    assert_eq!(
+        h.err("open_document", json!({"path": absolute}))["code"],
+        "path_outside_root"
+    );
+    // `..` does not get out either
+    let escape = "../mcp-read-roots-outside.pdf";
+    assert_eq!(
+        h.err("open_document", json!({"path": escape}))["code"],
+        "path_outside_root"
+    );
+    // a file inside opens, by relative and by absolute path
+    h.write("in.pdf", &two_pages());
+    h.ok("open_document", json!({"path": "in.pdf"}));
+    let inside = h.root.join("in.pdf").to_string_lossy().into_owned();
+    h.ok("open_document", json!({"path": inside}));
+    assert_eq!(
+        h.err("open_document", json!({"path": "missing.pdf"}))["code"],
+        "not_found"
+    );
+}
+
+#[test]
+fn without_a_root_nothing_opens() {
+    let mut server = Server::new();
+    let request = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "open_document", "arguments": {"path": "a.pdf"}}});
+    let reply = handle_line(&mut server, &request.to_string()).expect("a reply");
+    let reply: Value = serde_json::from_str(&reply).expect("JSON");
+    assert_eq!(reply["result"]["isError"], true);
+    let error: Value = serde_json::from_str(
+        reply["result"]["content"][0]["text"]
+            .as_str()
+            .expect("text"),
+    )
+    .expect("JSON");
+    assert_eq!(error["code"], "path_outside_root");
+    assert!(error["hint"].as_str().expect("hint").contains("--root"));
+}
+
+// --------------------------------------------------------------------- objects
+
+#[test]
+fn list_objects_follows_the_interpreter_order() {
+    let mut h = Harness::new("order", false);
+    let bytes = two_pages();
+    let doc = h.open("a.pdf", &bytes);
+    let listed = h.ok("list_objects", json!({"doc": doc, "page": 1}));
+    // what the interpreter says about the same bytes
+    let file = PdfFile::open(&PdfWorkspace::new(), &bytes).expect("the file opens");
+    let editor = file.editor(0).expect("the page can be read");
+    let expected: Vec<(Kind, String)> = editor
+        .objects()
+        .iter()
+        .map(|object| {
+            (
+                object.kind(),
+                object.text().map(|t| t.text.clone()).unwrap_or_default(),
+            )
+        })
+        .collect();
+    let objects = listed["objects"].as_array().expect("objects");
+    assert_eq!(objects.len(), expected.len());
+    for (at, (object, (kind, text))) in objects.iter().zip(&expected).enumerate() {
+        assert_eq!(object["index"], at);
+        let name = match kind {
+            Kind::Text => "text",
+            Kind::Path => "path",
+            Kind::Image => "image",
+            Kind::Shading => "shading",
+            Kind::Form => "form",
+            Kind::Other => "other",
+        };
+        assert_eq!(object["kind"], name);
+        if *kind == Kind::Text {
+            assert_eq!(object["text"], text.as_str());
+            assert_eq!(object["font"]["name"], "Helvetica");
+            assert_eq!(object["font"]["size_pt"], 12.0);
+        }
+    }
+    assert_eq!(listed["width_pt"], 200.0);
+    assert_eq!(listed["page_version"], 0);
+    // colours are 0..1
+    assert_eq!(objects[0]["fill"], json!([1.0, 0.0, 0.0]));
+    assert_eq!(objects[1]["stroke"], json!([0.0, 0.0, 1.0]));
+    if renderer_available() {
+        assert_eq!(listed["editable"], true);
+        let bbox = &objects[0]["bbox"];
+        assert!((bbox["left_pt"].as_f64().expect("left") - 10.0).abs() < 0.5);
+        assert!((bbox["top_pt"].as_f64().expect("top") - 50.0).abs() < 0.5);
+    }
+}
+
+#[test]
+fn list_objects_filters_by_kind_and_rectangle() {
+    pdfium!();
+    let mut h = Harness::new("filter", false);
+    let doc = h.open("a.pdf", &two_pages());
+    let texts = h.ok(
+        "list_objects",
+        json!({"doc": doc, "page": 1, "kinds": ["text"]}),
+    );
+    assert_eq!(texts["objects"].as_array().map(Vec::len), Some(1));
+    assert_eq!(texts["objects"][0]["index"], 2);
+    // the red square only
+    let corner = h.ok(
+        "list_objects",
+        json!({"doc": doc, "page": 1, "in_rect": {
+            "left_pt": 0, "bottom_pt": 0, "right_pt": 30, "top_pt": 30}}),
+    );
+    assert_eq!(corner["objects"].as_array().map(Vec::len), Some(1));
+    assert_eq!(corner["objects"][0]["index"], 0);
+}
+
+#[test]
+fn get_object_gives_detail_and_refuses_a_stale_version() {
+    let mut h = Harness::new("get", false);
+    let doc = h.open("a.pdf", &two_pages());
+    let version = h.ok("list_objects", json!({"doc": doc, "page": 1}))["page_version"]
+        .as_u64()
+        .expect("version");
+    let text = h.ok(
+        "get_object",
+        json!({"doc": doc, "page": 1, "page_version": version, "index": 2}),
+    );
+    assert_eq!(text["kind"], "text");
+    assert_eq!(text["text"], "Hello World");
+    assert_eq!(text["font_detail"]["embedded"], false);
+    assert_eq!(text["render_mode"], 0);
+    let path = h.ok(
+        "get_object",
+        json!({"doc": doc, "page": 1, "page_version": version, "index": 1}),
+    );
+    assert_eq!(path["paint"], "S");
+    assert_eq!(path["has_clip"], false);
+    // an old version: stale, and the error says what is current
+    let error = h.err(
+        "get_object",
+        json!({"doc": doc, "page": 1, "page_version": version + 1, "index": 2}),
+    );
+    assert_eq!(error["code"], "stale");
+    assert_eq!(error["retryable"], true);
+    assert_eq!(error["current_page_version"], version);
+    assert!(
+        error["hint"]
+            .as_str()
+            .expect("hint")
+            .contains("list_objects")
+    );
+    // no such object, no such page
+    assert_eq!(
+        h.err(
+            "get_object",
+            json!({"doc": doc, "page": 1, "page_version": version, "index": 99})
+        )["code"],
+        "not_found"
+    );
+    assert_eq!(
+        h.err(
+            "get_object",
+            json!({"doc": doc, "page": 3, "page_version": version, "index": 0})
+        )["code"],
+        "invalid_argument"
+    );
+}
+
+#[test]
+fn pages_count_from_one() {
+    let mut h = Harness::new("pages", false);
+    let doc = h.open("a.pdf", &two_pages());
+    for page in [0, 3] {
+        let error = h.err("list_objects", json!({"doc": doc, "page": page}));
+        assert_eq!(error["code"], "invalid_argument", "page {page}");
+    }
+    let second = h.ok("list_objects", json!({"doc": doc, "page": 2}));
+    assert_eq!(second["objects"][0]["text"], "Second page");
+}
+
+#[test]
+fn redact_replaces_text_by_its_hash() {
+    let mut h = Harness::new("redact", true);
+    let doc = h.open("a.pdf", &two_pages());
+    let result = h.call("list_objects", json!({"doc": doc, "page": 1}));
+    let whole = result.to_string();
+    assert!(!whole.contains("Hello World"), "{whole}");
+    let listed = &result["structuredContent"];
+    assert!(listed["objects"][2].get("text").is_none());
+    // SHA-256 of "Hello World"
+    assert_eq!(
+        listed["objects"][2]["text_sha256"],
+        "a591a6d40bf420404a011733cfb7b190d62c65bf0bcda32b57b277d9ad9f146e"
+    );
+    let info = h.call("document_info", json!({"doc": doc}));
+    assert!(!info.to_string().contains("Secret Title"));
+    assert!(info["structuredContent"]["info"]["title"]["text_sha256"].is_string());
+    let detail = h.call(
+        "get_object",
+        json!({"doc": doc, "page": 1, "page_version": 0, "index": 2}),
+    );
+    assert!(!detail.to_string().contains("Hello World"));
+}
+
+// --------------------------------------------------------------------- find
+
+#[test]
+fn find_text_finds_hits_on_the_right_pages() {
+    pdfium!();
+    let mut h = Harness::new("find", false);
+    let doc = h.open("a.pdf", &two_pages());
+    let hits = h.ok("find_text", json!({"doc": doc, "query": "hello"}));
+    assert_eq!(hits["hits"].as_array().map(Vec::len), Some(1));
+    assert_eq!(hits["hits"][0]["page"], 1);
+    let rect = &hits["hits"][0]["rects"][0];
+    assert!(rect["left_pt"].as_f64().expect("left") >= 19.0);
+    assert!(rect["bottom_pt"].as_f64().expect("bottom") > 60.0);
+    // case matters on request
+    let none = h.ok(
+        "find_text",
+        json!({"doc": doc, "query": "hello", "case": true}),
+    );
+    assert_eq!(none["hits"], json!([]));
+    // a regular expression over both pages, then only one of them
+    let both = h.ok(
+        "find_text",
+        json!({"doc": doc, "query": "o\\w+", "regex": true}),
+    );
+    assert!(both["hits"].as_array().map_or(0, Vec::len) >= 2);
+    let second = h.ok(
+        "find_text",
+        json!({"doc": doc, "query": "page", "pages": [2]}),
+    );
+    assert_eq!(second["hits"][0]["page"], 2);
+    let whole = h.ok(
+        "find_text",
+        json!({"doc": doc, "query": "Hell", "whole_word": true}),
+    );
+    assert_eq!(whole["hits"], json!([]));
+    // bad queries
+    assert_eq!(
+        h.err(
+            "find_text",
+            json!({"doc": doc, "query": "("  , "regex": true})
+        )["code"],
+        "invalid_argument"
+    );
+    assert_eq!(
+        h.err("find_text", json!({"doc": doc, "query": ""}))["code"],
+        "invalid_argument"
+    );
+    assert_eq!(
+        h.err("find_text", json!({"doc": doc, "query": "x", "pages": [9]}))["code"],
+        "invalid_argument"
+    );
+}
+
+// --------------------------------------------------------------------- pictures
+
+#[test]
+fn render_page_gives_a_png_of_the_right_size_and_colours() {
+    pdfium!();
+    let mut h = Harness::new("render", false);
+    let doc = h.open("a.pdf", &two_pages());
+    let result = h.call("render_page", json!({"doc": doc, "page": 1}));
+    let (width, height, pixels, alpha) = decode_picture(&result);
+    assert!(!alpha);
+    // 200 x 100 pt at the default 1.5 px/pt
+    assert_eq!((width, height), (300, 150));
+    // the red square (x 10..70 pt, y 10..50 pt from the bottom) is red, the corner white
+    let at = |x: usize, y: usize| {
+        let start = (y * width + x) * 3;
+        pixels[start..start + 3].to_vec()
+    };
+    assert_eq!(at(45, 100), vec![255, 0, 0]);
+    assert_eq!(at(290, 10), vec![255, 255, 255]);
+    let meta: Value =
+        serde_json::from_str(result["content"][1]["text"].as_str().expect("meta")).expect("JSON");
+    assert_eq!(meta["width_px"], 300);
+    assert_eq!(meta["page_version"], 0);
+    // a smaller max_px is obeyed
+    let small = h.call("render_page", json!({"doc": doc, "page": 1, "max_px": 50}));
+    let (width, height, _, _) = decode_picture(&small);
+    assert_eq!((width, height), (50, 25));
+    // bad numbers
+    for scale in [0.0, -1.0] {
+        assert_eq!(
+            h.err(
+                "render_page",
+                json!({"doc": doc, "page": 1, "scale": scale})
+            )["code"],
+            "invalid_argument"
+        );
+    }
+    assert_eq!(
+        h.err("render_page", json!({"doc": doc, "page": 1, "max_px": 0}))["code"],
+        "invalid_argument"
+    );
+}
+
+#[test]
+fn render_page_is_cut_down_to_4096_pixels() {
+    pdfium!();
+    let mut h = Harness::new("limit", false);
+    let made = h.ok("new_document", json!({"size": "A3", "pages": 1}));
+    let doc = made["doc"].as_u64().expect("doc");
+    // A3 is 841.89 x 1190.55 pt: at 10 px/pt that would be 11906 px high
+    let result = h.call("render_page", json!({"doc": doc, "page": 1, "scale": 10.0}));
+    let (width, height, _, _) = decode_picture(&result);
+    assert_eq!(height, 4096);
+    assert!(width < 4096 && width > 2800, "{width}");
+    let meta: Value =
+        serde_json::from_str(result["content"][1]["text"].as_str().expect("meta")).expect("JSON");
+    assert!(meta["scale"].as_f64().expect("scale") < 4.0);
+    // a max_px above the limit does not raise it
+    let again = h.call(
+        "render_page",
+        json!({"doc": doc, "page": 1, "scale": 10.0, "max_px": 4096}),
+    );
+    assert_eq!(decode_picture(&again).1, 4096);
+}
+
+#[test]
+fn render_object_cuts_the_object_out_on_a_see_through_ground() {
+    pdfium!();
+    let mut h = Harness::new("object", false);
+    let doc = h.open("a.pdf", &two_pages());
+    let result = h.call(
+        "render_object",
+        json!({"doc": doc, "page": 1, "page_version": 0, "index": 0, "scale": 2.0}),
+    );
+    let (width, height, pixels, alpha) = decode_picture(&result);
+    assert!(alpha);
+    // the 60 x 40 pt square, 2 px/pt, a little margin
+    assert!((120..=130).contains(&width), "{width}");
+    assert!((80..=90).contains(&height), "{height}");
+    let middle = ((height / 2) * width + width / 2) * 4;
+    assert_eq!(&pixels[middle..middle + 4], &[255, 0, 0, 255]);
+    let corner = &pixels[0..4];
+    assert_eq!(corner[3], 0, "the ground is see-through");
+    let error = h.err(
+        "render_object",
+        json!({"doc": doc, "page": 1, "page_version": 5, "index": 0}),
+    );
+    assert_eq!(error["code"], "stale");
+    assert_eq!(
+        h.err(
+            "render_object",
+            json!({"doc": doc, "page": 1, "page_version": 0, "index": 40})
+        )["code"],
+        "not_found"
+    );
+}
+
+// --------------------------------------------------------------------- hostile input
+
+#[test]
+fn damaged_files_give_errors_and_the_server_goes_on() {
+    let mut h = Harness::new("hostile", false);
+    for (name, bytes) in [
+        ("empty.pdf", Vec::new()),
+        ("text.pdf", b"this is not a pdf".to_vec()),
+        ("head.pdf", b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog".to_vec()),
+        ("noise.pdf", (0..=255u8).cycle().take(5000).collect()),
+    ] {
+        h.write(name, &bytes);
+        let error = h.err("open_document", json!({"path": name}));
+        assert!(
+            ["pdf_error", "not_found"].contains(&error["code"].as_str().unwrap_or_default()),
+            "{name}: {error}"
+        );
+    }
+    // still alive, and a good file still opens
+    h.open("good.pdf", &two_pages());
+    assert_eq!(
+        h.ok("list_documents", json!({}))["documents"]
+            .as_array()
+            .map(Vec::len),
+        Some(1)
+    );
+}
+
+#[test]
+fn a_page_with_a_broken_content_stream_does_not_crash_anything() {
+    let mut h = Harness::new("broken", false);
+    let junk = "BT BT (((( Tj ET q q q Q Q Q Q Q 1 2 re ] >> << /F9 99 Tf <zz> TJ\n\x00\x01 Do";
+    let doc = h.open("junk.pdf", &pdf_of(&[junk, PAGE_TWO]));
+    let listed = h.call("list_objects", json!({"doc": doc, "page": 1}));
+    assert!(listed.get("isError").is_none(), "{listed}");
+    // whatever it found, the second page is fine and the rest of the tools answer
+    let second = h.ok("list_objects", json!({"doc": doc, "page": 2}));
+    assert_eq!(second["objects"][0]["text"], "Second page");
+    h.ok("document_info", json!({"doc": doc}));
+    if renderer_available() {
+        let picture = h.call("render_page", json!({"doc": doc, "page": 1}));
+        assert!(picture.get("isError").is_none(), "{picture}");
+        h.ok("find_text", json!({"doc": doc, "query": "x"}));
+    }
+}

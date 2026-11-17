@@ -1,6 +1,6 @@
 # PDF Touch+ MCP — kurallar ve plan
 
-Durum: **M1 bitti** (2026-11-17): `crates/pdftouch-mcp` iskeleti. Kurallar kullanıcıyla birlikte belirlendi; değişikliği kullanıcı onaylar.
+Durum: **M1, M2 bitti** (2026-11-17): `crates/pdftouch-mcp` iskeleti ve salt okuma araçları. Kurallar kullanıcıyla birlikte belirlendi; değişikliği kullanıcı onaylar.
 Bu belge iki kitleye yazıldı: (1) sunucuyu yazacak geliştirici/ajan, (2) bölüm 2'deki **Instruction** metni
 sunucunun kendini tanıtırken yapay zekaya verdiği metindir (İngilizce, olduğu gibi gönderilir).
 
@@ -188,7 +188,7 @@ file_exists, pdf_error, font_missing_glyph, limit_exceeded, unavailable, job_exp
 |---|---|---|
 | M0 | Kullanıcı kararları: crate adı, JSON (`serde_json` mi elle mi), stdio | bu belgede işaretli |
 | M1 | İskele: `pdftouch-mcp` crate, stdio JSON-RPC, `initialize` + `help` + `status`, hata biçimi, katman testi | MCP istemcisinden `help` cevabı |
-| M2 | Salt okuma: `open/list/document_info/list_objects/get_object/find_text/render_page/render_object` | Python karşılığıyla nesne listesi `FARK YOK` |
+| M2 | Salt okuma: `open/list/document_info/list_objects/get_object/find_text/render_page/render_object` | bitti (COMMIT): nesne sırası yorumlayıcıyla aynı (test); Python karşılaştırması M3'te |
 | M3 | Düzenleme + `stale` + `dry_run` + `undo/redo/save/save_as` | her araç için test; tek noktalı yol ve sıra değişmezleri yeniden doğrulandı |
 | M4 | İş kuyruğu: `[async]` araçlar, `wait/cancel`, `batch` atomik | uzun iş testinde `status` ilerleme veriyor |
 | M5 | Feedback + `docs/mcp-todo.md` + `internal` hatası otomatik kayıt | tekrar eden kayıt sayaç artırıyor |

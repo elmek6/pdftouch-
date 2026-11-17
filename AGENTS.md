@@ -40,7 +40,7 @@ eklemek kullanıcı kararıdır ve ekleyen kişi test dosyasındaki katman tablo
 | L2 | `pdftouch-doc` | belge katmanı: sayfa işlemleri, geri alma, sürüm sayaçları | `lopdf` |
 | L3 | `pdftouch-pdfium` | PDFium render (`Viewer` trait'ini doldurur), arama | `pdfium-render`, `regex` |
 | L4 | `pdftouch-app` | arayüz: yalnızca burası Slint bilir | `slint` (+ `slint-build`), `rfd`, `clipboard-win`, `windows-sys`, `png`, `winresource` (yalnızca build.rs: exe ikonu) |
-| L4 | `pdftouch-mcp` | MCP sunucusu (stdio JSON-RPC); Slint/rfd/winit bilmez | `serde`, `serde_json` (yalnızca bu crate) |
+| L4 | `pdftouch-mcp` | MCP sunucusu (stdio JSON-RPC); Slint/rfd/winit bilmez | `serde`, `serde_json`, `sha2` (yalnızca bu crate), `png` |
 
 Kurallar:
 - **Arayüz kütüphanesi (`slint`, `winit`, `rfd`; eskiden `eframe`/`egui`) yalnızca L4'te.**

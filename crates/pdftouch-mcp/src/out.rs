@@ -1,0 +1,275 @@
+//! What the read tools answer: typed structs, turned into JSON only at the edge.
+//!
+//! Units are in the field names (`x_pt`, `width_mm`); colours are `[r, g, b]` in 0..1; pages are
+//! counted from 1.
+
+use serde::{Deserialize, Serialize};
+
+use crate::args::{KindName, RectPt};
+
+/// A piece of document text, or (with `--redact`) only its SHA-256.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Shown {
+    /// The text itself; absent when redacted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// SHA-256 of the UTF-8 text, lower-case hex; present only when redacted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_sha256: Option<String>,
+}
+
+/// The reply of `open_document`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Opened {
+    /// The document id.
+    pub doc: u64,
+    /// How many pages.
+    pub pages: usize,
+    /// Pages (from 1) whose objects cannot be addressed: shown blank and read-only.
+    pub read_only_pages: Vec<usize>,
+}
+
+/// One row of `list_documents`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DocumentRow {
+    /// The document id.
+    pub doc: u64,
+    /// The file name, or `Untitled.pdf`.
+    pub name: String,
+    /// The file the document was opened from, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// How many pages.
+    pub pages: usize,
+    /// Whether there are unsaved changes.
+    pub dirty: bool,
+}
+
+/// The reply of `list_documents`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DocumentList {
+    /// Open documents, in the order they were opened.
+    pub documents: Vec<DocumentRow>,
+}
+
+/// The size of one page as it is shown (rotation applied).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PageRow {
+    /// Page, counted from 1.
+    pub page: usize,
+    /// Displayed width.
+    pub width_mm: f64,
+    /// Displayed height.
+    pub height_mm: f64,
+    /// `/Rotate` of the page.
+    pub rotation_deg: i64,
+    /// Whether the objects of this page can be addressed.
+    pub editable: bool,
+}
+
+/// Document information fields; empty ones are left out.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct InfoFields {
+    /// `/Title`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<Shown>,
+    /// `/Author`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<Shown>,
+    /// `/Subject`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<Shown>,
+    /// `/Keywords`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keywords: Option<Shown>,
+    /// `/Producer`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub producer: Option<Shown>,
+    /// `/Creator`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub creator: Option<Shown>,
+}
+
+/// The reply of `document_info`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DocumentDetail {
+    /// The document id.
+    pub doc: u64,
+    /// The file name, or `Untitled.pdf`.
+    pub name: String,
+    /// How many pages.
+    pub pages: usize,
+    /// Bumped by every page operation; all object addresses die with it.
+    pub epoch: u64,
+    /// Whether there are unsaved changes.
+    pub dirty: bool,
+    /// The information fields.
+    pub info: InfoFields,
+    /// Every page, with its size.
+    pub page_sizes: Vec<PageRow>,
+}
+
+/// A colour, red green blue, 0..1.
+pub type Colour = [f64; 3];
+
+/// A font as a text object uses it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FontView {
+    /// `/BaseFont`, subset prefix included.
+    pub name: String,
+    /// The size in points.
+    pub size_pt: f64,
+}
+
+/// One object of a page, as `list_objects` shows it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ObjectView {
+    /// Position in the visible object list (the PDFium index).
+    pub index: usize,
+    /// What it is.
+    pub kind: KindName,
+    /// The box PDFium gives it, in page space.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bbox: Option<RectPt>,
+    /// Placement `[a, b, c, d, e, f]` in page space.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matrix: Option<[f64; 6]>,
+    /// The fill colour of a text or path object, when it is a plain device colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<Colour>,
+    /// The stroke colour of a text or path object, when it is a plain device colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke: Option<Colour>,
+    /// Fill opacity, 0..1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opacity: Option<f64>,
+    /// The font of a text object.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<FontView>,
+    /// The text of a text object.
+    #[serde(default, flatten)]
+    pub text: Option<Shown>,
+}
+
+/// The reply of `list_objects`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ObjectList {
+    /// The version to put in the object addresses.
+    pub page_version: u64,
+    /// Whether the objects may be addressed (the interpreter and PDFium agree on them).
+    pub editable: bool,
+    /// Displayed page width.
+    pub width_pt: f64,
+    /// Displayed page height.
+    pub height_pt: f64,
+    /// The objects, in PDFium order.
+    pub objects: Vec<ObjectView>,
+}
+
+/// The image facts of an image object.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageView {
+    /// Pixel width.
+    pub width_px: i64,
+    /// Pixel height.
+    pub height_px: i64,
+    /// Colour space.
+    pub colorspace: String,
+    /// Bits per component.
+    pub bits_per_component: i64,
+    /// Compression.
+    pub filter: String,
+    /// A stencil mask.
+    pub mask: bool,
+}
+
+/// The font facts of a text object, beyond name and size.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FontDetail {
+    /// A font program is embedded.
+    pub embedded: bool,
+    /// The name carries a subset prefix: only some characters can be typed.
+    pub subset: bool,
+    /// A composite (Type0) font.
+    pub composite: bool,
+}
+
+/// The reply of `get_object`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ObjectDetail {
+    /// What `list_objects` shows.
+    #[serde(flatten)]
+    pub base: ObjectView,
+    /// The page version the answer is for.
+    pub page_version: u64,
+    /// How a path is painted (`S`, `f`, `B`, ...).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paint: Option<String>,
+    /// The line width of a path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_width_pt: Option<f64>,
+    /// A path that also clips.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub has_clip: Option<bool>,
+    /// Text render mode (`Tr`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub render_mode: Option<i64>,
+    /// Character spacing (`Tc`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub char_space_pt: Option<f64>,
+    /// Word spacing (`Tw`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub word_space_pt: Option<f64>,
+    /// Horizontal scaling (`Tz`), percent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hscale_percent: Option<f64>,
+    /// Text rise (`Ts`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rise_pt: Option<f64>,
+    /// More about the font of a text object.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_detail: Option<FontDetail>,
+    /// Image facts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<ImageView>,
+    /// The unit-space size of a form: its `/BBox`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub form_size_pt: Option<[f64; 2]>,
+    /// How many clipping paths are in effect.
+    pub clips: usize,
+}
+
+/// One hit of `find_text`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Hit {
+    /// Page, counted from 1.
+    pub page: usize,
+    /// The boxes of the line pieces the hit covers, in page space.
+    pub rects: Vec<RectPt>,
+}
+
+/// The reply of `find_text`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Hits {
+    /// The hits, by page and then position.
+    pub hits: Vec<Hit>,
+    /// More hits exist than were returned.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub truncated: bool,
+}
+
+/// What an image reply says next to the picture.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PictureMeta {
+    /// Picture width.
+    pub width_px: usize,
+    /// Picture height.
+    pub height_px: usize,
+    /// Pixels per point actually used (smaller than asked when the limit cut it down).
+    pub scale: f64,
+    /// The page version the picture shows.
+    pub page_version: u64,
+    /// For `render_object`: the box of the picture in page space.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<RectPt>,
+}

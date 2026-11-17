@@ -2,11 +2,33 @@
 //!
 //! JSON lives only at the edge: a request becomes a typed [`ToolCall`] at once, and replies are
 //! built from typed structs. The tool list (`tools/list`) and the dispatch both come from
-//! [`Tool::ALL`], so they cannot drift apart. See `docs/MCP.md`.
+//! [`Tool::ALL`], so they cannot drift apart. A new tool is added in three places together:
+//! [`Tool`] (name, description, schema), [`ToolCall`] (arguments) and [`Server::call`].
+//! See `docs/MCP.md`.
 
-use serde::de::DeserializeOwned;
+mod args;
+mod image;
+mod out;
+mod render;
+mod session;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+
+pub use args::{
+    Address, CloseArgs, DocArgs, FindArgs, KindName, ListObjectsArgs, NewArgs, OpenArgs, RectPt,
+    RenderObjectArgs, RenderPageArgs, SizeName, ToolCall,
+};
+pub use out::*;
+pub use session::{
+    Config, MAX_FILE_BYTES, MAX_HITS_TOTAL, MAX_NEW_PAGES, MAX_RENDER_PX, MAX_REPLY_BYTES, Session,
+    fit_scale, page_index, page_number, wire_version,
+};
+
+/// Whether `pdfium.dll` was found, so pages can be drawn and searched.
+pub fn renderer_available() -> bool {
+    render::library().is_some()
+}
 
 /// The MCP protocol version this server speaks.
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -82,16 +104,34 @@ pub struct ToolError {
     pub hint: String,
     /// Whether the same call may succeed later.
     pub retryable: bool,
+    /// For `stale`: the version the page has now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_page_version: Option<u64>,
 }
 
 impl ToolError {
-    fn new(code: ErrorCode, message: impl Into<String>, hint: impl Into<String>) -> Self {
+    pub(crate) fn new(
+        code: ErrorCode,
+        message: impl Into<String>,
+        hint: impl Into<String>,
+    ) -> Self {
         Self {
             code,
             message: message.into(),
             hint: hint.into(),
             retryable: false,
+            current_page_version: None,
         }
+    }
+
+    pub(crate) fn retryable(mut self) -> Self {
+        self.retryable = true;
+        self
+    }
+
+    pub(crate) fn at_version(mut self, version: u64) -> Self {
+        self.current_page_version = Some(version);
+        self
     }
 }
 
@@ -103,17 +143,60 @@ pub enum Tool {
     Help,
     /// `status(job?)`.
     Status,
+    /// `open_document(path, password?)`.
+    OpenDocument,
+    /// `new_document(size, pages)`.
+    NewDocument,
+    /// `list_documents()`.
+    ListDocuments,
+    /// `document_info(doc)`.
+    DocumentInfo,
+    /// `close_document(doc, discard?)`.
+    CloseDocument,
+    /// `list_objects(doc, page, kinds?, in_rect?)`.
+    ListObjects,
+    /// `get_object(doc, page, page_version, index)`.
+    GetObject,
+    /// `find_text(doc, query, ...)`.
+    FindText,
+    /// `render_page(doc, page, scale?, max_px?)`.
+    RenderPage,
+    /// `render_object(doc, page, page_version, index, scale?)`.
+    RenderObject,
 }
 
 impl Tool {
     /// All tools, in the order of `tools/list`.
-    pub const ALL: &[Tool] = &[Tool::Help, Tool::Status];
+    pub const ALL: &[Tool] = &[
+        Tool::Help,
+        Tool::Status,
+        Tool::OpenDocument,
+        Tool::NewDocument,
+        Tool::ListDocuments,
+        Tool::DocumentInfo,
+        Tool::CloseDocument,
+        Tool::ListObjects,
+        Tool::GetObject,
+        Tool::FindText,
+        Tool::RenderPage,
+        Tool::RenderObject,
+    ];
 
     /// The wire name.
     pub fn name(self) -> &'static str {
         match self {
             Self::Help => "help",
             Self::Status => "status",
+            Self::OpenDocument => "open_document",
+            Self::NewDocument => "new_document",
+            Self::ListDocuments => "list_documents",
+            Self::DocumentInfo => "document_info",
+            Self::CloseDocument => "close_document",
+            Self::ListObjects => "list_objects",
+            Self::GetObject => "get_object",
+            Self::FindText => "find_text",
+            Self::RenderPage => "render_page",
+            Self::RenderObject => "render_object",
         }
     }
 
@@ -121,16 +204,50 @@ impl Tool {
     pub fn description(self) -> &'static str {
         match self {
             Self::Help => {
-                "Explain the server. topic: overview (default), addressing, async, errors, feedback."
+                "Explain the server. topic: overview (default), addressing, files, async, errors, feedback."
             }
             Self::Status => {
                 "What the server is doing: busy flag, jobs, and what it waits for. With job: that job's state."
+            }
+            Self::OpenDocument => {
+                "Open a PDF below a --root folder. Returns {doc, pages, read_only_pages[]} (pages from 1; read-only pages are shown blank and their objects cannot be addressed). Opening the same file again returns the same doc."
+            }
+            Self::NewDocument => {
+                "Make a new document of empty portrait pages (size A3, A4, A5, B5, Letter, Legal; pages 1..1000). It counts as unsaved."
+            }
+            Self::ListDocuments => "List the open documents: {doc, name, path, pages, dirty}.",
+            Self::DocumentInfo => {
+                "Information fields, epoch, dirty flag and the size of every page (mm, as shown) of a document."
+            }
+            Self::CloseDocument => {
+                "Close a document. Fails with unsaved when it has unsaved changes, unless discard is true."
+            }
+            Self::ListObjects => {
+                "List the visible objects of a page in PDFium order: index, kind, bbox (page space, pt, origin bottom-left), matrix, fill/stroke [r,g,b] 0..1, opacity, font, text. Returns page_version for addressing. editable:false means the page is read-only. kinds and in_rect filter."
+            }
+            Self::GetObject => {
+                "Full detail of one object, by {doc, page, page_version, index}. A page_version that is no longer current gives stale."
+            }
+            Self::FindText => {
+                "Find text on all pages or on pages (from 1). Returns hits {page, rects[]} in page space (pt). regex, case and whole_word change how query is read."
+            }
+            Self::RenderPage => {
+                "Draw a page as a PNG image. scale is pixels per point (default 1.5); the longest side is at most 4096 px (or max_px): a larger request is scaled down, not refused."
+            }
+            Self::RenderObject => {
+                "Draw one object alone on a see-through ground as a PNG image, cut to its box. Same size limits as render_page. Needs a current page_version."
             }
         }
     }
 
     /// The JSON schema of the arguments.
     pub fn input_schema(self) -> Value {
+        let doc = json!({"type": "integer", "minimum": 1, "description": "document id"});
+        let page = json!({"type": "integer", "minimum": 1, "description": "page, counted from 1"});
+        let version = json!({"type": "integer", "minimum": 0, "description": "page_version from list_objects"});
+        let index = json!({"type": "integer", "minimum": 0, "description": "object index from list_objects"});
+        let scale =
+            json!({"type": "number", "exclusiveMinimum": 0, "description": "pixels per point"});
         match self {
             Self::Help => json!({
                 "type": "object",
@@ -142,10 +259,102 @@ impl Tool {
                 "properties": {"job": {"type": "integer", "minimum": 0}},
                 "additionalProperties": false
             }),
+            Self::OpenDocument => json!({
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "file below a --root folder; relative paths start at the first one"},
+                    "password": {"type": "string"}
+                },
+                "required": ["path"],
+                "additionalProperties": false
+            }),
+            Self::NewDocument => json!({
+                "type": "object",
+                "properties": {
+                    "size": {"type": "string", "enum": SizeName::NAMES},
+                    "pages": {"type": "integer", "minimum": 1, "maximum": MAX_NEW_PAGES}
+                },
+                "required": ["size", "pages"],
+                "additionalProperties": false
+            }),
+            Self::ListDocuments => json!({
+                "type": "object", "properties": {}, "additionalProperties": false
+            }),
+            Self::DocumentInfo => json!({
+                "type": "object",
+                "properties": {"doc": doc},
+                "required": ["doc"],
+                "additionalProperties": false
+            }),
+            Self::CloseDocument => json!({
+                "type": "object",
+                "properties": {"doc": doc, "discard": {"type": "boolean"}},
+                "required": ["doc"],
+                "additionalProperties": false
+            }),
+            Self::ListObjects => json!({
+                "type": "object",
+                "properties": {
+                    "doc": doc,
+                    "page": page,
+                    "kinds": {"type": "array", "items": {"type": "string", "enum": KindName::NAMES}},
+                    "in_rect": {
+                        "type": "object",
+                        "description": "page space, points, origin bottom-left; objects whose box touches it",
+                        "properties": {
+                            "left_pt": {"type": "number"}, "bottom_pt": {"type": "number"},
+                            "right_pt": {"type": "number"}, "top_pt": {"type": "number"}
+                        },
+                        "required": ["left_pt", "bottom_pt", "right_pt", "top_pt"],
+                        "additionalProperties": false
+                    }
+                },
+                "required": ["doc", "page"],
+                "additionalProperties": false
+            }),
+            Self::GetObject => json!({
+                "type": "object",
+                "properties": {"doc": doc, "page": page, "page_version": version, "index": index},
+                "required": ["doc", "page", "page_version", "index"],
+                "additionalProperties": false
+            }),
+            Self::FindText => json!({
+                "type": "object",
+                "properties": {
+                    "doc": doc,
+                    "query": {"type": "string", "minLength": 1},
+                    "regex": {"type": "boolean"},
+                    "case": {"type": "boolean", "description": "letter case matters"},
+                    "whole_word": {"type": "boolean"},
+                    "pages": {"type": "array", "items": {"type": "integer", "minimum": 1}}
+                },
+                "required": ["doc", "query"],
+                "additionalProperties": false
+            }),
+            Self::RenderPage => json!({
+                "type": "object",
+                "properties": {
+                    "doc": doc,
+                    "page": page,
+                    "scale": scale,
+                    "max_px": {"type": "integer", "minimum": 1, "maximum": MAX_RENDER_PX}
+                },
+                "required": ["doc", "page"],
+                "additionalProperties": false
+            }),
+            Self::RenderObject => json!({
+                "type": "object",
+                "properties": {
+                    "doc": doc, "page": page, "page_version": version, "index": index,
+                    "scale": scale
+                },
+                "required": ["doc", "page", "page_version", "index"],
+                "additionalProperties": false
+            }),
         }
     }
 
-    fn from_name(name: &str) -> Option<Tool> {
+    pub(crate) fn from_name(name: &str) -> Option<Tool> {
         Self::ALL.iter().copied().find(|tool| tool.name() == name)
     }
 }
@@ -158,6 +367,7 @@ pub enum HelpTopic {
     #[default]
     Overview,
     Addressing,
+    Files,
     Async,
     Errors,
     Feedback,
@@ -165,7 +375,14 @@ pub enum HelpTopic {
 
 impl HelpTopic {
     /// Wire names, for the schema.
-    pub const NAMES: &[&str] = &["overview", "addressing", "async", "errors", "feedback"];
+    pub const NAMES: &[&str] = &[
+        "overview",
+        "addressing",
+        "files",
+        "async",
+        "errors",
+        "feedback",
+    ];
 
     fn text(self) -> String {
         match self {
@@ -177,10 +394,20 @@ impl HelpTopic {
                 text
             }
             Self::Addressing => "An object is addressed by {doc, page, page_version, index}. \
-                Get them from list_objects. Objects are listed in PDFium order. If the page changed \
-                since, the call fails with \"stale\" and carries the current page_version: list again. \
-                After a page operation (insert, delete, move, rotate) every address is stale. \
-                Units: positions in pt, page sizes in mm, colours [r,g,b] 0..1, angles in degrees."
+                Get them from list_objects. Pages count from 1. Objects are listed in PDFium order. \
+                If the page changed since, the call fails with \"stale\" and carries \
+                current_page_version: list again. After a page operation (insert, delete, move, \
+                rotate) every address is stale. Units: positions in pt (page space: PDF user \
+                space, origin bottom-left), page sizes in mm, colours [r,g,b] 0..1, angles in \
+                degrees. A page with editable:false (or listed in read_only_pages) cannot be \
+                edited: PDFium and the interpreter disagree about its objects."
+                .to_string(),
+            Self::Files => "The server reads only below the --root folders it was started with \
+                (several are allowed; relative paths start at the first). Anything else is \
+                path_outside_root. Without --root no file can be opened. With --redact, document \
+                text (object text, information fields) is replaced by its SHA-256 (text_sha256). \
+                Pictures are PNG, longest side at most 4096 px; replies over 8 MB give \
+                limit_exceeded. Without pdfium.dll, render and find give unavailable."
                 .to_string(),
             Self::Async => "Work expected to take over a second (many pages, big batch, export, \
                 print) returns {job} at once. JobState: queued, running, done, failed, cancelled. \
@@ -202,69 +429,6 @@ impl HelpTopic {
                 .to_string(),
         }
     }
-}
-
-/// Arguments of `help`.
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct HelpArgs {
-    #[serde(default)]
-    topic: Option<HelpTopic>,
-}
-
-/// Arguments of `status`.
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct StatusArgs {
-    #[serde(default)]
-    job: Option<u64>,
-}
-
-/// A tool call, typed at the edge.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ToolCall {
-    /// `help(topic)`.
-    Help {
-        /// The topic, overview when absent.
-        topic: HelpTopic,
-    },
-    /// `status(job?)`.
-    Status {
-        /// One job, or the whole server.
-        job: Option<u64>,
-    },
-}
-
-impl ToolCall {
-    /// Parses `name` + `arguments` into a typed call.
-    pub fn parse(name: &str, arguments: Option<Value>) -> Result<ToolCall, ToolError> {
-        let tool = Tool::from_name(name).ok_or_else(|| {
-            ToolError::new(
-                ErrorCode::NotFound,
-                format!("no tool named {name:?}"),
-                "call tools/list or help()",
-            )
-        })?;
-        let arguments = arguments.unwrap_or_else(|| json!({}));
-        Ok(match tool {
-            Tool::Help => ToolCall::Help {
-                topic: args::<HelpArgs>(tool, arguments)?.topic.unwrap_or_default(),
-            },
-            Tool::Status => ToolCall::Status {
-                job: args::<StatusArgs>(tool, arguments)?.job,
-            },
-        })
-    }
-}
-
-fn args<T: DeserializeOwned>(tool: Tool, arguments: Value) -> Result<T, ToolError> {
-    serde_json::from_value(arguments).map_err(|error| {
-        ToolError::new(
-            ErrorCode::InvalidArgument,
-            format!("bad arguments for {}: {error}", tool.name()),
-            "see the tool's input schema in tools/list",
-        )
-    })
 }
 
 /// What `status()` waits for.
@@ -297,18 +461,34 @@ pub enum ToolOutput {
     Text(String),
     /// Structured data, sent as JSON text.
     Data(Value),
+    /// A PNG picture, with a JSON text next to it that says what it shows.
+    Image {
+        /// The PNG file.
+        png: Vec<u8>,
+        /// Size, scale and page version of the picture.
+        meta: Value,
+    },
 }
 
-/// Server state. Empty in M1; documents and jobs come later.
-#[derive(Debug, Default)]
+/// The server: its documents and what it was started with.
+#[derive(Default)]
 pub struct Server {
     initialized: bool,
+    session: Session,
 }
 
 impl Server {
-    /// A fresh server.
+    /// A fresh server that may open no file (no `--root`).
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A fresh server with its folders and redaction setting.
+    pub fn with_config(config: Config) -> Self {
+        Self {
+            initialized: false,
+            session: Session::new(config),
+        }
     }
 
     /// Whether the client sent `notifications/initialized`.
@@ -341,6 +521,16 @@ impl Server {
                         )
                     })
             }
+            ToolCall::OpenDocument(args) => self.session.open_document(args),
+            ToolCall::NewDocument(args) => self.session.new_document(args),
+            ToolCall::ListDocuments => self.session.list_documents(),
+            ToolCall::DocumentInfo(args) => self.session.document_info(args),
+            ToolCall::CloseDocument(args) => self.session.close_document(args),
+            ToolCall::ListObjects(args) => self.session.list_objects(args),
+            ToolCall::GetObject(address) => self.session.get_object(address),
+            ToolCall::FindText(args) => self.session.find_text(args),
+            ToolCall::RenderPage(args) => self.session.render_page(args),
+            ToolCall::RenderObject(args) => self.session.render_object(args),
         }
     }
 }
@@ -395,19 +585,56 @@ fn result_reply(id: Value, result: Value) -> String {
     json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string()
 }
 
+fn error_result(error: &ToolError) -> Value {
+    let text = serde_json::to_string(error).unwrap_or_else(|_| String::from("{}"));
+    json!({"content": [{"type": "text", "text": text}], "isError": true})
+}
+
+fn too_big(what: &str, bytes: usize) -> ToolError {
+    ToolError::new(
+        ErrorCode::LimitExceeded,
+        format!("the reply would be {bytes} bytes ({what}); the limit is {MAX_REPLY_BYTES}"),
+        "ask for less: fewer pages, a filter (kinds, in_rect), a smaller scale or max_px",
+    )
+}
+
 fn tool_result(outcome: Result<ToolOutput, ToolError>) -> Value {
     match outcome {
         Ok(ToolOutput::Empty) => json!({"content": []}),
         Ok(ToolOutput::Text(text)) => json!({"content": [{"type": "text", "text": text}]}),
-        Ok(ToolOutput::Data(data)) => json!({
-            "content": [{"type": "text", "text": data.to_string()}],
-            "structuredContent": data
-        }),
-        Err(error) => {
-            let text = serde_json::to_string(&error).unwrap_or_else(|_| String::from("{}"));
-            json!({"content": [{"type": "text", "text": text}], "isError": true})
+        Ok(ToolOutput::Data(data)) => {
+            let text = data.to_string();
+            if text.len() > MAX_REPLY_BYTES {
+                return error_result(&too_big("data", text.len()));
+            }
+            json!({"content": [{"type": "text", "text": text}], "structuredContent": data})
         }
+        Ok(ToolOutput::Image { png, meta }) => {
+            let encoded = image::base64(&png);
+            if encoded.len() > MAX_REPLY_BYTES {
+                return error_result(&too_big("picture", encoded.len()));
+            }
+            json!({"content": [
+                {"type": "image", "data": encoded, "mimeType": "image/png"},
+                {"type": "text", "text": meta.to_string()}
+            ]})
+        }
+        Err(error) => error_result(&error),
     }
+}
+
+/// Runs a call; a panic inside (a bug, or a PDF no code was written for) becomes an
+/// `internal` error and the server goes on.
+fn guarded_call(server: &mut Server, call: ToolCall) -> Result<ToolOutput, ToolError> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| server.call(call))).unwrap_or_else(
+        |_| {
+            Err(ToolError::new(
+                ErrorCode::Internal,
+                "the tool failed unexpectedly",
+                "report with feedback; the server is still running",
+            ))
+        },
+    )
 }
 
 /// Handles one line of input; returns the reply line, or `None` for notifications and blanks.
@@ -482,10 +709,44 @@ pub fn handle_line(server: &mut Server, line: &str) -> Option<String> {
                         return Some(error_reply(id, RpcError::InvalidParams, &error.to_string()));
                     }
                 };
-            let outcome =
-                ToolCall::parse(&params.name, params.arguments).and_then(|call| server.call(call));
+            let outcome = ToolCall::parse(&params.name, params.arguments)
+                .and_then(|call| guarded_call(server, call));
             tool_result(outcome)
         }
     };
     Some(result_reply(id, result))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_matches_the_rfc_vectors() {
+        for (plain, coded) in [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg=="),
+            ("fooba", "Zm9vYmE="),
+            ("foobar", "Zm9vYmFy"),
+        ] {
+            assert_eq!(image::base64(plain.as_bytes()), coded);
+        }
+    }
+
+    #[test]
+    fn a_reply_over_the_limit_is_limit_exceeded() {
+        let big = Value::String("x".repeat(MAX_REPLY_BYTES + 1));
+        let result = tool_result(Ok(ToolOutput::Data(big)));
+        assert_eq!(result["isError"], true);
+        let text = result["content"][0]["text"].as_str().unwrap_or_default();
+        assert!(text.contains("limit_exceeded"));
+        let image = tool_result(Ok(ToolOutput::Image {
+            png: vec![0; MAX_REPLY_BYTES],
+            meta: json!({}),
+        }));
+        assert_eq!(image["isError"], true);
+    }
 }
