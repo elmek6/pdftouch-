@@ -37,13 +37,6 @@ const MAX_COORD: f64 = 1.0e7;
 /// The largest page a page tool may make, in points (the PDF limit of 200 inches).
 const MAX_PAGE_PT: f64 = 14_400.0;
 
-/// What `history` tells about one document: one label per step of the undo stack.
-#[derive(Debug, Clone, Default)]
-pub(super) struct Journal {
-    pub(super) done: Vec<String>,
-    pub(super) undone: Vec<String>,
-}
-
 // ------------------------------------------------------------------ errors
 
 /// A failed edit as a tool error.
@@ -252,21 +245,21 @@ impl Session {
         }
     }
 
-    /// Notes a new step of the undo stack, if the change made one.
+    /// Names the step the tool just made after the tool (a step made by the assistant that has
+    /// only its default label; a call that made no step leaves the stack alone).
     fn note(&mut self, tool: Tool, doc_id: u64, page: Option<usize>) {
-        let Some(depth) = self.docs.get(&doc_id).map(Document::undo_depth) else {
+        let Some(doc) = self.docs.get_mut(doc_id) else {
             return;
         };
-        let journal = self.journals.entry(doc_id).or_default();
-        if depth > journal.done.len() {
+        if doc
+            .last_step()
+            .is_some_and(|note| note.by == pdftouch_doc::Author::Ai && !note.named)
+        {
             let label = match page {
                 Some(page) => format!("{} page {}", tool.name(), page_number(page)),
                 None => tool.name().to_owned(),
             };
-            while journal.done.len() < depth {
-                journal.done.push(label.clone());
-            }
-            journal.undone.clear();
+            doc.name_last_step(label);
         }
     }
 
@@ -924,15 +917,6 @@ impl Session {
             page_version: wire_version(doc.page_version(page)),
             epoch: doc.epoch(),
         };
-        let journal = self.journals.entry(doc_id).or_default();
-        let unknown = || String::from("step");
-        if undo {
-            let label = journal.done.pop().unwrap_or_else(unknown);
-            journal.undone.push(label);
-        } else {
-            let label = journal.undone.pop().unwrap_or_else(unknown);
-            journal.done.push(label);
-        }
         data(&reply)
     }
 
@@ -946,30 +930,24 @@ impl Session {
         self.step(args.doc, false)
     }
 
-    /// `history`.
+    /// `history`: the one undo stack of the document, the user's steps and the assistant's.
     pub fn history(&mut self, args: DocArgs) -> Result<ToolOutput, ToolError> {
-        self.doc_mut(args.doc)?;
-        let empty = Journal::default();
-        let journal = self.journals.get(&args.doc).unwrap_or(&empty);
-        let step = |index: usize, label: &String| HistoryStep {
+        let doc = self.doc_mut(args.doc)?;
+        let (done, undone) = doc.history();
+        let step = |index: usize, note: &pdftouch_doc::Note| HistoryStep {
             step: index + 1,
-            by: Author::Ai,
-            label: label.clone(),
+            by: match note.by {
+                pdftouch_doc::Author::User => Author::User,
+                pdftouch_doc::Author::Ai => Author::Ai,
+            },
+            label: note.label.clone(),
         };
-        data(&History {
-            steps: journal
-                .done
-                .iter()
-                .enumerate()
-                .map(|(i, l)| step(i, l))
-                .collect(),
-            redo: journal
-                .undone
-                .iter()
-                .rev()
-                .enumerate()
-                .map(|(i, l)| step(journal.done.len() + i, l))
-                .collect(),
-        })
+        let steps: Vec<HistoryStep> = done.iter().enumerate().map(|(i, n)| step(i, n)).collect();
+        let redo = undone
+            .iter()
+            .enumerate()
+            .map(|(i, n)| step(steps.len() + i, n))
+            .collect();
+        data(&History { steps, redo })
     }
 }

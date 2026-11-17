@@ -11,7 +11,7 @@ mod files;
 
 pub(crate) use batch::BatchRun;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use pdftouch_core::editor::{PageModel, Rgb};
@@ -19,9 +19,9 @@ use pdftouch_core::interpreter::{PageObject, Resources};
 use pdftouch_core::kinds::Kind;
 use pdftouch_core::objinfo::{base_size, image_info};
 use pdftouch_core::pagerange::InfoField;
-use pdftouch_doc::{Document, PageVersion};
+use pdftouch_doc::{Author, Document, PageVersion};
+use pdftouch_pdf::FileError;
 use pdftouch_pdf::pages::BlankPage;
-use pdftouch_pdf::{FileError, PdfWorkspace};
 use pdftouch_pdfium::{FindOptions, FindPattern, PageLayout};
 use serde::Serialize;
 use serde_json::Value;
@@ -37,6 +37,7 @@ use crate::out::{
     InfoFields, ObjectDetail, ObjectList, ObjectView, Opened, PageRow, PictureMeta, Shown,
 };
 use crate::render::Render;
+use crate::store::{DocStore, OwnedDocs};
 use crate::{ErrorCode, ToolError, ToolOutput};
 
 /// The longest side of a rendered picture, in pixels. A larger request is scaled down.
@@ -64,6 +65,9 @@ pub struct Config {
     /// `--allow-write`: the operator lets the tools write files (`save`, `save_as`,
     /// `export_pages`). Without it they answer `denied_by_user`.
     pub allow_write: bool,
+    /// Whether the server answers the open window (`--live` through the pipe): writing asks
+    /// the user in the window instead of reading `allow_write`.
+    pub live: bool,
     /// `--feedback <file>`: where feedback records are kept (not tied to `--root`; the one file
     /// the server may append to without `--allow-write`). Without it they stay in memory.
     pub feedback: Option<PathBuf>,
@@ -85,6 +89,7 @@ impl Config {
             roots: canonical,
             redact,
             allow_write: false,
+            live: false,
             feedback: None,
         })
     }
@@ -93,6 +98,13 @@ impl Config {
     #[must_use]
     pub fn allowing_write(mut self, allow: bool) -> Self {
         self.allow_write = allow;
+        self
+    }
+
+    /// The same configuration for live mode (the window's server).
+    #[must_use]
+    pub fn living(mut self, live: bool) -> Self {
+        self.live = live;
         self
     }
 
@@ -107,10 +119,7 @@ impl Config {
 /// The open documents.
 pub struct Session {
     config: Config,
-    workspace: PdfWorkspace,
-    docs: BTreeMap<u64, Document<Render>>,
-    journals: BTreeMap<u64, edit::Journal>,
-    next_doc: u64,
+    docs: Box<dyn DocStore>,
     /// The fonts of the Windows font folder, read once when `add_text` first needs them.
     installed_fonts: std::cell::OnceCell<Vec<pdftouch_core::truetype::FaceInfo>>,
 }
@@ -332,29 +341,38 @@ impl Session {
     pub fn new(config: Config) -> Self {
         Self {
             config,
-            workspace: PdfWorkspace::new(),
-            docs: BTreeMap::new(),
-            journals: BTreeMap::new(),
-            next_doc: 1,
+            docs: Box::new(OwnedDocs::default()),
             installed_fonts: std::cell::OnceCell::new(),
         }
     }
 
+    /// Put another store in place (live mode lends the window's tabs for one call) and give
+    /// back the one that was there.
+    pub fn lend_store(&mut self, store: Box<dyn DocStore>) -> Box<dyn DocStore> {
+        std::mem::replace(&mut self.docs, store)
+    }
+
+    /// Whether the server answers the window (live mode).
+    pub fn live(&self) -> bool {
+        self.config.live
+    }
+
+    /// A document, to be read or changed by the assistant: steps it makes are marked `ai`.
     fn doc_mut(&mut self, id: u64) -> Result<&mut Document<Render>, ToolError> {
-        self.docs.get_mut(&id).ok_or_else(|| {
+        let doc = self.docs.get_mut(id).ok_or_else(|| {
             ToolError::new(
                 ErrorCode::NotFound,
                 format!("no open document {id}"),
                 "call list_documents, or open_document",
             )
-        })
+        })?;
+        doc.set_author(Author::Ai);
+        Ok(doc)
     }
 
-    fn add(&mut self, document: Document<Render>) -> u64 {
-        let id = self.next_doc;
-        self.next_doc = self.next_doc.saturating_add(1);
-        self.docs.insert(id, document);
-        id
+    fn add(&mut self, mut document: Document<Render>) -> u64 {
+        document.set_author(Author::Ai);
+        self.docs.insert(document)
     }
 
     /// An address checked: the document, the page index inside, and the object index.
@@ -436,9 +454,9 @@ impl Session {
         let path = self.resolve(&args.path)?;
         if let Some(id) = self
             .docs
-            .iter()
-            .find(|(_, doc)| doc.path() == Some(path.as_path()))
-            .map(|(id, _)| *id)
+            .ids()
+            .into_iter()
+            .find(|id| self.docs.get(*id).and_then(Document::path) == Some(path.as_path()))
         {
             return self.opened(id);
         }
@@ -463,7 +481,7 @@ impl Session {
         })?;
         let password = args.password.unwrap_or_default();
         let document = Document::open_path_with(
-            &self.workspace,
+            self.docs.workspace(),
             &path,
             &password,
             Render::of(&bytes, &password),
@@ -502,7 +520,7 @@ impl Session {
             ));
         }
         let paper = args.size.size();
-        let mut document = Document::new_with(&self.workspace, paper, Render::Blind)
+        let mut document = Document::new_with(self.docs.workspace(), paper, Render::Blind)
             .map_err(|error| file_error(&error))?;
         let extra = usize::try_from(args.pages.saturating_sub(1)).unwrap_or(0);
         if extra > 0 {
@@ -521,9 +539,11 @@ impl Session {
     pub fn list_documents(&mut self) -> Result<ToolOutput, ToolError> {
         let documents = self
             .docs
-            .iter()
+            .ids()
+            .into_iter()
+            .filter_map(|id| Some((id, self.docs.get(id)?)))
             .map(|(id, doc)| DocumentRow {
-                doc: *id,
+                doc: id,
                 name: doc.name(),
                 path: doc.path().map(|path| path.display().to_string()),
                 pages: doc.page_count(),
@@ -584,8 +604,7 @@ impl Session {
                 "save it first, or call close_document with discard: true",
             ));
         }
-        self.docs.remove(&args.doc);
-        self.journals.remove(&args.doc);
+        self.docs.remove(args.doc);
         Ok(ToolOutput::Empty)
     }
 

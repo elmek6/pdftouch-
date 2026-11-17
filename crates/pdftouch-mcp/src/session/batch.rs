@@ -7,7 +7,6 @@
 
 use pdftouch_doc::Trial;
 
-use super::edit::Journal;
 use super::*;
 use crate::args::{BatchCall, ToolCall};
 use crate::out::BatchDone;
@@ -19,7 +18,6 @@ pub(crate) struct BatchRun {
     next: usize,
     outputs: Vec<Value>,
     trial: Option<Trial>,
-    journal: Journal,
     dry_run: bool,
     /// The epoch and page versions before the first step: an address that names them is
     /// brought up to date, as long as no page operation came in between.
@@ -43,14 +41,12 @@ impl Session {
             .collect();
         let epoch = doc.epoch();
         let trial = doc.begin_trial().map_err(|error| file_error(&error))?;
-        let journal = self.journals.get(&call.doc).cloned().unwrap_or_default();
         Ok(BatchRun {
             doc: call.doc,
             outputs: Vec::with_capacity(call.steps.len()),
             steps: call.steps,
             next: 0,
             trial: Some(trial),
-            journal,
             dry_run: call.dry_run,
             epoch,
             versions,
@@ -109,12 +105,11 @@ impl Session {
     /// Puts the document, its undo stack and its history back as before the batch.
     pub(crate) fn abandon_batch(&mut self, run: &mut BatchRun) {
         if let Some(trial) = run.trial.take()
-            && let Some(doc) = self.docs.get_mut(&run.doc)
+            && let Some(doc) = self.docs.get_mut(run.doc)
         {
             // a document that cannot be reloaded from its own bytes stays as it is
             let _ = doc.end_trial(trial);
         }
-        self.journals.insert(run.doc, run.journal.clone());
     }
 
     /// Ends a batch whose steps are all done: a dry run is taken back, a real one becomes one
@@ -124,15 +119,9 @@ impl Session {
             self.abandon_batch(run);
         } else if let Some(trial) = run.trial.take() {
             let doc = self.doc_mut(run.doc)?;
-            let kept = doc.keep_trial(trial).map_err(|error| file_error(&error))?;
-            let mut journal = run.journal.clone();
-            if kept {
-                journal
-                    .done
-                    .push(format!("batch: {} steps", run.steps.len()));
-                journal.undone.clear();
+            if doc.keep_trial(trial).map_err(|error| file_error(&error))? {
+                doc.name_last_step(format!("batch: {} steps", run.steps.len()));
             }
-            self.journals.insert(run.doc, journal);
         }
         data(&BatchDone {
             steps: std::mem::take(&mut run.outputs),

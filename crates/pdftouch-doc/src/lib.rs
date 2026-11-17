@@ -82,11 +82,45 @@ impl Snapshot {
     }
 }
 
+/// Who made a step of the undo stack: the person at the window or the assistant over MCP.
+///
+/// The two share one stack (`docs/MCP.md`, principle 12): either may take back any step.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum Author {
+    /// The person at the window (and every headless use that says nothing else).
+    #[default]
+    User,
+    /// The assistant, over MCP.
+    Ai,
+}
+
+/// What the history says about one step: who made it and in a few words what it was.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Note {
+    /// Who made the step.
+    pub by: Author,
+    /// A short label ("edit page 2", "page change", or what the caller named it).
+    pub label: String,
+    /// Whether the caller named it ([`Document::name_last_step`]); otherwise the label is the default.
+    pub named: bool,
+}
+
+impl Note {
+    fn new(by: Author, label: String) -> Self {
+        Self {
+            by,
+            label,
+            named: false,
+        }
+    }
+}
+
 /// One step of the undo stack: the state before a change and the state after it.
 #[derive(Debug, Clone, PartialEq)]
 struct Step {
     before: Snapshot,
     after: Snapshot,
+    note: Note,
 }
 
 /// The counters a render cache keys an entry by.
@@ -125,6 +159,8 @@ pub struct Document<V: Viewer = NoViewer> {
     editors: BTreeMap<usize, PageEditor<PageSurface>>,
     undo: Vec<Step>,
     redo: Vec<Step>,
+    /// Who the next steps are made by.
+    author: Author,
     viewer: V,
 }
 
@@ -201,6 +237,7 @@ impl<V: Viewer> Document<V> {
             editors: BTreeMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            author: Author::User,
             viewer,
         }
     }
@@ -325,7 +362,12 @@ impl<V: Viewer> Document<V> {
         if after == before {
             return Ok((value, false));
         }
-        self.undo.push(Step { before, after });
+        let note = Note::new(self.author, format!("edit page {}", page.saturating_add(1)));
+        self.undo.push(Step {
+            before,
+            after,
+            note,
+        });
         self.redo.clear();
         self.changed(Some(page))?;
         Ok((value, true))
@@ -413,6 +455,37 @@ impl<V: Viewer> Document<V> {
         self.redo.len()
     }
 
+    /// Who the steps made from now on are by.
+    pub fn author(&self) -> Author {
+        self.author
+    }
+
+    /// Say who the steps made from now on are by.
+    pub fn set_author(&mut self, author: Author) {
+        self.author = author;
+    }
+
+    /// Give the newest undo step a label of the caller's.
+    pub fn name_last_step(&mut self, label: impl Into<String>) {
+        if let Some(step) = self.undo.last_mut() {
+            step.note.label = label.into();
+            step.note.named = true;
+        }
+    }
+
+    /// What the history says about the newest undo step.
+    pub fn last_step(&self) -> Option<&Note> {
+        self.undo.last().map(|step| &step.note)
+    }
+
+    /// The undo stack, oldest first, and the redo stack, next to redo first.
+    pub fn history(&self) -> (Vec<&Note>, Vec<&Note>) {
+        (
+            self.undo.iter().map(|step| &step.note).collect(),
+            self.redo.iter().rev().map(|step| &step.note).collect(),
+        )
+    }
+
     /// Remember the whole document, to try a change and take it back with [`Self::end_trial`].
     pub fn begin_trial(&mut self) -> Result<Trial> {
         let data = self.to_bytes()?;
@@ -464,10 +537,12 @@ impl<V: Viewer> Document<V> {
                 .iter()
                 .all(|step| step.before.only_page() == Some(*page))
         });
+        let note = Note::new(self.author, format!("batch: {} steps", steps.len()));
         let merged = match one_page {
             Some(_) => Step {
                 before: first.before.clone(),
                 after: last.after.clone(),
+                note,
             },
             None => Step {
                 before: Snapshot::File {
@@ -478,6 +553,7 @@ impl<V: Viewer> Document<V> {
                     page: last.after.page(),
                     data: self.to_bytes()?,
                 },
+                note,
             },
         };
         self.undo.truncate(depth);
@@ -585,7 +661,12 @@ impl<V: Viewer> Document<V> {
         {
             return Ok(focus); // nothing changed: no undo step
         }
-        self.undo.push(Step { before, after });
+        let note = Note::new(self.author, "page change".to_owned());
+        self.undo.push(Step {
+            before,
+            after,
+            note,
+        });
         self.redo.clear();
         self.changed(None)?;
         Ok(focus)

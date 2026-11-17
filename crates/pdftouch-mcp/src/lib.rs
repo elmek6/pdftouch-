@@ -11,8 +11,9 @@ mod feedback;
 mod image;
 mod jobs;
 mod out;
-mod render;
+pub mod render;
 mod session;
+mod store;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -39,6 +40,7 @@ pub use session::{
     Config, MAX_FILE_BYTES, MAX_HITS_TOTAL, MAX_NEW_PAGES, MAX_RENDER_PX, MAX_REPLY_BYTES, Session,
     fit_scale, page_index, page_number, wire_version,
 };
+pub use store::{DocStore, OwnedDocs};
 
 /// Whether `pdfium.dll` was found, so pages can be drawn and searched.
 pub fn renderer_available() -> bool {
