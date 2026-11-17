@@ -5,7 +5,7 @@ bitmemiş işten devam et.» `.claude/CLAUDE.md` `AGENTS.md`'yi kendiliğinden y
 Okuma sırası: **AGENTS.md** (kurallar, katmanlar, 7 değişmez) → **bu dosya** →
 **tools/README.md** (doğrulama) → **avare.md** (paralel agent'lara verilebilecek açık işler).
 
-`docs/` yalnızca bu üç dosyayı tutar. Biten belgeler silindi, eski halleri `git log`'da:
+`docs/` bu üç dosyayı ve `docs/python-ekran/` görüntülerini tutar. Biten belgeler silindi, eski halleri `git log`'da:
 `RUST_GECIS.md` (2026-10-25), `SLINT_YAKINLIK.md` (2026-10-25), `SLINT_GECIS.md` (2026-10-26,
 S7'de buraya katıldı). Biten işin anlatısı burada **tek satır**,
 ayrıntısı commit mesajında ve testlerde.
@@ -62,9 +62,28 @@ durumda teslim et"); `slint-gecis` = Slint + egui yan yana, `slint-yakinlik` —
 
 ## Sıradaki adımlar
 
-Planlı iş kalmadı (2026-10-26). Yeni iş kullanıcıdan gelir; gelene kadar:
-1. "Gözle denenmedi" listesindeki parçalar kullanıcı kullandıkça kapanır.
-2. Eski yedek dallar (`slint-gecis`, `slint-yakinlik`, `s7-egui-sil`) silinmesi kullanıcı kararı.
+**Görünüm uyumu işi (kullanıcı isteği, 2026-11-14):** Rust arayüzü Python'a görsel olarak çok
+benzemeli; piksel piksel değil, **fark en çok %5**. Öncelik **Print penceresi** (önizleme dahil).
+Referans: `docs/python-ekran/` — Python sürümünün 60 görüntüsü (`view/` açılış kipi, `edit/` düzenleme
+kipi + bütün menüler, bağlam menüleri ve diyaloglar). Test PDF'i kodla üretildi, kişisel veri yok.
+Görüntüler Qt `QWidget.grab()` ile pencere açılmadan alındı (fare/klavye kullanılmaz). Dosya, renk ve
+sayfa ayarı diyalogları Windows'un kendisidir: Qt sürümü çizildi / sayfa ayarı yok.
+
+1. **Rust görüntüleri pencere açmadan üretiliyor** (`crates/pdftouch-app/tests/screens.rs`, `slintapp::Headless`; çıktı `$PDFTOUCH_SHOTS` ya da `target/tmp/rust-ekran`). Şimdilik ana pencere (view/edit) ve Print var; **menüler ve öteki diyaloglar eklenecek** (menüler `ContextMenuArea`, başsız açmanın yolu bulunacak). Python adlarıyla aynı dosya adları.
+2. **Yan yana karşılaştır, fark listesi çıkar:** Print penceresi (alan yerleşimi, Status/Type satırları,
+   grup kutuları, `Document:`/`Paper:` satırları, ölçü okları, gezinme), sonra menüler (sıra, ikon,
+   kısayol yazısı, ayırıcı), sonra diğer diyaloglar. Fark ölçütü: yerleşim ve boyut sapması en çok %5.
+3. **Print penceresini düzelt** (2026-11-17: alanlar Python gibi yan yana, kaydırma gitti; kalan: Status/Type satırları) (önce, en çok fark orada), her düzeltmeden sonra görüntüyü yeniden üret.
+4. **Menü davranışı:** menü açıkken başka başlığın üstüne gelince o menü açılsın (Windows gibi); Open
+   okunun Recent Files listesi fareyle üstünde durunca hemen açılsın. İlk deneme (`10b56db`, geri
+   alındı `b3d0bf5`) menü Esc ile kapanınca durumu bilemiyordu; Slint `ContextMenuArea`'nın kapanma
+   bildirimi yok. Başka yol: menüyü kendi `PopupWindow`'umuzla çizmek. Kullanıcı onayıyla.
+5. Diğer diyaloglar ve menüler için fark listesini kapat; kapananları buraya tek satıra indir.
+6. Pencerede (gözle) deneme, `Derle.bat` temiz, commit.
+
+Eskiden kalan, bekleyen:
+- "Gözle denenmedi" listesindeki parçalar kullanıcı kullandıkça kapanır.
+- Eski yedek dallar (`slint-gecis`, `slint-yakinlik`, `s7-egui-sil`) silinmesi kullanıcı kararı.
 
 ## Açık kalemler
 

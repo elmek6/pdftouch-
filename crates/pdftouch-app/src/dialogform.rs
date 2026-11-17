@@ -200,9 +200,19 @@ pub fn frame_groups(fields: &mut [Field]) {
             .position(|field| field.kind == Kind::Group)
             .map_or(fields.len(), |at| start + at);
         if let Some(group) = fields.get_mut(start..end) {
-            let last = group.len().saturating_sub(1);
-            for (at, field) in group.iter_mut().enumerate() {
-                field.frame = match (at == 0, at == last) {
+            // a field beside another shares its line, so lines are counted, not fields
+            let last = group
+                .iter()
+                .filter(|field| !field.beside)
+                .count()
+                .saturating_sub(1);
+            let (mut row, mut lines) = (0, 0);
+            for field in group.iter_mut() {
+                if !field.beside {
+                    row = lines;
+                    lines += 1;
+                }
+                field.frame = match (row == 0, row == last) {
                     (true, true) => Frame::Whole,
                     (true, false) => Frame::Top,
                     (false, true) => Frame::Bottom,
@@ -252,6 +262,8 @@ pub struct Field {
     pub focus: bool,
     /// A short box, for a number.
     pub narrow: bool,
+    /// The field stands on the same line as the one before it (two to a line at most).
+    pub beside: bool,
     /// A picture.
     pub picture: Option<Picture>,
     /// A picture that can be dragged.
@@ -282,6 +294,7 @@ impl Field {
             enabled: true,
             focus: false,
             narrow: false,
+            beside: false,
             picture: None,
             drag: false,
             marks: Vec::new(),
@@ -384,6 +397,12 @@ impl Field {
             label: label.into(),
             ..Self::new(id, Kind::Button)
         }
+    }
+
+    /// The field on the same line as the one before it.
+    pub(crate) fn beside(mut self) -> Self {
+        self.beside = true;
+        self
     }
 
     pub(crate) fn focused(mut self) -> Self {

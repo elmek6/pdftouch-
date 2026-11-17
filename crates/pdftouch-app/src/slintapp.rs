@@ -161,18 +161,18 @@ type ThumbSig = (usize, bool, bool, (usize, usize));
 /// Open the window and run until it is closed. `files` are opened first ("Open with" and a file
 /// dragged on the program's icon hand them over as arguments).
 pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
-    let window = MainWindow::new()?;
     let mut ctl = Controller::new(Store::open());
     ctl.open_files(files);
+    let saved = ctl
+        .shell
+        .store()
+        .window()
+        .unwrap_or(crate::store::WindowState::FIRST);
+    let (window, state) = build(ctl)?;
     {
         // a size stored on a larger screen, or while maximized, is cut to the work area; a
         // window that nearly fills it starts in its corner rather than hanging off the screen
         // (the first window too: left to Windows it opened partly below the taskbar)
-        let saved = ctl
-            .shell
-            .store()
-            .window()
-            .unwrap_or(crate::store::WindowState::FIRST);
         let area = crate::appicon::work_area();
         let saved = match area {
             Some((_, _, width, height)) => saved.fit_into((width, height)),
@@ -190,6 +190,45 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
             .set_size(slint::LogicalSize::new(saved.width, saved.height));
         window.window().set_maximized(saved.maximized);
     }
+    drop_target(&window, &state);
+    if let Some(rgba) = crate::appicon::title_rgba() {
+        let side = crate::appicon::TITLE_SIZE as u32;
+        let buffer =
+            slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, side, side);
+        window.set_app_icon(slint::Image::from_rgba8(buffer));
+    }
+    if let Ok(mut state) = state.try_borrow_mut() {
+        sync(&window, &mut state);
+    }
+    // a print job under way prints one sheet a tick, so that its window can be answered;
+    // thumbnails still owed are drawn a few a tick
+    let ticker = slint::Timer::default();
+    {
+        let (weak, state) = (window.as_weak(), Rc::clone(&state));
+        ticker.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_millis(15),
+            move || {
+                let (Some(window), Ok(mut state)) = (weak.upgrade(), state.try_borrow_mut()) else {
+                    return;
+                };
+                if state.ctl.printing.is_some() {
+                    state.ctl.step_print();
+                    sync(&window, &mut state);
+                } else if state.thumbs_owed {
+                    thumbnails(&window, &mut state);
+                }
+            },
+        );
+    }
+    let ran = window.run();
+    drop(ticker);
+    ran
+}
+
+/// The window with its models and callbacks wired to `ctl`, before anything is written to it.
+fn build(ctl: Controller) -> Result<(MainWindow, Rc<RefCell<State>>), slint::PlatformError> {
+    let window = MainWindow::new()?;
     let state = Rc::new(RefCell::new(State {
         ctl,
         slots: slintmenu::slots(),
@@ -234,40 +273,48 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
         window.set_form_presets(ModelRc::new(VecModel::from(presets)));
     }
     wire(&window, &state);
-    drop_target(&window, &state);
-    if let Some(rgba) = crate::appicon::title_rgba() {
-        let side = crate::appicon::TITLE_SIZE as u32;
-        let buffer =
-            slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, side, side);
-        window.set_app_icon(slint::Image::from_rgba8(buffer));
+    Ok((window, state))
+}
+
+/// A window that is drawn without a screen, for the pictures that `tests/screens.rs` takes of it
+/// (the Python version's screenshots are the reference for the look). The caller installs a
+/// Slint platform with a software window first.
+pub struct Headless {
+    window: MainWindow,
+    state: Rc<RefCell<State>>,
+}
+
+impl Headless {
+    /// A window over a controller that remembers nothing between runs.
+    pub fn new(size: (f32, f32)) -> Result<Self, slint::PlatformError> {
+        let (window, state) = build(Controller::new(Store::in_memory()))?;
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(size.0, size.1));
+        let headless = Self { window, state };
+        headless.sync();
+        Ok(headless)
     }
-    if let Ok(mut state) = state.try_borrow_mut() {
-        sync(&window, &mut state);
+
+    /// The window's Slint handle (to size it, to draw it).
+    pub fn slint_window(&self) -> &slint::Window {
+        self.window.window()
     }
-    // a print job under way prints one sheet a tick, so that its window can be answered;
-    // thumbnails still owed are drawn a few a tick
-    let ticker = slint::Timer::default();
-    {
-        let (weak, state) = (window.as_weak(), Rc::clone(&state));
-        ticker.start(
-            slint::TimerMode::Repeated,
-            std::time::Duration::from_millis(15),
-            move || {
-                let (Some(window), Ok(mut state)) = (weak.upgrade(), state.try_borrow_mut()) else {
-                    return;
-                };
-                if state.ctl.printing.is_some() {
-                    state.ctl.step_print();
-                    sync(&window, &mut state);
-                } else if state.thumbs_owed {
-                    thumbnails(&window, &mut state);
-                }
-            },
-        );
+
+    /// Work on the controller (open a file, run a command), then write the window again.
+    pub fn with_controller(&self, work: impl FnOnce(&mut Controller)) {
+        if let Ok(mut state) = self.state.try_borrow_mut() {
+            work(&mut state.ctl);
+        }
+        self.sync();
     }
-    let ran = window.run();
-    drop(ticker);
-    ran
+
+    /// Write the window from the controller, as after every callback.
+    pub fn sync(&self) {
+        if let Ok(mut state) = self.state.try_borrow_mut() {
+            sync(&self.window, &mut state);
+        }
+    }
 }
 
 /// Files dropped on the window open as they do from the command line. Slint reports no file
@@ -1114,6 +1161,7 @@ fn form_field(field: &dialogform::Field) -> FormField {
         enabled: field.enabled,
         focus: field.focus,
         narrow: field.narrow,
+        beside: field.beside,
         image,
         missing: field.kind == FormKind::Picture && picture.is_none(),
         flags: ModelRc::new(VecModel::from(field.flags.clone())),

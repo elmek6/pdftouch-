@@ -122,7 +122,7 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
         Field::choice(Id::Printer, "Name:", printers, printer_at),
         Field {
             enabled: !values.printer.is_empty(),
-            ..Field::button(Id::PrinterProperties, "Printer Properties…")
+            ..Field::button(Id::PrinterProperties, "Properties…").beside()
         },
         Field::group("Print Range"),
         Field::radio(
@@ -140,7 +140,7 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
             },
         ),
         Field::number(Id::First, "From page:", values.first as f64, ""),
-        Field::number(Id::Last, "To page:", values.last as f64, ""),
+        Field::number(Id::Last, "To page:", values.last as f64, "").beside(),
         Field {
             narrow: true,
             ..Field::choice(
@@ -158,12 +158,12 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
                 },
             )
         },
-        Field::check(Id::Reverse, "Reverse pages", values.reverse),
+        Field::check(Id::Reverse, "Reverse pages", values.reverse).beside(),
         Field::group("Print Handling"),
         Field::number(Id::Copies, "Copies:", f64::from(values.copies), ""),
         Field {
             enabled: values.copies > 1,
-            ..Field::check(Id::Collate, "Collate", values.collate)
+            ..Field::check(Id::Collate, "Collate", values.collate).beside()
         },
         Field {
             narrow: true,
@@ -220,14 +220,14 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
             )
         },
         Field::check(Id::AutoRotate, "Auto-Rotate", values.auto_rotate),
-        Field::check(Id::AutoCenter, "Auto-Center", values.auto_center),
+        Field::check(Id::AutoCenter, "Auto-Center", values.auto_center).beside(),
         Field {
             enabled: free,
             ..Field::number(Id::PositionX, "Position X:", values.position_mm.0, "mm")
         },
         Field {
             enabled: free,
-            ..Field::number(Id::PositionY, "Position Y:", values.position_mm.1, "mm")
+            ..Field::number(Id::PositionY, "Y:", values.position_mm.1, "mm").beside()
         },
         Field {
             narrow: true,
@@ -293,7 +293,7 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
         ok: if dialog.setup { "Save" } else { "Print" }.to_owned(),
         ok_enabled: refusal.is_none(),
         close: false,
-        width: 820.0,
+        width: 920.0,
     }
 }
 

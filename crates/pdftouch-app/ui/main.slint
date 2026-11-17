@@ -1010,6 +1010,8 @@ export struct FormField {
     enabled: bool,
     focus: bool,
     narrow: bool,
+    // on the same line as the field before it
+    beside: bool,
     image: image,
     // a picture that could not be drawn says so
     missing: bool,
@@ -1102,7 +1104,7 @@ component FieldBody inherits VerticalLayout {
             text: field.label;
             color: Colors.text;
             vertical-alignment: center;
-            min-width: field.narrow ? 150px : 0px;
+            min-width: field.narrow && !field.beside ? 120px : 0px;
         }
         LineEdit {
             text: field.text;
@@ -1154,7 +1156,7 @@ component FieldBody inherits VerticalLayout {
             text: field.label;
             color: field.enabled ? Colors.text : Colors.text-disabled;
             vertical-alignment: center;
-            min-width: 150px;
+            min-width: field.beside ? 0px : 120px;
         }
 
         ComboBox {
@@ -1409,9 +1411,13 @@ component FieldView inherits Rectangle {
     property <bool> first: field.frame == FieldFrame.top || field.frame == FieldFrame.whole;
     property <bool> last: field.frame == FieldFrame.bottom || field.frame == FieldFrame.whole;
     property <length> reach: root.first ? 0px : root.gap;
+    // two fields on one line share the box: the first has its left edge, the second its right
+    in property <bool> has-partner;
+    property <bool> edge-left: !root.field.beside;
+    property <bool> edge-right: !root.has-partner;
     VerticalLayout {
-        padding-left: root.framed ? 10px : 0px;
-        padding-right: root.framed ? 10px : 0px;
+        padding-left: root.framed ? (root.edge-left ? 10px : 4px) : 0px;
+        padding-right: root.framed ? (root.edge-right ? 10px : 4px) : 0px;
         padding-top: root.first ? 10px : 0px;
         padding-bottom: root.last ? 10px : 0px;
         body := FieldBody {
@@ -1420,14 +1426,14 @@ component FieldView inherits Rectangle {
         }
     }
 
-    if root.framed: Rectangle {
+    if root.framed && root.edge-left: Rectangle {
         x: 0px;
         y: -root.reach;
         width: 1px;
         height: root.height + root.reach;
         background: Colors.button-edge;
     }
-    if root.framed: Rectangle {
+    if root.framed && root.edge-right: Rectangle {
         x: root.width - 1px;
         y: -root.reach;
         width: 1px;
@@ -1514,31 +1520,64 @@ component FormDialog inherits Rectangle {
                         content-height: fields-col.preferred-height;
                         // with a side column (the Print window) the fields keep their own
                         // natural width instead of being stretched to fill the dialog
-                        max-width: root.side-fields.length > 0 ? 400px : 10000px;
+                        max-width: root.side-fields.length > 0 ? 470px : 10000px;
                         horizontal-stretch: root.side-fields.length > 0 ? 0 : 1;
                         fields-col := VerticalLayout {
                             width: fields-view.visible-width;
-                            spacing: 6px;
-                            for field[index] in root.fields: FieldView {
-                                field: field;
-                                presets: root.presets;
-                                text-edited(value) => {
-                                    root.text-edited(index, value);
+                            spacing: 0px;
+                            // a field that stands beside the one before it is drawn in that
+                            // one's row, which leaves its own row empty
+                            for field[index] in root.fields: HorizontalLayout {
+                                padding-top: index == 0 ? 0px : 6px;
+                                spacing: 0px;
+                                visible: !field.beside;
+                                max-height: field.beside ? 0px : 10000px;
+                                if !field.beside: FieldView {
+                                    field: field;
+                                    presets: root.presets;
+                                    has-partner: root.fields[index + 1].beside;
+                                    text-edited(value) => {
+                                        root.text-edited(index, value);
+                                    }
+                                    selected(at) => {
+                                        root.selected(index, at);
+                                    }
+                                    toggled(on) => {
+                                        root.toggled(index, on);
+                                    }
+                                    color-picked(picked) => {
+                                        root.color-picked(index, picked);
+                                    }
+                                    pressed => {
+                                        root.pressed(index);
+                                    }
+                                    accepted => {
+                                        root.accepted();
+                                    }
                                 }
-                                selected(at) => {
-                                    root.selected(index, at);
-                                }
-                                toggled(on) => {
-                                    root.toggled(index, on);
-                                }
-                                color-picked(picked) => {
-                                    root.color-picked(index, picked);
-                                }
-                                pressed => {
-                                    root.pressed(index);
-                                }
-                                accepted => {
-                                    root.accepted();
+
+                                if !field.beside && root.fields[index + 1].beside: FieldView {
+                                    field: root.fields[index + 1];
+                                    presets: root.presets;
+                                    has-partner: false;
+                                    text-edited(value) => {
+                                        root.text-edited(index + 1, value);
+                                    }
+                                    selected(at) => {
+                                        root.selected(index + 1, at);
+                                    }
+                                    toggled(on) => {
+                                        root.toggled(index + 1, on);
+                                    }
+                                    color-picked(picked) => {
+                                        root.color-picked(index + 1, picked);
+                                    }
+                                    pressed => {
+                                        root.pressed(index + 1);
+                                    }
+                                    accepted => {
+                                        root.accepted();
+                                    }
                                 }
                             }
                         }
