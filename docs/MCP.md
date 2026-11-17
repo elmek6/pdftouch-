@@ -189,7 +189,7 @@ file_exists, pdf_error, font_missing_glyph, limit_exceeded, unavailable, job_exp
 | M0 | Kullanıcı kararları: crate adı, JSON (`serde_json` mi elle mi), stdio | bu belgede işaretli |
 | M1 | İskele: `pdftouch-mcp` crate, stdio JSON-RPC, `initialize` + `help` + `status`, hata biçimi, katman testi | MCP istemcisinden `help` cevabı |
 | M2 | Salt okuma: `open/list/document_info/list_objects/get_object/find_text/render_page/render_object` | bitti (18f8d9c): nesne sırası yorumlayıcıyla aynı (test); Python karşılaştırması M3'te |
-| M3 | Düzenleme + `stale` + `dry_run` + `undo/redo/save/save_as` | bitti (KOMUT): her araç için test (`tests/edit.rs`); tek noktalı yol ve sıra değişmezleri yeniden doğrulandı; `--allow-write` yoksa `denied_by_user` |
+| M3 | Düzenleme + `stale` + `dry_run` + `undo/redo/save/save_as` | bitti (65df009): her araç için test (`tests/edit.rs`); tek noktalı yol ve sıra değişmezleri yeniden doğrulandı; `--allow-write` yoksa `denied_by_user` |
 | M4 | İş kuyruğu: `[async]` araçlar, `wait/cancel`, `batch` atomik | uzun iş testinde `status` ilerleme veriyor |
 | M5 | Feedback + `docs/mcp-todo.md` + `internal` hatası otomatik kayıt | tekrar eden kayıt sayaç artırıyor |
 | M6 | Canlı kip: named pipe, `run_action`, `screenshot`, sanal fare/klavye, `ui_state`, onay diyaloğu, ortak undo (`by`) | pencerede denendi; ajan değişikliği Ctrl+Z ile geri alınıyor |
