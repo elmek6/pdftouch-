@@ -202,7 +202,7 @@ file_exists, pdf_error, font_missing_glyph, limit_exceeded, unavailable, job_exp
 | M3 | Düzenleme + `stale` + `dry_run` + `undo/redo/save/save_as` | bitti (65df009): her araç için test (`tests/edit.rs`); tek noktalı yol ve sıra değişmezleri yeniden doğrulandı; `--allow-write` yoksa `denied_by_user` |
 | M4 | İş kuyruğu: `[async]` araçlar, `wait/cancel`, `batch` atomik | bitti (2ce92a2): `tests/jobs.rs`; `status` ilerleme/eta veriyor, batch tek undo adımı |
 | M5 | Feedback + `docs/mcp-todo.md` + `internal` hatası otomatik kayıt | bitti (28c30f6): `tests/feedback.rs` + `src/feedback.rs` birim testleri; tekrar eden kayıt dosyada yerinde sayaç artırıyor |
-| M6 | Canlı kip: named pipe, `run_action`, `screenshot`, sanal fare/klavye, `ui_state`, onay diyaloğu, ortak undo (`by`) | M6a bitti (COMMIT_M6A): pipe, `--live` köprüsü, `run_action`, onay, ortak undo (`crates/pdftouch-app/tests/live.rs`). M6b bekliyor: `screenshot`, `mouse`/`key`/`type_text`, `ui_state` |
+| M6 | Canlı kip: named pipe, `run_action`, `screenshot`, sanal fare/klavye, `ui_state`, onay diyaloğu, ortak undo (`by`) | M6a bitti (aa81488): pipe, `--live` köprüsü, `run_action`, onay, ortak undo (`crates/pdftouch-app/tests/live.rs`). M6b bekliyor: `screenshot`, `mouse`/`key`/`type_text`, `ui_state` |
 | M7 | Ölçüm: satır/süre `DURUM.md > Maliyet` | — |
 
 ### Canlı kip mimarisi (M6a)
