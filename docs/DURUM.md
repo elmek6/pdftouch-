@@ -73,6 +73,10 @@ sayfa ayarı diyalogları Windows'un kendisidir: Qt sürümü çizildi / sayfa a
 2. **Yan yana karşılaştır, fark listesi çıkar:** Print penceresi (alan yerleşimi, Status/Type satırları,
    grup kutuları, `Document:`/`Paper:` satırları, ölçü okları, gezinme), sonra menüler (sıra, ikon,
    kısayol yazısı, ayırıcı), sonra diğer diyaloglar. Fark ölçütü: yerleşim ve boyut sapması en çok %5.
+   **Fark listesi (2026-11-17, ana pencere):** Python'da var, Rust'ta yok: özellik listesinde `Property | Value`
+   başlık satırı ve `Editing: Off` satırı; ikinci araç satırı sonunda Filter (huni) düğmesi; durum
+   çubuğunda yakınlaştırma kutusu `Fit Page` açılır liste (Rust: `178%`). Rust'ta var, Python'da yok:
+   arama kutusunun yanında `.*`/`Aa`/`ab` düğmeleri ve `(Enter: next)` ipucu (kullanıcı isteğiyle).
 3. **Print penceresini düzelt** (2026-11-17: alanlar Python gibi yan yana, kaydırma gitti; kalan: Status/Type satırları) (önce, en çok fark orada), her düzeltmeden sonra görüntüyü yeniden üret.
 4. **Menü davranışı:** menü açıkken başka başlığın üstüne gelince o menü açılsın (Windows gibi); Open
    okunun Recent Files listesi fareyle üstünde durunca hemen açılsın. İlk deneme (`10b56db`, geri
