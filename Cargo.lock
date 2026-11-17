@@ -3505,6 +3505,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pdftouch-mcp"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pdftouch-pdf"
 version = "0.1.0"
 dependencies = [

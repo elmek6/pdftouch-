@@ -1,0 +1,151 @@
+//! The M1 skeleton: protocol messages, help, status, errors.
+
+use pdftouch_mcp::{INSTRUCTIONS, PROTOCOL_VERSION, Server, handle_line};
+use serde_json::{Value, json};
+
+fn ask(server: &mut Server, request: Value) -> Value {
+    let reply = handle_line(server, &request.to_string()).expect("a request gets a reply");
+    serde_json::from_str(&reply).expect("the reply is JSON")
+}
+
+fn call(server: &mut Server, name: &str, arguments: Value) -> Value {
+    ask(
+        server,
+        json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+               "params": {"name": name, "arguments": arguments}}),
+    )["result"]
+        .clone()
+}
+
+fn error_of(result: &Value) -> Value {
+    assert_eq!(result["isError"], true);
+    serde_json::from_str(result["content"][0]["text"].as_str().expect("text")).expect("json")
+}
+
+#[test]
+fn initialize_introduces_the_server() {
+    let mut server = Server::new();
+    let reply = ask(
+        &mut server,
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+               "params": {"protocolVersion": PROTOCOL_VERSION, "capabilities": {},
+                          "clientInfo": {"name": "test", "version": "0"}}}),
+    );
+    assert_eq!(reply["id"], 1);
+    assert_eq!(reply["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(reply["result"]["serverInfo"]["name"], "pdftouch-mcp");
+    assert!(reply["result"]["capabilities"]["tools"].is_object());
+    assert_eq!(reply["result"]["instructions"], INSTRUCTIONS);
+    let note = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
+    assert_eq!(handle_line(&mut server, &note.to_string()), None);
+    assert!(server.is_initialized());
+}
+
+#[test]
+fn ping_answers_empty() {
+    let mut server = Server::new();
+    let reply = ask(
+        &mut server,
+        json!({"jsonrpc": "2.0", "id": "p", "method": "ping"}),
+    );
+    assert_eq!(reply["id"], "p");
+    assert_eq!(reply["result"], json!({}));
+}
+
+#[test]
+fn tools_list_has_help_and_status() {
+    let mut server = Server::new();
+    let reply = ask(
+        &mut server,
+        json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+    );
+    let names: Vec<&str> = reply["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .map(|tool| tool["name"].as_str().expect("name"))
+        .collect();
+    assert_eq!(names, ["help", "status"]);
+    for tool in reply["result"]["tools"].as_array().expect("tools") {
+        assert_eq!(tool["inputSchema"]["type"], "object");
+    }
+}
+
+#[test]
+fn help_overview_lists_the_tools() {
+    let mut server = Server::new();
+    let result = call(&mut server, "help", json!({}));
+    assert!(result.get("isError").is_none());
+    let text = result["content"][0]["text"].as_str().expect("text");
+    assert!(text.starts_with(INSTRUCTIONS));
+    assert!(text.contains("- help:") && text.contains("- status:"));
+    let errors = call(&mut server, "help", json!({"topic": "errors"}));
+    assert!(
+        errors["content"][0]["text"]
+            .as_str()
+            .expect("text")
+            .contains("stale")
+    );
+}
+
+#[test]
+fn help_rejects_an_unknown_topic() {
+    let mut server = Server::new();
+    let error = error_of(&call(&mut server, "help", json!({"topic": "nope"})));
+    assert_eq!(error["code"], "invalid_argument");
+}
+
+#[test]
+fn status_is_idle() {
+    let mut server = Server::new();
+    let result = call(&mut server, "status", json!({}));
+    let data: Value =
+        serde_json::from_str(result["content"][0]["text"].as_str().expect("text")).expect("json");
+    assert_eq!(
+        data,
+        json!({"busy": false, "jobs": [], "waiting_for": "nothing"})
+    );
+    let error = error_of(&call(&mut server, "status", json!({"job": 3})));
+    assert_eq!(error["code"], "not_found");
+    assert_eq!(error["retryable"], false);
+    assert!(error["hint"].is_string());
+}
+
+#[test]
+fn unknown_tool_is_not_found() {
+    let mut server = Server::new();
+    let error = error_of(&call(&mut server, "frobnicate", json!({})));
+    assert_eq!(error["code"], "not_found");
+}
+
+#[test]
+fn unknown_method_is_32601() {
+    let mut server = Server::new();
+    let reply = ask(
+        &mut server,
+        json!({"jsonrpc": "2.0", "id": 4, "method": "resources/list"}),
+    );
+    assert_eq!(reply["error"]["code"], -32601);
+    let note = json!({"jsonrpc": "2.0", "method": "notifications/whatever"});
+    assert_eq!(handle_line(&mut server, &note.to_string()), None);
+}
+
+#[test]
+fn broken_json_is_32700_and_the_server_goes_on() {
+    let mut server = Server::new();
+    for bad in ["{not json", "[1,2", "\u{0}", "42", "{\"id\":1}"] {
+        let reply: Value =
+            serde_json::from_str(&handle_line(&mut server, bad).expect("reply")).expect("json");
+        let code = reply["error"]["code"].as_i64().expect("code");
+        assert!(code == -32700 || code == -32600, "{bad}: {code}");
+    }
+    let reply: Value =
+        serde_json::from_str(&handle_line(&mut server, "{oops").expect("reply")).expect("json");
+    assert_eq!(reply["error"]["code"], -32700);
+    let reply = ask(
+        &mut server,
+        json!({"jsonrpc": "2.0", "id": 5, "method": "ping"}),
+    );
+    assert_eq!(reply["result"], json!({}));
+    assert_eq!(handle_line(&mut server, "   "), None);
+}

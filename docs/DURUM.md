@@ -83,7 +83,7 @@ sayfa ayarı diyalogları Windows'un kendisidir: Qt sürümü çizildi / sayfa a
 Eskiden kalan, bekleyen:
 - "Gözle denenmedi" listesindeki parçalar kullanıcı kullandıkça kapanır.
 - Eski yedek dallar (`slint-gecis`, `slint-yakinlik`, `s7-egui-sil`) silinmesi kullanıcı kararı.
-6. **MCP sunucusu (plan, 2026-11-17):** kurallar, komut listesi ve aşamalar `docs/MCP.md`'de; M0 kararları alındı (serde_json, ortak undo, yazma onayı); crate adı onay bekliyor.
+6. **MCP sunucusu (2026-11-17):** plan `docs/MCP.md`'de. M1 bitti (M1): `pdftouch-mcp` (L4, serde/serde_json), stdio JSON-RPC, `initialize`/`tools/list`/`tools/call`/`ping`, `help`, `status`, tipli hata. Sıradaki: M2 salt okuma.
 
 ## Açık kalemler
 
@@ -214,6 +214,7 @@ göstergedir. Ölçüm 2026-10-26, S7 sonrası (yalnızca Slint):
 - Bellek: boş pencere ~32 MB, 12 sayfalık belgeyle ~42 MB (çalışma kümesi).
 - **Görünüm uyumu işi (2026-11-17):** app `src/` 16659, `.slint` 3375, `tests/` 6252 satır (`wc -l`); işin kendisi ~+250 satır (`Headless`, `screens.rs`, form satırları). Print penceresi 22 alan satırından ~14 satıra indi.
 - **Görünüm uyumu oturumu (2026-11-17):** 4 ajan + ana oturum, `git diff --shortstat c7cdec2 HEAD`: 15 dosya, +453 / −129 satır (net ~+324). Ajan süreleri kabaca: ajan 1 ~15 dk duvar (~25 dk ajan süresi), ajan 2 ~37 dk, ajan 3 ~1,5 sa, ana oturum (doğrulama + DURUM) ~35 dk, bunun ~10 dk'sı `Derle.bat` (tam derleme). Sonrası: app `src/` 16.874, `.slint` 3.452, `tests/` 6.286 satır.
+- **MCP M1 (2026-11-17):** `pdftouch-mcp` `src/` 512, `tests/` 151 satır (`wc -l`); release exe ~0,3 MB.
 - **Gözlem:** Rust'ta çekirdek ucuz ve doğrulanabilir; pahalı kalem arayüz (egui'de her şey elle
   kurulur). B4+B7 app'e ~2.700 satır, B3 ~1.050, B6 ~1.500 satır `src/` ekledi.
 

@@ -43,6 +43,10 @@ const LAYERS: &[Layer] = &[
         name: "pdftouch-app",
         level: 4,
     },
+    Layer {
+        name: "pdftouch-mcp",
+        level: 4,
+    },
 ];
 
 /// Outside crates that belong to one layer only: (dependency, the only level that may use it).
@@ -61,6 +65,9 @@ const CONFINED: &[(&str, u8)] = &[
     ("winresource", 4),
     ("image", 1),
 ];
+
+/// Outside crates that only the listed workspace crates may use: (dependency, crate).
+const OWNED: &[(&str, &str)] = &[("serde", "pdftouch-mcp"), ("serde_json", "pdftouch-mcp")];
 
 /// The folder that holds the workspace `Cargo.toml`.
 fn workspace_root() -> PathBuf {
@@ -158,6 +165,28 @@ fn outside_crates_stay_in_their_layer() {
                     assert_eq!(
                         layer.level, *level,
                         "{} uses {dependency}, which belongs to layer {level} only",
+                        layer.name
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn owned_outside_crates_stay_in_their_crate() {
+    for layer in LAYERS {
+        let path = workspace_root()
+            .join("crates")
+            .join(layer.name)
+            .join("Cargo.toml");
+        let manifest = fs::read_to_string(&path).expect("the manifest is readable");
+        for dependency in dependencies(&manifest) {
+            for (owned, owner) in OWNED {
+                if dependency == *owned {
+                    assert_eq!(
+                        layer.name, *owner,
+                        "{} uses {dependency}, which only {owner} may use",
                         layer.name
                     );
                 }

@@ -1,6 +1,6 @@
 # PDF Touch+ MCP — kurallar ve plan
 
-Durum: **plan** (2026-11-17). Kod yok. Kurallar kullanıcıyla birlikte belirlendi; değişikliği kullanıcı onaylar.
+Durum: **M1 bitti** (2026-11-17): `crates/pdftouch-mcp` iskeleti. Kurallar kullanıcıyla birlikte belirlendi; değişikliği kullanıcı onaylar.
 Bu belge iki kitleye yazıldı: (1) sunucuyu yazacak geliştirici/ajan, (2) bölüm 2'deki **Instruction** metni
 sunucunun kendini tanıtırken yapay zekaya verdiği metindir (İngilizce, olduğu gibi gönderilir).
 
@@ -201,4 +201,4 @@ file_exists, pdf_error, font_missing_glyph, limit_exceeded, unavailable, job_exp
 - Geri alma: **ortak yığın**, kullanıcı ve yapay zeka birlikte çalışır, ikisi de geri alır (12. prensip).
 - Diske yazma/silme: **kullanıcı onayı şart** (6. ve 9. prensip).
 - Canlı kipte ekran görüntüsü + **sanal fare/klavye** (yalnızca uygulama penceresi).
-- Açık: crate adı `pdftouch-mcp` (öneri) — kullanıcı onayı bekliyor.
+- Crate adı: **`pdftouch-mcp`** (onaylandı).
