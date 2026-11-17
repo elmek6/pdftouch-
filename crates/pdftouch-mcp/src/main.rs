@@ -1,7 +1,8 @@
 //! `pdftouch-mcp`: reads JSON-RPC lines from stdin, writes replies to stdout.
 //!
 //! Options: `--root <folder>` (repeatable; the only folders files may be opened from) and
-//! `--redact` (document text is replaced by its SHA-256).
+//! `--redact` (document text is replaced by its SHA-256), `--allow-write` (the tools `save`,
+//! `save_as` and `export_pages` may write files; without it they answer `denied_by_user`).
 
 use std::ffi::OsString;
 use std::io::{BufRead, Write};
@@ -9,17 +10,20 @@ use std::path::PathBuf;
 
 use pdftouch_mcp::{Config, Server, handle_line};
 
-const USAGE: &str = "usage: pdftouch-mcp [--root <folder>]... [--redact]";
+const USAGE: &str = "usage: pdftouch-mcp [--root <folder>]... [--redact] [--allow-write]";
 
 /// The command line, read once.
-fn options(args: impl Iterator<Item = OsString>) -> Result<(Vec<PathBuf>, bool), String> {
+fn options(args: impl Iterator<Item = OsString>) -> Result<(Vec<PathBuf>, bool, bool), String> {
     let mut roots = Vec::new();
     let mut redact = false;
+    let mut allow_write = false;
     let mut args = args;
     while let Some(arg) = args.next() {
         let text = arg.to_string_lossy().into_owned();
         if text == "--redact" {
             redact = true;
+        } else if text == "--allow-write" {
+            allow_write = true;
         } else if text == "--root" {
             let folder = args
                 .next()
@@ -31,12 +35,13 @@ fn options(args: impl Iterator<Item = OsString>) -> Result<(Vec<PathBuf>, bool),
             return Err(format!("unknown option {text:?}\n{USAGE}"));
         }
     }
-    Ok((roots, redact))
+    Ok((roots, redact, allow_write))
 }
 
 fn main() {
-    let config = options(std::env::args_os().skip(1))
-        .and_then(|(roots, redact)| Config::new(&roots, redact));
+    let config = options(std::env::args_os().skip(1)).and_then(|(roots, redact, allow_write)| {
+        Config::new(&roots, redact).map(|config| config.allowing_write(allow_write))
+    });
     let config = match config {
         Ok(config) => config,
         Err(message) => {

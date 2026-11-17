@@ -273,3 +273,74 @@ pub struct PictureMeta {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub region: Option<RectPt>,
 }
+
+/// The reply of an edit tool: only what is new.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Edited {
+    /// The version of the page after the change (for a dry run: what a real run would give).
+    pub page_version: u64,
+    /// For the tools that add an object: its index.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index: Option<usize>,
+    /// The change was tried and taken back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dry_run: bool,
+}
+
+/// What a picture of an edit says next to the PNG: [`Edited`] and the picture's own facts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EditedPicture {
+    /// The edit.
+    #[serde(flatten)]
+    pub edited: Edited,
+    /// The picture.
+    #[serde(flatten)]
+    pub picture: PictureMeta,
+}
+
+/// The reply of a page tool: every object address is stale now.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Epoch {
+    /// The new epoch of the document.
+    pub epoch: u64,
+}
+
+/// The reply of `undo` and `redo`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Undone {
+    /// The page the step touched, counted from 1.
+    pub page: usize,
+    /// Its version now.
+    pub page_version: u64,
+    /// The epoch of the document now.
+    pub epoch: u64,
+}
+
+/// Who made a step of the undo stack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[allow(missing_docs)]
+pub enum Author {
+    User,
+    Ai,
+}
+
+/// One step of the undo stack.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HistoryStep {
+    /// Counted from 1, oldest first.
+    pub step: usize,
+    /// Who did it.
+    pub by: Author,
+    /// What it was: the tool, and the page.
+    pub label: String,
+}
+
+/// The reply of `history`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct History {
+    /// What `undo` can take back, oldest first.
+    pub steps: Vec<HistoryStep>,
+    /// What `redo` can do again, the next one first.
+    pub redo: Vec<HistoryStep>,
+}

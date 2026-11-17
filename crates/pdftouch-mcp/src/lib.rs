@@ -16,8 +16,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub use args::{
-    Address, CloseArgs, DocArgs, FindArgs, KindName, ListObjectsArgs, NewArgs, OpenArgs, RectPt,
-    RenderObjectArgs, RenderPageArgs, SizeName, ToolCall,
+    AddImageArgs, AddLineArgs, AddRectangleArgs, AddTextArgs, Address, AnchorName, CloseArgs,
+    DeleteObjectArgs, DocArgs, EditTextArgs, ExportArgs, FindArgs, ImportPagesArgs, InfoArgs,
+    InsertPagesArgs, KindName, LayoutArgs, ListObjectsArgs, MoveArgs, MovePageArgs, NewArgs,
+    OpacityArgs, OpenArgs, PageArgs, PageSetupArgs, PagesArgs, PointPt, RectPt, RenderObjectArgs,
+    RenderPageArgs, RotateArgs, SaveAsArgs, SetInfoArgs, SizeName, StyleArgs, ToolCall, TryOut,
 };
 pub use out::*;
 pub use session::{
@@ -163,6 +166,54 @@ pub enum Tool {
     RenderPage,
     /// `render_object(doc, page, page_version, index, scale?)`.
     RenderObject,
+    /// `edit_text(address, text)`.
+    EditText,
+    /// `move_object(address, dx_pt, dy_pt | matrix)`.
+    MoveObject,
+    /// `set_style(address, fill?, stroke?, line_width_pt?)`.
+    SetStyle,
+    /// `set_opacity(address, alpha)`.
+    SetOpacity,
+    /// `delete_object(address)`.
+    DeleteObject,
+    /// `add_text(doc, page, x_pt, y_pt, text, font, size_pt, colour?)`.
+    AddText,
+    /// `add_line(doc, page, from, to, stroke?, width_pt?)`.
+    AddLine,
+    /// `add_rectangle(doc, page, rect, stroke?, fill?, width_pt?)`.
+    AddRectangle,
+    /// `add_image(doc, page, path, rect)`.
+    AddImage,
+    /// `insert_pages(doc, at, size, count)`.
+    InsertPages,
+    /// `import_pages(doc, at, path, pages?)`.
+    ImportPages,
+    /// `delete_pages(doc, pages)`.
+    DeletePages,
+    /// `duplicate_page(doc, page)`.
+    DuplicatePage,
+    /// `move_page(doc, page, to)`.
+    MovePage,
+    /// `rotate_pages(doc, pages, degrees)`.
+    RotatePages,
+    /// `page_setup(doc, pages, ...)`.
+    PageSetup,
+    /// `layout(doc, pages, media, crop?, rotation_deg?)`.
+    Layout,
+    /// `set_info(doc, fields)`.
+    SetInfo,
+    /// `undo(doc)`.
+    Undo,
+    /// `redo(doc)`.
+    Redo,
+    /// `history(doc)`.
+    History,
+    /// `save(doc)`.
+    Save,
+    /// `save_as(doc, path, overwrite?)`.
+    SaveAs,
+    /// `export_pages(doc, pages, path, overwrite?)`.
+    ExportPages,
 }
 
 impl Tool {
@@ -180,6 +231,30 @@ impl Tool {
         Tool::FindText,
         Tool::RenderPage,
         Tool::RenderObject,
+        Tool::EditText,
+        Tool::MoveObject,
+        Tool::SetStyle,
+        Tool::SetOpacity,
+        Tool::DeleteObject,
+        Tool::AddText,
+        Tool::AddLine,
+        Tool::AddRectangle,
+        Tool::AddImage,
+        Tool::InsertPages,
+        Tool::ImportPages,
+        Tool::DeletePages,
+        Tool::DuplicatePage,
+        Tool::MovePage,
+        Tool::RotatePages,
+        Tool::PageSetup,
+        Tool::Layout,
+        Tool::SetInfo,
+        Tool::Undo,
+        Tool::Redo,
+        Tool::History,
+        Tool::Save,
+        Tool::SaveAs,
+        Tool::ExportPages,
     ];
 
     /// The wire name.
@@ -197,6 +272,30 @@ impl Tool {
             Self::FindText => "find_text",
             Self::RenderPage => "render_page",
             Self::RenderObject => "render_object",
+            Self::EditText => "edit_text",
+            Self::MoveObject => "move_object",
+            Self::SetStyle => "set_style",
+            Self::SetOpacity => "set_opacity",
+            Self::DeleteObject => "delete_object",
+            Self::AddText => "add_text",
+            Self::AddLine => "add_line",
+            Self::AddRectangle => "add_rectangle",
+            Self::AddImage => "add_image",
+            Self::InsertPages => "insert_pages",
+            Self::ImportPages => "import_pages",
+            Self::DeletePages => "delete_pages",
+            Self::DuplicatePage => "duplicate_page",
+            Self::MovePage => "move_page",
+            Self::RotatePages => "rotate_pages",
+            Self::PageSetup => "page_setup",
+            Self::Layout => "layout",
+            Self::SetInfo => "set_info",
+            Self::Undo => "undo",
+            Self::Redo => "redo",
+            Self::History => "history",
+            Self::Save => "save",
+            Self::SaveAs => "save_as",
+            Self::ExportPages => "export_pages",
         }
     }
 
@@ -237,6 +336,76 @@ impl Tool {
             Self::RenderObject => {
                 "Draw one object alone on a see-through ground as a PNG image, cut to its box. Same size limits as render_page. Needs a current page_version."
             }
+            Self::EditText => {
+                "Replace the text of one text object (address from list_objects). Font, size, colour and place stay; the font must have every new character (else font_missing_glyph). Returns {page_version}: the address is stale afterwards, list again. dry_run:true does it, answers and takes it back; render:true adds a PNG of the page after the change."
+            }
+            Self::MoveObject => {
+                "Move one object by dx_pt, dy_pt (page space, up is positive), or apply a page-space matrix [a,b,c,d,e,f]. Give one of the two ways. Returns {page_version}. dry_run and render as in edit_text."
+            }
+            Self::SetStyle => {
+                "Set the fill and/or stroke colour ([r,g,b] 0..1) of a text or path object, and the line width of a path. Returns {page_version}. dry_run and render as in edit_text."
+            }
+            Self::SetOpacity => {
+                "Set the opacity of one object, alpha 0 (invisible) to 1 (solid). Returns {page_version}. dry_run and render as in edit_text."
+            }
+            Self::DeleteObject => {
+                "Delete one object. Later objects get a lower index: list again. Returns {page_version}. dry_run and render as in edit_text."
+            }
+            Self::AddText => {
+                "Add text on top of a page. x_pt, y_pt (page space) is where the baseline of the first line starts; lines are separated by newlines. font is a TrueType file below a --root folder or the name of an installed font; the file must allow embedding. Returns {page_version, index}. dry_run and render as in edit_text."
+            }
+            Self::AddLine => {
+                "Add a straight line between two points (page space, pt). Returns {page_version, index}. dry_run and render as in edit_text."
+            }
+            Self::AddRectangle => {
+                "Add a rectangle between two opposite corners (page space, pt). Stroke only by default (black); give fill for an interior. Returns {page_version, index}. dry_run and render as in edit_text."
+            }
+            Self::AddImage => {
+                "Add a PNG or JPEG file (below a --root folder) stretched into rect (page space, pt, as the reader sees it). Returns {page_version, index}. dry_run and render as in edit_text."
+            }
+            Self::InsertPages => {
+                "Insert count empty portrait pages of a standard size so that the first gets number at (1 to page count + 1). Page operation: returns {epoch}; every object address is stale."
+            }
+            Self::ImportPages => {
+                "Insert pages of another PDF (below a --root folder; all pages, or pages from 1) so that the first gets number at. Page operation: returns {epoch}."
+            }
+            Self::DeletePages => {
+                "Delete pages (from 1). At least one page must stay. Page operation: returns {epoch}."
+            }
+            Self::DuplicatePage => {
+                "Put a copy of a page right after it. Page operation: returns {epoch}."
+            }
+            Self::MovePage => {
+                "Move a page so that it has number to afterwards. Page operation: returns {epoch}."
+            }
+            Self::RotatePages => {
+                "Turn pages clockwise by degrees (a multiple of 90, else invalid_argument). Page operation: returns {epoch}."
+            }
+            Self::PageSetup => {
+                "Set the displayed size (width_mm and height_mm together) and/or the rotation of pages; anchor and fit say what happens to the content. Page operation: returns {epoch}."
+            }
+            Self::Layout => {
+                "Set the page box (media), the content box (crop) and the rotation of pages outright, in pt. Page operation: returns {epoch}."
+            }
+            Self::SetInfo => {
+                "Set document information fields (title, author, subject, keywords, producer, creator); an empty text removes a field. Page operation: returns {epoch}."
+            }
+            Self::Undo => {
+                "Undo the last step of the document (yours or the user's). Returns {page, page_version, epoch} of the page the step touched. Without a step: invalid_argument. Addresses may be stale afterwards."
+            }
+            Self::Redo => "Do the last undone step again. Same answer as undo.",
+            Self::History => {
+                "The undo stack: {steps[{step, by, label}], redo[...]}; by is user or ai."
+            }
+            Self::Save => {
+                "Write the document back to the file it was opened from. Needs the server to be started with --allow-write (else denied_by_user). Clears the unsaved flag."
+            }
+            Self::SaveAs => {
+                "Write the document to a new file below a --root folder (.pdf); the document then belongs to that file. Needs --allow-write. An existing file needs overwrite:true, else file_exists."
+            }
+            Self::ExportPages => {
+                "Write pages (from 1) to a new PDF below a --root folder; the document does not change. Needs --allow-write. An existing file needs overwrite:true, else file_exists."
+            }
         }
     }
 
@@ -248,7 +417,285 @@ impl Tool {
         let index = json!({"type": "integer", "minimum": 0, "description": "object index from list_objects"});
         let scale =
             json!({"type": "number", "exclusiveMinimum": 0, "description": "pixels per point"});
+        let pages_arg = json!({
+            "type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 1},
+            "description": "pages, counted from 1"
+        });
+        let colour = json!({
+            "type": "array", "minItems": 3, "maxItems": 3,
+            "items": {"type": "number", "minimum": 0, "maximum": 1},
+            "description": "[r, g, b], each 0..1"
+        });
+        let number = |text: &str| json!({"type": "number", "description": text});
+        let point = json!({
+            "type": "object",
+            "description": "page space, points, origin bottom-left",
+            "properties": {"x_pt": {"type": "number"}, "y_pt": {"type": "number"}},
+            "required": ["x_pt", "y_pt"],
+            "additionalProperties": false
+        });
+        let rect = json!({
+            "type": "object",
+            "description": "page space, points, origin bottom-left; two opposite corners",
+            "properties": {
+                "left_pt": {"type": "number"}, "bottom_pt": {"type": "number"},
+                "right_pt": {"type": "number"}, "top_pt": {"type": "number"}
+            },
+            "required": ["left_pt", "bottom_pt", "right_pt", "top_pt"],
+            "additionalProperties": false
+        });
+        let try_out = [
+            (
+                "dry_run",
+                json!({"type": "boolean", "description": "do it, answer, take it back"}),
+            ),
+            (
+                "render",
+                json!({"type": "boolean", "description": "answer with a PNG of the page after the change"}),
+            ),
+            ("scale", scale.clone()),
+        ];
+        let on_object = |mut more: Vec<(&'static str, Value)>, required: &[&'static str]| {
+            let mut props = vec![
+                ("doc", doc.clone()),
+                ("page", page.clone()),
+                ("page_version", version.clone()),
+                ("index", index.clone()),
+            ];
+            props.append(&mut more);
+            props.extend(try_out.iter().cloned());
+            let mut all = vec!["doc", "page", "page_version", "index"];
+            all.extend_from_slice(required);
+            schema(props, &all)
+        };
+        let on_page = |mut more: Vec<(&'static str, Value)>, required: &[&'static str]| {
+            let mut props = vec![("doc", doc.clone()), ("page", page.clone())];
+            props.append(&mut more);
+            props.extend(try_out.iter().cloned());
+            let mut all = vec!["doc", "page"];
+            all.extend_from_slice(required);
+            schema(props, &all)
+        };
+        let at = json!({"type": "integer", "minimum": 1, "description": "the first new page gets this number (1 to page count + 1)"});
+        let overwrite =
+            json!({"type": "boolean", "description": "replace the file when it exists"});
         match self {
+            Self::EditText => on_object(vec![("text", json!({"type": "string"}))], &["text"]),
+            Self::MoveObject => on_object(
+                vec![
+                    ("dx_pt", number("move right")),
+                    ("dy_pt", number("move up")),
+                    (
+                        "matrix",
+                        json!({
+                            "type": "array", "minItems": 6, "maxItems": 6, "items": {"type": "number"},
+                            "description": "page-space matrix [a,b,c,d,e,f] applied to the object (instead of dx_pt, dy_pt)"
+                        }),
+                    ),
+                ],
+                &[],
+            ),
+            Self::SetStyle => on_object(
+                vec![
+                    ("fill", colour.clone()),
+                    ("stroke", colour.clone()),
+                    ("line_width_pt", json!({"type": "number", "minimum": 0})),
+                ],
+                &[],
+            ),
+            Self::SetOpacity => on_object(
+                vec![(
+                    "alpha",
+                    json!({"type": "number", "minimum": 0, "maximum": 1}),
+                )],
+                &["alpha"],
+            ),
+            Self::DeleteObject => on_object(vec![], &[]),
+            Self::AddText => on_page(
+                vec![
+                    ("x_pt", number("baseline start, page space")),
+                    ("y_pt", number("baseline start, page space")),
+                    ("text", json!({"type": "string", "minLength": 1})),
+                    (
+                        "font",
+                        json!({"type": "string", "description": "TrueType file below a --root folder, or an installed font's name"}),
+                    ),
+                    (
+                        "font_face",
+                        json!({"type": "integer", "minimum": 0, "description": "face of a .ttc collection"}),
+                    ),
+                    (
+                        "size_pt",
+                        json!({"type": "number", "minimum": 1, "maximum": 500}),
+                    ),
+                    ("colour", colour.clone()),
+                ],
+                &["x_pt", "y_pt", "text", "font", "size_pt"],
+            ),
+            Self::AddLine => on_page(
+                vec![
+                    ("from", point.clone()),
+                    ("to", point.clone()),
+                    ("stroke", colour.clone()),
+                    ("width_pt", json!({"type": "number", "minimum": 0})),
+                ],
+                &["from", "to"],
+            ),
+            Self::AddRectangle => on_page(
+                vec![
+                    ("rect", rect.clone()),
+                    ("stroke", colour.clone()),
+                    ("fill", colour.clone()),
+                    ("width_pt", json!({"type": "number", "minimum": 0})),
+                ],
+                &["rect"],
+            ),
+            Self::AddImage => on_page(
+                vec![
+                    (
+                        "path",
+                        json!({"type": "string", "description": "PNG or JPEG below a --root folder"}),
+                    ),
+                    ("rect", rect.clone()),
+                ],
+                &["path", "rect"],
+            ),
+            Self::InsertPages => schema(
+                vec![
+                    ("doc", doc.clone()),
+                    ("at", at.clone()),
+                    ("size", json!({"type": "string", "enum": SizeName::NAMES})),
+                    (
+                        "count",
+                        json!({"type": "integer", "minimum": 1, "maximum": MAX_NEW_PAGES}),
+                    ),
+                ],
+                &["doc", "at", "size", "count"],
+            ),
+            Self::ImportPages => schema(
+                vec![
+                    ("doc", doc.clone()),
+                    ("at", at.clone()),
+                    (
+                        "path",
+                        json!({"type": "string", "description": "PDF below a --root folder"}),
+                    ),
+                    ("pages", pages_arg.clone()),
+                    ("password", json!({"type": "string"})),
+                ],
+                &["doc", "at", "path"],
+            ),
+            Self::DeletePages => schema(
+                vec![("doc", doc.clone()), ("pages", pages_arg.clone())],
+                &["doc", "pages"],
+            ),
+            Self::DuplicatePage => schema(
+                vec![("doc", doc.clone()), ("page", page.clone())],
+                &["doc", "page"],
+            ),
+            Self::MovePage => schema(
+                vec![
+                    ("doc", doc.clone()),
+                    ("page", page.clone()),
+                    (
+                        "to",
+                        json!({"type": "integer", "minimum": 1, "description": "the number the page has afterwards"}),
+                    ),
+                ],
+                &["doc", "page", "to"],
+            ),
+            Self::RotatePages => schema(
+                vec![
+                    ("doc", doc.clone()),
+                    ("pages", pages_arg.clone()),
+                    (
+                        "degrees",
+                        json!({"type": "integer", "multipleOf": 90, "description": "clockwise, a multiple of 90"}),
+                    ),
+                ],
+                &["doc", "pages", "degrees"],
+            ),
+            Self::PageSetup => schema(
+                vec![
+                    ("doc", doc.clone()),
+                    ("pages", pages_arg.clone()),
+                    ("width_mm", json!({"type": "number", "exclusiveMinimum": 0})),
+                    (
+                        "height_mm",
+                        json!({"type": "number", "exclusiveMinimum": 0}),
+                    ),
+                    (
+                        "rotation_deg",
+                        json!({"type": "integer", "enum": [0, 90, 180, 270]}),
+                    ),
+                    (
+                        "anchor",
+                        json!({"type": "string", "enum": AnchorName::NAMES}),
+                    ),
+                    (
+                        "fit",
+                        json!({"type": "boolean", "description": "scale the old content into the new size"}),
+                    ),
+                ],
+                &["doc", "pages"],
+            ),
+            Self::Layout => schema(
+                vec![
+                    ("doc", doc.clone()),
+                    ("pages", pages_arg.clone()),
+                    ("media", rect.clone()),
+                    ("crop", rect.clone()),
+                    (
+                        "rotation_deg",
+                        json!({"type": "integer", "enum": [0, 90, 180, 270]}),
+                    ),
+                ],
+                &["doc", "pages", "media"],
+            ),
+            Self::SetInfo => schema(
+                vec![
+                    ("doc", doc.clone()),
+                    (
+                        "fields",
+                        json!({
+                            "type": "object",
+                            "properties": {
+                                "title": {"type": "string"}, "author": {"type": "string"},
+                                "subject": {"type": "string"}, "keywords": {"type": "string"},
+                                "producer": {"type": "string"}, "creator": {"type": "string"}
+                            },
+                            "additionalProperties": false
+                        }),
+                    ),
+                ],
+                &["doc", "fields"],
+            ),
+            Self::Undo | Self::Redo | Self::History | Self::Save => {
+                schema(vec![("doc", doc.clone())], &["doc"])
+            }
+            Self::SaveAs => schema(
+                vec![
+                    ("doc", doc.clone()),
+                    (
+                        "path",
+                        json!({"type": "string", "description": ".pdf file below a --root folder"}),
+                    ),
+                    ("overwrite", overwrite.clone()),
+                ],
+                &["doc", "path"],
+            ),
+            Self::ExportPages => schema(
+                vec![
+                    ("doc", doc.clone()),
+                    ("pages", pages_arg.clone()),
+                    (
+                        "path",
+                        json!({"type": "string", "description": ".pdf file below a --root folder"}),
+                    ),
+                    ("overwrite", overwrite.clone()),
+                ],
+                &["doc", "pages", "path"],
+            ),
             Self::Help => json!({
                 "type": "object",
                 "properties": {"topic": {"type": "string", "enum": HelpTopic::NAMES}},
@@ -359,6 +806,20 @@ impl Tool {
     }
 }
 
+/// An object schema from its properties and the names that must be given.
+fn schema(properties: Vec<(&'static str, Value)>, required: &[&str]) -> Value {
+    let properties: serde_json::Map<String, Value> = properties
+        .into_iter()
+        .map(|(name, value)| (name.to_owned(), value))
+        .collect();
+    json!({
+        "type": "object",
+        "properties": properties,
+        "required": required,
+        "additionalProperties": false
+    })
+}
+
 /// The topics of `help`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -368,6 +829,7 @@ pub enum HelpTopic {
     Overview,
     Addressing,
     Files,
+    Editing,
     Async,
     Errors,
     Feedback,
@@ -379,6 +841,7 @@ impl HelpTopic {
         "overview",
         "addressing",
         "files",
+        "editing",
         "async",
         "errors",
         "feedback",
@@ -408,6 +871,20 @@ impl HelpTopic {
                 text (object text, information fields) is replaced by its SHA-256 (text_sha256). \
                 Pictures are PNG, longest side at most 4096 px; replies over 8 MB give \
                 limit_exceeded. Without pdfium.dll, render and find give unavailable."
+                .to_string(),
+            Self::Editing => "Object tools (edit_text, move_object, set_style, set_opacity, \
+                delete_object, add_*) answer {page_version, index?} and nothing else: the page has \
+                a new version, so list_objects again before the next object call. dry_run:true \
+                does the change, answers (render:true adds a PNG) and takes it back; the document, \
+                its undo stack and its unsaved flag are as before. Page tools (insert_pages, \
+                import_pages, delete_pages, duplicate_page, move_page, rotate_pages, page_setup, \
+                layout, set_info) answer {epoch}; every object address is stale after them. \
+                undo, redo and history work on one stack shared with the user. A page with \
+                editable:false gives read_only_page. Writing files (save, save_as, export_pages) \
+                needs the server to be started with --allow-write, else denied_by_user; an \
+                existing file needs overwrite:true, else file_exists; the path must be a .pdf \
+                below a --root folder. close_document with unsaved changes gives unsaved \
+                unless discard:true."
                 .to_string(),
             Self::Async => "Work expected to take over a second (many pages, big batch, export, \
                 print) returns {job} at once. JobState: queued, running, done, failed, cancelled. \
@@ -531,6 +1008,30 @@ impl Server {
             ToolCall::FindText(args) => self.session.find_text(args),
             ToolCall::RenderPage(args) => self.session.render_page(args),
             ToolCall::RenderObject(args) => self.session.render_object(args),
+            ToolCall::EditText(args) => self.session.edit_text(args),
+            ToolCall::MoveObject(args) => self.session.move_object(args),
+            ToolCall::SetStyle(args) => self.session.set_style(args),
+            ToolCall::SetOpacity(args) => self.session.set_opacity(args),
+            ToolCall::DeleteObject(args) => self.session.delete_object(args),
+            ToolCall::AddText(args) => self.session.add_text(args),
+            ToolCall::AddLine(args) => self.session.add_line(args),
+            ToolCall::AddRectangle(args) => self.session.add_rectangle(args),
+            ToolCall::AddImage(args) => self.session.add_image(args),
+            ToolCall::InsertPages(args) => self.session.insert_pages(args),
+            ToolCall::ImportPages(args) => self.session.import_pages(args),
+            ToolCall::DeletePages(args) => self.session.delete_pages(args),
+            ToolCall::DuplicatePage(args) => self.session.duplicate_page(args),
+            ToolCall::MovePage(args) => self.session.move_page(args),
+            ToolCall::RotatePages(args) => self.session.rotate_pages(args),
+            ToolCall::PageSetup(args) => self.session.page_setup(args),
+            ToolCall::Layout(args) => self.session.layout(args),
+            ToolCall::SetInfo(args) => self.session.set_info(args),
+            ToolCall::Undo(args) => self.session.undo(args),
+            ToolCall::Redo(args) => self.session.redo(args),
+            ToolCall::History(args) => self.session.history(args),
+            ToolCall::Save(args) => self.session.save(args),
+            ToolCall::SaveAs(args) => self.session.save_as(args),
+            ToolCall::ExportPages(args) => self.session.export_pages(args),
         }
     }
 }

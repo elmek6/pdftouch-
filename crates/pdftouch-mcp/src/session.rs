@@ -5,6 +5,9 @@
 //! same PDFium viewer the window program uses, so object order and the "editable" judgement are
 //! the program's own (invariants 1 and 4).
 
+mod edit;
+mod files;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -55,6 +58,9 @@ pub struct Config {
     pub roots: Vec<PathBuf>,
     /// Send the SHA-256 of document text instead of the text.
     pub redact: bool,
+    /// `--allow-write`: the operator lets the tools write files (`save`, `save_as`,
+    /// `export_pages`). Without it they answer `denied_by_user`.
+    pub allow_write: bool,
 }
 
 impl Config {
@@ -72,7 +78,15 @@ impl Config {
         Ok(Self {
             roots: canonical,
             redact,
+            allow_write: false,
         })
+    }
+
+    /// The same configuration, with writing files allowed or not.
+    #[must_use]
+    pub fn allowing_write(mut self, allow: bool) -> Self {
+        self.allow_write = allow;
+        self
     }
 }
 
@@ -81,6 +95,7 @@ pub struct Session {
     config: Config,
     workspace: PdfWorkspace,
     docs: BTreeMap<u64, Document<Render>>,
+    journals: BTreeMap<u64, edit::Journal>,
     next_doc: u64,
 }
 
@@ -139,6 +154,14 @@ fn file_error(error: &FileError) -> ToolError {
             error.to_string(),
             "pages count from 1",
         ),
+        FileError::Content(edit) => edit::edit_error(edit),
+        FileError::LastPage | FileError::Rotation(_) | FileError::Font(_) | FileError::Image(_) => {
+            ToolError::new(
+                ErrorCode::InvalidArgument,
+                error.to_string(),
+                "change the arguments and try again",
+            )
+        }
         other if other.needs_password() => ToolError::new(
             ErrorCode::PdfError,
             "the file is password protected, or the password is wrong",
@@ -295,6 +318,7 @@ impl Session {
             config,
             workspace: PdfWorkspace::new(),
             docs: BTreeMap::new(),
+            journals: BTreeMap::new(),
             next_doc: 1,
         }
     }
@@ -544,6 +568,7 @@ impl Session {
             ));
         }
         self.docs.remove(&args.doc);
+        self.journals.remove(&args.doc);
         Ok(ToolOutput::Empty)
     }
 
@@ -741,30 +766,8 @@ impl Session {
         let cap = pixel_cap(args.max_px)?;
         let doc = self.doc_mut(args.doc)?;
         let page = page_index(args.page, doc.page_count())?;
-        let page_version = wire_version(doc.page_version(page));
-        let (viewer, file) = doc.viewer_and_file();
-        let viewer = viewer.pdfium().ok_or_else(unavailable)?;
-        let (width, height) = viewer.page_size(page, file);
-        let scale = fit_scale(width, height, wanted, cap);
-        let bitmap = viewer.render(page, scale, true, file);
-        let png = image::encode(
-            bitmap.width,
-            bitmap.height,
-            bitmap.stride,
-            Pixel::Rgb,
-            &bitmap.data,
-        )
-        .map_err(internal)?;
-        picture(
-            png,
-            &PictureMeta {
-                width_px: bitmap.width,
-                height_px: bitmap.height,
-                scale,
-                page_version,
-                region: None,
-            },
-        )
+        let (png, meta) = render_png(doc, page, wanted, cap)?;
+        picture(png, &meta)
     }
 
     /// `render_object`: the object alone on a see-through ground, cut to its box.
@@ -860,6 +863,39 @@ impl Session {
             },
         )
     }
+}
+
+/// A page as a PNG, with what the picture says about itself.
+fn render_png(
+    doc: &mut Document<Render>,
+    page: usize,
+    wanted: f64,
+    cap: usize,
+) -> Result<(Vec<u8>, PictureMeta), ToolError> {
+    let page_version = wire_version(doc.page_version(page));
+    let (viewer, file) = doc.viewer_and_file();
+    let viewer = viewer.pdfium().ok_or_else(unavailable)?;
+    let (width, height) = viewer.page_size(page, file);
+    let scale = fit_scale(width, height, wanted, cap);
+    let bitmap = viewer.render(page, scale, true, file);
+    let png = image::encode(
+        bitmap.width,
+        bitmap.height,
+        bitmap.stride,
+        Pixel::Rgb,
+        &bitmap.data,
+    )
+    .map_err(internal)?;
+    Ok((
+        png,
+        PictureMeta {
+            width_px: bitmap.width,
+            height_px: bitmap.height,
+            scale,
+            page_version,
+            region: None,
+        },
+    ))
 }
 
 fn pixel_cap(max_px: Option<u64>) -> Result<usize, ToolError> {

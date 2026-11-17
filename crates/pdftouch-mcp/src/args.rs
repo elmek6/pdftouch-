@@ -280,6 +280,432 @@ impl RenderObjectArgs {
     }
 }
 
+/// A colour as `[r, g, b]`, each 0..1.
+pub type ColourArg = [f64; 3];
+
+/// A point in page space (points, origin bottom-left).
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PointPt {
+    /// Horizontal.
+    pub x_pt: f64,
+    /// Vertical, upwards.
+    pub y_pt: f64,
+}
+
+/// What stays fixed when a page changes size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[allow(missing_docs)]
+pub enum AnchorName {
+    #[default]
+    TopLeft,
+    Center,
+    BottomLeft,
+}
+
+impl AnchorName {
+    /// Wire names, for the schemas.
+    pub const NAMES: &[&str] = &["top_left", "center", "bottom_left"];
+
+    /// The anchor of the core.
+    pub fn anchor(self) -> pdftouch_core::pagerange::Anchor {
+        use pdftouch_core::pagerange::Anchor;
+        match self {
+            Self::TopLeft => Anchor::TopLeft,
+            Self::Center => Anchor::Center,
+            Self::BottomLeft => Anchor::BottomLeft,
+        }
+    }
+}
+
+/// What an edit tool does besides editing: a trial run, and a picture of the result.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct TryOut {
+    /// Do it, answer, take it back.
+    pub dry_run: bool,
+    /// Answer with a PNG of the page after the change.
+    pub render: bool,
+    /// Pixels per point of that picture.
+    pub scale: Option<f64>,
+}
+
+/// Defines the arguments of a tool that changes one object: the address, the trial switches and
+/// the tool's own fields.
+macro_rules! object_args {
+    ($(#[$meta:meta])* $name:ident { $($(#[$fmeta:meta])* $field:ident : $ty:ty),* $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, PartialEq, Deserialize)]
+        #[serde(deny_unknown_fields)]
+        pub struct $name {
+            /// The document id.
+            pub doc: u64,
+            /// Page, counted from 1.
+            pub page: u64,
+            /// The page version from `list_objects`.
+            pub page_version: u64,
+            /// The object index on the page.
+            pub index: u64,
+            /// Do it, answer, take it back.
+            #[serde(default)]
+            pub dry_run: bool,
+            /// Answer with a picture of the page after the change.
+            #[serde(default)]
+            pub render: bool,
+            /// Pixels per point of that picture.
+            #[serde(default)]
+            pub scale: Option<f64>,
+            $($(#[$fmeta])* pub $field: $ty,)*
+        }
+
+        impl $name {
+            /// The address of the object.
+            pub fn address(&self) -> Address {
+                Address {
+                    doc: self.doc,
+                    page: self.page,
+                    page_version: self.page_version,
+                    index: self.index,
+                }
+            }
+
+            /// The trial switches.
+            pub fn trial(&self) -> TryOut {
+                TryOut { dry_run: self.dry_run, render: self.render, scale: self.scale }
+            }
+        }
+    };
+}
+
+/// Defines the arguments of a tool that adds an object to a page.
+macro_rules! add_args {
+    ($(#[$meta:meta])* $name:ident { $($(#[$fmeta:meta])* $field:ident : $ty:ty),* $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, PartialEq, Deserialize)]
+        #[serde(deny_unknown_fields)]
+        pub struct $name {
+            /// The document id.
+            pub doc: u64,
+            /// Page, counted from 1.
+            pub page: u64,
+            /// Do it, answer, take it back.
+            #[serde(default)]
+            pub dry_run: bool,
+            /// Answer with a picture of the page after the change.
+            #[serde(default)]
+            pub render: bool,
+            /// Pixels per point of that picture.
+            #[serde(default)]
+            pub scale: Option<f64>,
+            $($(#[$fmeta])* pub $field: $ty,)*
+        }
+
+        impl $name {
+            /// The trial switches.
+            pub fn trial(&self) -> TryOut {
+                TryOut { dry_run: self.dry_run, render: self.render, scale: self.scale }
+            }
+        }
+    };
+}
+
+object_args!(
+    /// Arguments of `edit_text`.
+    EditTextArgs {
+        /// The new text.
+        text: String,
+    }
+);
+
+object_args!(
+    /// Arguments of `move_object`: either `dx_pt`/`dy_pt`, or `matrix`.
+    MoveArgs {
+        /// Move right by this much.
+        #[serde(default)]
+        dx_pt: Option<f64>,
+        /// Move up by this much.
+        #[serde(default)]
+        dy_pt: Option<f64>,
+        /// A page-space matrix `[a, b, c, d, e, f]` applied to the object.
+        #[serde(default)]
+        matrix: Option<[f64; 6]>,
+    }
+);
+
+object_args!(
+    /// Arguments of `set_style`.
+    StyleArgs {
+        /// New fill colour.
+        #[serde(default)]
+        fill: Option<ColourArg>,
+        /// New stroke colour.
+        #[serde(default)]
+        stroke: Option<ColourArg>,
+        /// New line width (paths only).
+        #[serde(default)]
+        line_width_pt: Option<f64>,
+    }
+);
+
+object_args!(
+    /// Arguments of `set_opacity`.
+    OpacityArgs {
+        /// 0 (invisible) to 1 (solid).
+        alpha: f64,
+    }
+);
+
+object_args!(
+    /// Arguments of `delete_object`.
+    DeleteObjectArgs {}
+);
+
+add_args!(
+    /// Arguments of `add_text`.
+    AddTextArgs {
+        /// Where the baseline of the first line starts.
+        x_pt: f64,
+        /// Where the baseline of the first line starts.
+        y_pt: f64,
+        /// The text; lines are separated by newlines.
+        text: String,
+        /// A TrueType file below a `--root` folder, or the name of an installed font.
+        font: String,
+        /// The face inside a font collection (`.ttc`); 0 otherwise.
+        #[serde(default)]
+        font_face: Option<u64>,
+        /// Font size.
+        size_pt: f64,
+        /// Text colour; black when absent.
+        #[serde(default)]
+        colour: Option<ColourArg>,
+    }
+);
+
+add_args!(
+    /// Arguments of `add_line`.
+    AddLineArgs {
+        /// One end.
+        from: PointPt,
+        /// The other end.
+        to: PointPt,
+        /// Line colour; black when absent.
+        #[serde(default)]
+        stroke: Option<ColourArg>,
+        /// Line width; 1 when absent.
+        #[serde(default)]
+        width_pt: Option<f64>,
+    }
+);
+
+add_args!(
+    /// Arguments of `add_rectangle`.
+    AddRectangleArgs {
+        /// Two opposite corners.
+        rect: RectPt,
+        /// Outline colour. Black when neither `stroke` nor `fill` is given.
+        #[serde(default)]
+        stroke: Option<ColourArg>,
+        /// Interior colour; none when absent.
+        #[serde(default)]
+        fill: Option<ColourArg>,
+        /// Outline width; 1 when absent.
+        #[serde(default)]
+        width_pt: Option<f64>,
+    }
+);
+
+add_args!(
+    /// Arguments of `add_image`.
+    AddImageArgs {
+        /// A PNG or JPEG file below a `--root` folder.
+        path: String,
+        /// The picture is fitted into this box, as the reader sees it.
+        rect: RectPt,
+    }
+);
+
+/// Arguments of `insert_pages`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InsertPagesArgs {
+    /// The document id.
+    pub doc: u64,
+    /// The first new page gets this number (1 to page count + 1).
+    pub at: u64,
+    /// Paper size, portrait.
+    pub size: SizeName,
+    /// How many empty pages.
+    pub count: u64,
+}
+
+/// Arguments of `import_pages`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImportPagesArgs {
+    /// The document id.
+    pub doc: u64,
+    /// The first imported page gets this number (1 to page count + 1).
+    pub at: u64,
+    /// A PDF below a `--root` folder.
+    pub path: String,
+    /// Pages of that file (from 1); all when absent.
+    #[serde(default)]
+    pub pages: Option<Vec<u64>>,
+    /// The password of a locked file.
+    #[serde(default)]
+    pub password: Option<String>,
+}
+
+/// Arguments of `delete_pages`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PagesArgs {
+    /// The document id.
+    pub doc: u64,
+    /// Pages, counted from 1.
+    pub pages: Vec<u64>,
+}
+
+/// Arguments of `duplicate_page`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageArgs {
+    /// The document id.
+    pub doc: u64,
+    /// Page, counted from 1.
+    pub page: u64,
+}
+
+/// Arguments of `move_page`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MovePageArgs {
+    /// The document id.
+    pub doc: u64,
+    /// The page to move, counted from 1.
+    pub page: u64,
+    /// The number it has afterwards.
+    pub to: u64,
+}
+
+/// Arguments of `rotate_pages`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RotateArgs {
+    /// The document id.
+    pub doc: u64,
+    /// Pages, counted from 1.
+    pub pages: Vec<u64>,
+    /// Turn clockwise by this many degrees (a multiple of 90, may be negative).
+    pub degrees: i64,
+}
+
+/// Arguments of `page_setup`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSetupArgs {
+    /// The document id.
+    pub doc: u64,
+    /// Pages, counted from 1.
+    pub pages: Vec<u64>,
+    /// New displayed width (both sizes or none).
+    #[serde(default)]
+    pub width_mm: Option<f64>,
+    /// New displayed height.
+    #[serde(default)]
+    pub height_mm: Option<f64>,
+    /// New `/Rotate`: 0, 90, 180 or 270.
+    #[serde(default)]
+    pub rotation_deg: Option<i64>,
+    /// What stays fixed; top_left when absent.
+    #[serde(default)]
+    pub anchor: AnchorName,
+    /// Scale the old content into the new size instead of keeping its place.
+    #[serde(default)]
+    pub fit: bool,
+}
+
+/// Arguments of `layout`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LayoutArgs {
+    /// The document id.
+    pub doc: u64,
+    /// Pages, counted from 1.
+    pub pages: Vec<u64>,
+    /// The page box.
+    pub media: RectPt,
+    /// The content box; the page box when absent.
+    #[serde(default)]
+    pub crop: Option<RectPt>,
+    /// `/Rotate`: 0, 90, 180 or 270.
+    #[serde(default)]
+    pub rotation_deg: i64,
+}
+
+/// Arguments of `set_info`: a field left out stays; an empty text removes the field.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetInfoArgs {
+    /// The document id.
+    pub doc: u64,
+    /// Which fields to set.
+    pub fields: InfoArgs,
+}
+
+/// The information fields of `set_info`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InfoArgs {
+    /// `/Title`.
+    #[serde(default)]
+    pub title: Option<String>,
+    /// `/Author`.
+    #[serde(default)]
+    pub author: Option<String>,
+    /// `/Subject`.
+    #[serde(default)]
+    pub subject: Option<String>,
+    /// `/Keywords`.
+    #[serde(default)]
+    pub keywords: Option<String>,
+    /// `/Producer`.
+    #[serde(default)]
+    pub producer: Option<String>,
+    /// `/Creator`.
+    #[serde(default)]
+    pub creator: Option<String>,
+}
+
+/// Arguments of `save_as`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SaveAsArgs {
+    /// The document id.
+    pub doc: u64,
+    /// The file to write, below a `--root` folder.
+    pub path: String,
+    /// Replace the file when it exists.
+    #[serde(default)]
+    pub overwrite: bool,
+}
+
+/// Arguments of `export_pages`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExportArgs {
+    /// The document id.
+    pub doc: u64,
+    /// Pages, counted from 1.
+    pub pages: Vec<u64>,
+    /// The file to write, below a `--root` folder.
+    pub path: String,
+    /// Replace the file when it exists.
+    #[serde(default)]
+    pub overwrite: bool,
+}
+
 /// A tool call, typed at the edge.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ToolCall {
@@ -313,6 +739,54 @@ pub enum ToolCall {
     RenderPage(RenderPageArgs),
     /// `render_object`.
     RenderObject(RenderObjectArgs),
+    /// `edit_text`.
+    EditText(EditTextArgs),
+    /// `move_object`.
+    MoveObject(MoveArgs),
+    /// `set_style`.
+    SetStyle(StyleArgs),
+    /// `set_opacity`.
+    SetOpacity(OpacityArgs),
+    /// `delete_object`.
+    DeleteObject(DeleteObjectArgs),
+    /// `add_text`.
+    AddText(AddTextArgs),
+    /// `add_line`.
+    AddLine(AddLineArgs),
+    /// `add_rectangle`.
+    AddRectangle(AddRectangleArgs),
+    /// `add_image`.
+    AddImage(AddImageArgs),
+    /// `insert_pages`.
+    InsertPages(InsertPagesArgs),
+    /// `import_pages`.
+    ImportPages(ImportPagesArgs),
+    /// `delete_pages`.
+    DeletePages(PagesArgs),
+    /// `duplicate_page`.
+    DuplicatePage(PageArgs),
+    /// `move_page`.
+    MovePage(MovePageArgs),
+    /// `rotate_pages`.
+    RotatePages(RotateArgs),
+    /// `page_setup`.
+    PageSetup(PageSetupArgs),
+    /// `layout`.
+    Layout(LayoutArgs),
+    /// `set_info`.
+    SetInfo(SetInfoArgs),
+    /// `undo`.
+    Undo(DocArgs),
+    /// `redo`.
+    Redo(DocArgs),
+    /// `history`.
+    History(DocArgs),
+    /// `save`.
+    Save(DocArgs),
+    /// `save_as`.
+    SaveAs(SaveAsArgs),
+    /// `export_pages`.
+    ExportPages(ExportArgs),
 }
 
 impl ToolCall {
@@ -346,6 +820,30 @@ impl ToolCall {
             Tool::FindText => ToolCall::FindText(args(tool, arguments)?),
             Tool::RenderPage => ToolCall::RenderPage(args(tool, arguments)?),
             Tool::RenderObject => ToolCall::RenderObject(args(tool, arguments)?),
+            Tool::EditText => ToolCall::EditText(args(tool, arguments)?),
+            Tool::MoveObject => ToolCall::MoveObject(args(tool, arguments)?),
+            Tool::SetStyle => ToolCall::SetStyle(args(tool, arguments)?),
+            Tool::SetOpacity => ToolCall::SetOpacity(args(tool, arguments)?),
+            Tool::DeleteObject => ToolCall::DeleteObject(args(tool, arguments)?),
+            Tool::AddText => ToolCall::AddText(args(tool, arguments)?),
+            Tool::AddLine => ToolCall::AddLine(args(tool, arguments)?),
+            Tool::AddRectangle => ToolCall::AddRectangle(args(tool, arguments)?),
+            Tool::AddImage => ToolCall::AddImage(args(tool, arguments)?),
+            Tool::InsertPages => ToolCall::InsertPages(args(tool, arguments)?),
+            Tool::ImportPages => ToolCall::ImportPages(args(tool, arguments)?),
+            Tool::DeletePages => ToolCall::DeletePages(args(tool, arguments)?),
+            Tool::DuplicatePage => ToolCall::DuplicatePage(args(tool, arguments)?),
+            Tool::MovePage => ToolCall::MovePage(args(tool, arguments)?),
+            Tool::RotatePages => ToolCall::RotatePages(args(tool, arguments)?),
+            Tool::PageSetup => ToolCall::PageSetup(args(tool, arguments)?),
+            Tool::Layout => ToolCall::Layout(args(tool, arguments)?),
+            Tool::SetInfo => ToolCall::SetInfo(args(tool, arguments)?),
+            Tool::Undo => ToolCall::Undo(args(tool, arguments)?),
+            Tool::Redo => ToolCall::Redo(args(tool, arguments)?),
+            Tool::History => ToolCall::History(args(tool, arguments)?),
+            Tool::Save => ToolCall::Save(args(tool, arguments)?),
+            Tool::SaveAs => ToolCall::SaveAs(args(tool, arguments)?),
+            Tool::ExportPages => ToolCall::ExportPages(args(tool, arguments)?),
         })
     }
 }

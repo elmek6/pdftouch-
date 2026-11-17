@@ -101,6 +101,18 @@ pub struct PageVersion {
     pub page: u64,
 }
 
+/// The whole state of a document, put back by [`Document::end_trial`]: what a dry run needs so
+/// that the document, its undo stack and its counters are afterwards exactly as before.
+pub struct Trial {
+    data: Vec<u8>,
+    undo: Vec<Step>,
+    redo: Vec<Step>,
+    version: u64,
+    epoch: u64,
+    page_versions: BTreeMap<usize, u64>,
+    dirty: bool,
+}
+
 /// An open document.
 pub struct Document<V: Viewer = NoViewer> {
     file: PdfFile,
@@ -389,6 +401,45 @@ impl<V: Viewer> Document<V> {
     /// Whether there is an undone change to do again.
     pub fn can_redo(&self) -> bool {
         !self.redo.is_empty()
+    }
+
+    /// How many changes can be undone.
+    pub fn undo_depth(&self) -> usize {
+        self.undo.len()
+    }
+
+    /// How many undone changes can be done again.
+    pub fn redo_depth(&self) -> usize {
+        self.redo.len()
+    }
+
+    /// Remember the whole document, to try a change and take it back with [`Self::end_trial`].
+    pub fn begin_trial(&mut self) -> Result<Trial> {
+        let data = self.to_bytes()?;
+        Ok(Trial {
+            data,
+            undo: self.undo.clone(),
+            redo: self.redo.clone(),
+            version: self.version,
+            epoch: self.epoch,
+            page_versions: self.page_versions.clone(),
+            dirty: self.dirty,
+        })
+    }
+
+    /// Put the document back as [`Self::begin_trial`] found it: file, undo and redo stacks,
+    /// counters and the unsaved flag. Every page editor is dropped (Invariant 5).
+    pub fn end_trial(&mut self, trial: Trial) -> Result<()> {
+        self.editors.clear();
+        self.file.reload(&trial.data)?;
+        self.undo = trial.undo;
+        self.redo = trial.redo;
+        self.version = trial.version;
+        self.epoch = trial.epoch;
+        self.page_versions = trial.page_versions;
+        self.dirty = trial.dirty;
+        self.viewer.file_changed(&self.file);
+        Ok(())
     }
 
     /// Undo the last change and say which page to show.
