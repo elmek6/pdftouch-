@@ -1078,6 +1078,235 @@ component StepButton inherits Rectangle {
     }
 }
 
+/// The sizes of the compact controls of the form windows: Python's dialogs are the tight Windows
+/// (Fusion) controls, not Fluent's tall ones.
+global Compact {
+    out property <length> field-height: 23px;
+    out property <length> button-height: 25px;
+    out property <length> font-size: 12px;
+}
+
+/// A one-line text box as tight as a Windows edit box.
+component CompactEdit inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder-text;
+    in property <InputType> input-type: InputType.text;
+    in property <bool> enabled: true;
+    callback edited(string);
+    callback accepted();
+    public function take-focus() {
+        input.focus();
+    }
+    height: Compact.field-height;
+    min-width: 40px;
+    background: root.enabled ? Colors.input : Colors.window;
+    border-width: 1px;
+    border-color: input.has-focus ? Colors.hover-edge : Colors.button-edge;
+    accessible-role: text-input;
+    accessible-value: root.text;
+    if root.text == "" && !input.has-focus: Text {
+        x: 5px;
+        text: root.placeholder-text;
+        color: Colors.text-weak;
+        font-size: Compact.font-size;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+    input := TextInput {
+        x: 5px;
+        width: parent.width - 10px;
+        height: parent.height;
+        vertical-alignment: center;
+        single-line: true;
+        input-type: root.input-type;
+        enabled: root.enabled;
+        font-size: Compact.font-size;
+        color: root.enabled ? Colors.text : Colors.text-disabled;
+        selection-background-color: Colors.selected;
+        selection-foreground-color: Colors.text;
+        edited => {
+            root.edited(self.text);
+        }
+        accepted => {
+            root.accepted();
+        }
+    }
+}
+
+/// A drop-down list as tight as a Windows combo box; the list opens under it.
+component CompactCombo inherits Rectangle {
+    in property <[string]> model;
+    in-out property <int> current-index;
+    in property <bool> enabled: true;
+    callback selected(int);
+    height: Compact.field-height;
+    min-width: 60px;
+    background: root.enabled ? (touch.has-hover ? Colors.hover : Colors.input) : Colors.window;
+    border-width: 1px;
+    border-color: keys.has-focus || touch.has-hover ? Colors.hover-edge : Colors.button-edge;
+    accessible-role: combobox;
+    accessible-value: root.model[root.current-index];
+    Text {
+        x: 5px;
+        width: parent.width - 24px;
+        height: parent.height;
+        text: root.model[root.current-index];
+        color: root.enabled ? Colors.text : Colors.text-disabled;
+        font-size: Compact.font-size;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Path {
+        x: parent.width - 15px;
+        y: (parent.height - 4px) / 2;
+        width: 7px;
+        height: 4px;
+        commands: "M 0 0 L 7 0 L 3.5 4 Z";
+        fill: root.enabled ? Colors.text-weak : Colors.text-disabled;
+        stroke-width: 0px;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            keys.focus();
+            popup.show();
+        }
+    }
+
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.DownArrow && root.current-index + 1 < root.model.length) {
+                root.current-index += 1;
+                root.selected(root.current-index);
+                return accept;
+            }
+            if (event.text == Key.UpArrow && root.current-index > 0) {
+                root.current-index -= 1;
+                root.selected(root.current-index);
+                return accept;
+            }
+            if (event.text == " " || event.text == Key.F4) {
+                popup.show();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    popup := PopupWindow {
+        x: 0px;
+        y: root.height;
+        width: root.width;
+        Rectangle {
+            background: Colors.menu;
+            border-width: 1px;
+            border-color: Colors.button-edge;
+            VerticalLayout {
+                padding: 1px;
+                for option[at] in root.model: Rectangle {
+                    height: 21px;
+                    background: row.has-hover ? Colors.selected : transparent;
+                    Text {
+                        x: 5px;
+                        height: parent.height;
+                        text: option;
+                        font-size: Compact.font-size;
+                        color: Colors.text;
+                        vertical-alignment: center;
+                    }
+
+                    row := TouchArea {
+                        clicked => {
+                            root.current-index = at;
+                            root.selected(at);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A check box with the small square of a Windows dialog.
+component CompactCheck inherits Rectangle {
+    in property <string> text;
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled();
+    height: Compact.field-height;
+    accessible-role: checkbox;
+    accessible-label: root.text;
+    accessible-checked: root.checked;
+    HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        Rectangle {
+            width: 13px;
+            height: 13px;
+            y: (parent.height - self.height) / 2;
+            background: root.enabled ? Colors.input : Colors.window;
+            border-width: 1px;
+            border-color: touch.has-hover && root.enabled ? Colors.hover-edge : Colors.button-edge;
+            Text {
+                text: "✓";
+                font-size: 12px;
+                visible: root.checked;
+                color: root.enabled ? Colors.text : Colors.text-disabled;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        Text {
+            text: root.text;
+            font-size: Compact.font-size;
+            color: root.enabled ? Colors.text : Colors.text-disabled;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled();
+        }
+    }
+}
+
+/// A push button as tight as a Windows one; the default button has the blue edge.
+component CompactButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> primary;
+    callback clicked();
+    height: Compact.button-height;
+    min-width: max(88px, label.preferred-width + 20px);
+    border-radius: 2px;
+    border-width: 1px;
+    border-color: !root.enabled ? Colors.separator : (root.primary || touch.has-hover ? Colors.hover-edge : Colors.button-edge);
+    background: touch.pressed ? Colors.pressed : (touch.has-hover && root.enabled ? Colors.hover : (root.primary ? Colors.hover : Colors.button));
+    accessible-role: button;
+    accessible-label: root.text;
+    label := Text {
+        text: root.text;
+        font-size: Compact.font-size;
+        color: root.enabled ? Colors.text : Colors.text-disabled;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
 /// One field of a form, drawn by its kind. Everything the person does in it goes out through the
 /// callbacks; the window keeps no state of its own but what a box holds while it is typed in.
 component FieldBody inherits VerticalLayout {
@@ -1091,7 +1320,7 @@ component FieldBody inherits VerticalLayout {
     callback accepted();
     // a picture was dragged by this much (since the last move)
     callback dragged(length, length);
-    spacing: 4px;
+    spacing: 2px;
     if field.kind == FieldKind.note: HorizontalLayout {
         Text {
             text: field.text;
@@ -1114,7 +1343,7 @@ component FieldBody inherits VerticalLayout {
         text: field.label;
         font-weight: 400;
         color: Colors.text;
-        height: 26px;
+        height: 22px;
         vertical-alignment: bottom;
     }
     if field.kind == FieldKind.rule: VerticalLayout {
@@ -1159,15 +1388,16 @@ component FieldBody inherits VerticalLayout {
             vertical-alignment: center;
             min-width: field.narrow && !field.beside ? 112px : 0px;
         }
-        LineEdit {
+        edit := CompactEdit {
             text: field.text;
             input-type: field.kind == FieldKind.password ? InputType.password : InputType.text;
             placeholder-text: field.hint;
             accessible-label: field.label != "" ? field.label : field.hint;
             enabled: field.enabled;
+            y: (parent.height - self.height) / 2;
             horizontal-stretch: field.narrow ? 0 : 1;
-            min-width: field.narrow ? 100px : 200px;
-            max-width: field.narrow ? 100px : 10000px;
+            min-width: field.narrow ? 80px : 200px;
+            max-width: field.narrow ? 80px : 10000px;
             edited(value) => {
                 root.text-edited(value);
             }
@@ -1176,7 +1406,7 @@ component FieldBody inherits VerticalLayout {
             }
             init => {
                 if (field.focus) {
-                    self.focus();
+                    self.take-focus();
                 }
             }
         }
@@ -1212,15 +1442,16 @@ component FieldBody inherits VerticalLayout {
             min-width: field.beside ? 0px : 112px;
         }
 
-        ComboBox {
+        CompactCombo {
             model: field.options;
             current-index: field.selected;
             enabled: field.enabled;
+            y: (parent.height - self.height) / 2;
             horizontal-stretch: field.narrow ? 0 : 1;
             min-width: field.narrow ? 140px : 0px;
             max-width: field.narrow ? 220px : 10000px;
-            selected(value) => {
-                root.selected(self.current-index);
+            selected(at) => {
+                root.selected(at);
             }
         }
 
@@ -1236,7 +1467,7 @@ component FieldBody inherits VerticalLayout {
             font-weight: 700;
         }
         for option[at] in field.options: Rectangle {
-            height: 24px;
+            height: 22px;
             Rectangle {
                 x: 4px;
                 y: (parent.height - self.height) / 2;
@@ -1273,7 +1504,7 @@ component FieldBody inherits VerticalLayout {
             accessible-checked: field.selected == at;
         }
     }
-    if field.kind == FieldKind.check: CheckBox {
+    if field.kind == FieldKind.check: CompactCheck {
         text: field.label;
         checked: field.checked;
         enabled: field.enabled;
@@ -1301,8 +1532,9 @@ component FieldBody inherits VerticalLayout {
                 border-color: Colors.button-edge;
             }
 
-            LineEdit {
+            CompactEdit {
                 text: field.text;
+                y: (parent.height - self.height) / 2;
                 width: 100px;
                 horizontal-stretch: 0;
                 accessible-label: "Color (hex)";
@@ -1314,7 +1546,7 @@ component FieldBody inherits VerticalLayout {
                 }
                 init => {
                     if (field.focus) {
-                        self.focus();
+                        self.take-focus();
                     }
                 }
             }
@@ -1344,7 +1576,7 @@ component FieldBody inherits VerticalLayout {
     }
     if field.kind == FieldKind.button: HorizontalLayout {
         alignment: start;
-        Button {
+        CompactButton {
             text: field.label;
             enabled: field.enabled;
             clicked => {
@@ -1452,7 +1684,7 @@ component FieldView inherits Rectangle {
     in property <FormField> field;
     in property <[color]> presets;
     // the gap the column leaves between two fields, which the side lines cover
-    in property <length> gap: 6px;
+    in property <length> gap: 4px;
     callback text-edited <=> body.text-edited;
     callback selected <=> body.selected;
     callback toggled <=> body.toggled;
@@ -1469,10 +1701,10 @@ component FieldView inherits Rectangle {
     property <bool> edge-left: !root.field.beside;
     property <bool> edge-right: !root.has-partner;
     VerticalLayout {
-        padding-left: root.framed ? (root.edge-left ? 10px : 4px) : 0px;
-        padding-right: root.framed ? (root.edge-right ? 10px : 4px) : 0px;
-        padding-top: root.first ? 10px : 0px;
-        padding-bottom: root.last ? 10px : 0px;
+        padding-left: root.framed ? (root.edge-left ? 8px : 4px) : 0px;
+        padding-right: root.framed ? (root.edge-right ? 8px : 4px) : 0px;
+        padding-top: root.first ? 7px : 0px;
+        padding-bottom: root.last ? 7px : 0px;
         body := FieldBody {
             field: root.field;
             presets: root.presets;
@@ -1551,18 +1783,18 @@ component FormDialog inherits Rectangle {
 
         Rectangle {
             width: min(root.form-width, root.width - 32px);
-            height: min(root.height - 32px, box.preferred-height + 32px);
+            height: min(root.height - 32px, box.preferred-height);
             // Python's dialogs are the window grey (Fusion), not the menu white
             background: Colors.window;
             border-color: Colors.button-edge;
             border-width: 1px;
             border-radius: 4px;
             box := VerticalLayout {
-                padding: 16px;
-                spacing: 10px;
+                padding: 12px;
+                spacing: 8px;
                 Text {
                     text: root.title;
-                    font-size: 17px;
+                    font-size: 15px;
                     color: Colors.text;
                 }
 
@@ -1573,7 +1805,7 @@ component FormDialog inherits Rectangle {
                         content-height: fields-col.preferred-height;
                         // with a side column (the Print window) the fields keep their own
                         // natural width instead of being stretched to fill the dialog
-                        max-width: root.side-fields.length > 0 ? 470px : 10000px;
+                        max-width: root.side-fields.length > 0 ? 410px : 10000px;
                         horizontal-stretch: root.side-fields.length > 0 ? 0 : 1;
                         fields-col := VerticalLayout {
                             width: fields-view.visible-width;
@@ -1581,7 +1813,7 @@ component FormDialog inherits Rectangle {
                             // a field that stands beside the one before it is drawn in that
                             // one's row, which leaves its own row empty
                             for field[index] in root.fields: HorizontalLayout {
-                                padding-top: (index == 0 || field.beside) ? 0px : 6px;
+                                padding-top: (index == 0 || field.beside) ? 0px : 4px;
                                 spacing: 0px;
                                 visible: !field.beside;
                                 max-height: field.beside ? 0px : 10000px;
@@ -1639,11 +1871,11 @@ component FormDialog inherits Rectangle {
                     if root.side-fields.length > 0: side-view := ScrollView {
                         height: min(side-col.preferred-height, root.height - 150px);
                         content-height: side-col.preferred-height;
-                        max-width: 360px;
+                        max-width: 290px;
                         horizontal-stretch: 0;
                         side-col := VerticalLayout {
                             width: side-view.visible-width;
-                            spacing: 6px;
+                            spacing: 4px;
                             for field[index] in root.side-fields: FieldView {
                                 field: field;
                                 presets: root.presets;
@@ -1676,15 +1908,15 @@ component FormDialog inherits Rectangle {
                 HorizontalLayout {
                     spacing: 8px;
                     alignment: end;
-                    if root.ok-text != "": Button {
+                    if root.ok-text != "": CompactButton {
                         text: root.ok-text;
-                        primary: root.side-fields.length == 0;
+                        primary: true;
                         enabled: root.ok-enabled;
                         clicked => {
                             root.accepted();
                         }
                     }
-                    Button {
+                    CompactButton {
                         text: root.close-only ? @tr("Close") : @tr("Cancel");
                         clicked => {
                             root.cancelled();

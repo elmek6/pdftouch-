@@ -652,7 +652,7 @@ fn unwrapped_form(ctl: &mut Controller, previews: &mut Previews) -> Option<Form>
                 ok: "OK".to_owned(),
                 ok_enabled: true,
                 close: false,
-                width: 380.0,
+                width: 260.0,
                 side: Vec::new(),
             };
             ctl.dialog = Some(Dialog::Password(dialog));
@@ -728,7 +728,7 @@ fn unwrapped_form(ctl: &mut Controller, previews: &mut Previews) -> Option<Form>
                 ok: "OK".to_owned(),
                 ok_enabled: true,
                 close: false,
-                width: 460.0,
+                width: 480.0,
                 side: Vec::new(),
             })
         }
@@ -751,7 +751,7 @@ fn unwrapped_form(ctl: &mut Controller, previews: &mut Previews) -> Option<Form>
                 ok: "OK".to_owned(),
                 ok_enabled: true,
                 close: false,
-                width: 460.0,
+                width: 400.0,
                 side: Vec::new(),
             };
             ctl.dialog = Some(Dialog::Color(state));
@@ -798,7 +798,7 @@ fn unwrapped_form(ctl: &mut Controller, previews: &mut Previews) -> Option<Form>
                 ok: "OK".to_owned(),
                 ok_enabled: true,
                 close: false,
-                width: 460.0,
+                width: 380.0,
                 side: Vec::new(),
             };
             ctl.dialog = Some(Dialog::EditObject(state));
@@ -852,7 +852,7 @@ fn about_form() -> Form {
         ok: String::new(),
         ok_enabled: false,
         close: true,
-        width: 440.0,
+        width: 340.0,
     }
 }
 
@@ -898,7 +898,7 @@ fn shortcuts_form() -> Form {
         ok: String::new(),
         ok_enabled: false,
         close: true,
-        width: 560.0,
+        width: 620.0,
     }
 }
 
@@ -1136,10 +1136,13 @@ fn page_form(dialog: &PageDialog, ctl: &mut Controller, previews: &mut Previews)
     frame_groups(&mut fields);
     frame_groups(&mut side);
     let width = match dialog.kind {
-        PageKind::Insert | PageKind::Layout => 560.0,
-        PageKind::Delete | PageKind::Rotate => 340.0,
-        PageKind::Import(..) => 900.0,
-        _ => 440.0,
+        // near Python's own widths (its pictures are taken at 125 %: these are them over 1.25, a
+        // little wider where our label column needs it)
+        PageKind::Insert | PageKind::Layout => 480.0,
+        PageKind::Delete | PageKind::Rotate => 300.0,
+        PageKind::Export => 320.0,
+        PageKind::Import(..) => 744.0,
+        _ => 340.0,
     };
     Form {
         title: dialog.title().to_owned(),

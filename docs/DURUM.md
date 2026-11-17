@@ -72,7 +72,7 @@ sayfa ayarı diyalogları Windows'un kendisidir: Qt sürümü çizildi / sayfa a
 
 1. **Bitti (2026-11-17):** Rust görüntüleri pencere açmadan üretiliyor (`tests/screens.rs`, `slintapp::Headless`; çıktı `$PDFTOUCH_SHOTS` ya da `target/tmp/rust-ekran`). Başsız çizimde menü Slint'in kendi açılır menüsüdür (gerçek Windows menüsü başka görünür), bu yüzden menüde içerik (sıra, ikon, kısayol) karşılaştırılır, piksel değil.
 2. **Bitti (2026-11-17):** ana pencere (`Property | Value` başlığı, Filter düğmesi, zoom kutusu `Fit Width`/`Fit Page`; yeni belge Rust'ta genişliğe oturur, Python'da sayfaya: **kullanıcı kararı bekliyor**) ve Print penceresi Python'a yaklaştırıldı. Rust'ta fazladan: arama düğmeleri ve `(Enter: next)` ipucu (kullanıcı isteğiyle).
-3. **Print penceresi — kalan:** (a) pencere 1045 px yüksekken bile `Print What` satırı altta yarım kesik ve diyalogda kaydırma çubuğu var (2026-11-17 pencerede görüldü; Python'da hepsi sığıyor); (b) ana pencere koyu perde altında (başsız çizim kaynaklı olabilir, dokunulmadı).
+3. **Print penceresi:** 2026-11-17 sıkı kontroller (`Compact`: 12 px yazı, 23 px kutu, 25 px düğme = Qt Fusion ölçüsü; Python görüntüleri %125'te alınmış, genişlikler ÷1,25) ile Python'a oturdu; Print What kesilmesi ve kaydırma gitti. Kalan: (b) ana pencere koyu perde altında; sayı kutularında Python'un yukarı/aşağı okları yok; açılır listeler kendi `PopupWindow`'umuz, gerçek pencerede elle denenmeli.
 4. **Menü davranışı:** menü açıkken başka başlığın üstüne gelince o menü açılsın (Windows gibi); Open
    okunun Recent Files listesi fareyle üstünde durunca hemen açılsın. İlk deneme (`10b56db`, geri
    alındı `b3d0bf5`) menü Esc ile kapanınca durumu bilemiyordu; Slint `ContextMenuArea`'nın kapanma

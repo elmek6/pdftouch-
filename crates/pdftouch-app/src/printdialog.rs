@@ -17,7 +17,7 @@ use crate::shell::{PrintSource, Shell};
 use crate::winprint::{self, Caps};
 
 /// The preview's fixed size, like Foxit's: it always shows the whole sheet.
-pub const PREVIEW: (f32, f32) = (340.0, 430.0);
+pub const PREVIEW: (f32, f32) = (272.0, 360.0);
 /// Room left around the sheet for the dimension lines: left and right, top and bottom.
 pub const MARGIN: (f32, f32) = (40.0, 34.0);
 /// How many page pictures the preview keeps before it starts again.
