@@ -112,7 +112,7 @@ Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
   (Python metni `get_text_range`, Rust karakter karakter okur; satır kutusu birleştirme eşiği farklı).
 - **Python'a taşınan, Python deposunda commit edilmemiş:** sekme şeridi + View/Edit kipi
   (2026-10-21, kullanıcı isteğiyle; `main_window.py`).
-- **Küçük sapmalar (Python'dan, bilinçli):** Add Text'te panodan gelen metin sayfanın sol üstüne
+- **Küçük sapmalar (Python'dan, bilinçli):** Close ek olarak Ctrl+W, Find Next/Previous ek olarak Ctrl+K / Ctrl+Shift+K (Python'da yok, Python kısayolları öncelikli; 2026-11-17); **New**: Python `New…` diyaloğu açar (PDF sayfası ya da resim), Rust doğrudan boş belge açar (menüde `…` yok; karar bekliyor); Add Text'te panodan gelen metin sayfanın sol üstüne
   konur (Python: görünür alanın ortası); özellik panelinde döndürme/metin kipi/font satırı
   doğrudan açılır kutu, spin okları yok, nesneye çift tık Edit Object açar; Print'te Status/Type
   satırları yok, dpi formda sunulmaz (aygıt dpi'ı, en çok 300); Settings Explorer, görüntüleyici,

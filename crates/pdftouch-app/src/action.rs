@@ -397,6 +397,16 @@ impl Chord {
         }
     }
 
+    /// Ctrl, Alt and the key.
+    pub const fn ctrl_alt(key: Key) -> Self {
+        Self {
+            ctrl: true,
+            shift: false,
+            alt: true,
+            key,
+        }
+    }
+
     /// Alt and the key.
     pub const fn alt(key: Key) -> Self {
         Self {
@@ -459,7 +469,7 @@ impl Action {
         match self {
             Self::New => "New",
             Self::Open => "Open…",
-            Self::ClearRecent => "Clear List",
+            Self::ClearRecent => "Clear Recent Files",
             Self::Close => "Close",
             Self::CloseAll => "Close All",
             Self::Save => "Save",
@@ -514,7 +524,7 @@ impl Action {
             Self::PropertyList => "Property List",
             Self::PageThumbnails => "Page Thumbnails",
             Self::EditMode => "Edit Mode",
-            Self::Find => "Find",
+            Self::Find => "Find…",
             Self::FindNext => "Find Next",
             Self::FindPrevious => "Find Previous",
             Self::Filter(_) => "Filter",
@@ -671,8 +681,8 @@ impl Action {
             Self::PageThumbnails => const { &[Chord::plain(Key::F3)] },
             Self::EditMode => const { &[Chord::plain(Key::F2)] },
             Self::Find => const { &[Chord::ctrl(Key::F)] },
-            Self::FindNext => const { &[Chord::ctrl(Key::K)] },
-            Self::FindPrevious => const { &[Chord::ctrl_shift(Key::K)] },
+            Self::FindNext => const { &[Chord::ctrl_shift(Key::G), Chord::ctrl(Key::K)] },
+            Self::FindPrevious => const { &[Chord::ctrl_alt(Key::G), Chord::ctrl_shift(Key::K)] },
             Self::FullScreen => const { &[Chord::plain(Key::F11)] },
             Self::NextDocument => const { &[Chord::ctrl(Key::Tab)] },
             Self::PreviousDocument => const { &[Chord::ctrl_shift(Key::Tab)] },
