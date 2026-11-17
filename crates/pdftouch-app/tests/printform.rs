@@ -143,7 +143,12 @@ fn the_pages_of_the_range_stay_in_order_and_inside_the_document() {
     // a one-page document: both ends stay on page 1, and typing a page makes the range the choice
     assert_eq!(field(&form, Id::First).text, "1");
     assert_eq!(field(&form, Id::Last).text, "1");
-    assert_eq!(field(&form, Id::RangeMode).selected, 2);
+    assert_eq!(field(&form, Id::First).pick, Some(true));
+    assert_eq!(
+        field(&form, Id::RangeMode).selected,
+        usize::MAX,
+        "neither of the first two"
+    );
 }
 
 #[test]

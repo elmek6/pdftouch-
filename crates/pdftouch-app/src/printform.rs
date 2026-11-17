@@ -130,19 +130,16 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
         Field::radio(
             Id::RangeMode,
             "",
-            vec![
-                "All".to_owned(),
-                format!("Current page ({current})"),
-                "Pages from".to_owned(),
-            ],
+            vec!["All".to_owned(), format!("Current page ({current})")],
             match values.range_mode {
                 RangeMode::All => 0,
                 RangeMode::Current => 1,
-                RangeMode::Range => 2,
+                RangeMode::Range => usize::MAX,
             },
         ),
-        Field::number(Id::First, "From page:", values.first as f64, ""),
-        Field::number(Id::Last, "To page:", values.last as f64, "").beside(),
+        Field::number(Id::First, "Pages from", values.first as f64, "")
+            .pick(values.range_mode == RangeMode::Range),
+        Field::number(Id::Last, "to:", values.last as f64, "").beside(),
         Field {
             narrow: true,
             ..Field::choice(
@@ -168,7 +165,7 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
             ..Field::check(Id::Collate, "Collate", values.collate).beside()
         },
         Field {
-            narrow: true,
+            enabled: true,
             ..Field::choice(
                 Id::Scaling,
                 "Page Scaling:",
@@ -195,7 +192,7 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
     }
     fields.extend([
         Field {
-            narrow: true,
+            enabled: true,
             ..Field::choice(
                 Id::Arrange,
                 "Page Arrange:",
@@ -207,7 +204,7 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
             )
         },
         Field {
-            narrow: true,
+            enabled: true,
             ..Field::choice(
                 Id::RotatePages,
                 "Page Rotate:",
@@ -564,6 +561,7 @@ pub fn handle(ctl: &mut Controller, mut dialog: Box<PrintDialog>, event: Event) 
             }
         }
         Event::Press(Id::PrinterProperties) => dialog.properties(),
+        Event::Select(Id::First, _) => dialog.form.range_mode = RangeMode::Range,
         Event::Select(Id::RangeMode, at) => {
             if let Some(mode) = [RangeMode::All, RangeMode::Current, RangeMode::Range].get(at) {
                 dialog.form.range_mode = *mode;

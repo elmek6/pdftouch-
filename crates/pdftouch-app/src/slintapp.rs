@@ -1168,6 +1168,8 @@ fn form_field(field: &dialogform::Field) -> FormField {
         focus: field.focus,
         narrow: field.narrow,
         beside: field.beside,
+        has_pick: field.pick.is_some(),
+        picked: field.pick == Some(true),
         image,
         missing: field.kind == FormKind::Picture && picture.is_none(),
         flags: ModelRc::new(VecModel::from(field.flags.clone())),

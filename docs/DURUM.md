@@ -78,7 +78,7 @@ sayfa ayarı diyalogları Windows'un kendisidir: Qt sürümü çizildi / sayfa a
    başlık satırı ve `Editing: Off` satırı; ikinci araç satırı sonunda Filter (huni) düğmesi; durum
    çubuğunda yakınlaştırma kutusu `Fit Page` açılır liste (Rust: `178%`). Rust'ta var, Python'da yok:
    arama kutusunun yanında `.*`/`Aa`/`ab` düğmeleri ve `(Enter: next)` ipucu (kullanıcı isteğiyle).
-3. **Print penceresi** (2026-11-17: alanlar yan yana, Status/Type satırları (`winprint::printer_info`), kutu kenarları kesintisiz, Print What kutu dışında). Kalan: `Pages from` satırında From/To radyonun yanında değil; Python'da etiketler solda sıkı (Rust'ta alan sütunu 130 px kaymış); gezinme okları ve Print düğmesi Python'da gri (Rust'ta mavi); ana pencere koyu perde altında.
+3. **Print penceresi** (2026-11-17: alanlar yan yana, Status/Type satırları (`winprint::printer_info`), kutu kenarları kesintisiz, Print What kutu dışında). 2026-11-17: `Pages from` radyosu From/To kutularıyla aynı satırda, etiket sütunu sıkı, kaydırma/düzenleme kutuları Python gibi geniş, oklar ve Print düğmesi gri, grup başlıkları normal ağırlık. Kalan: ana pencere koyu perde altında (başsız çizim kaynaklı olabilir, dokunulmadı).
 4. **Menü davranışı:** menü açıkken başka başlığın üstüne gelince o menü açılsın (Windows gibi); Open
    okunun Recent Files listesi fareyle üstünde durunca hemen açılsın. İlk deneme (`10b56db`, geri
    alındı `b3d0bf5`) menü Esc ile kapanınca durumu bilemiyordu; Slint `ContextMenuArea`'nın kapanma

@@ -264,6 +264,8 @@ pub struct Field {
     pub narrow: bool,
     /// The field stands on the same line as the one before it (two to a line at most).
     pub beside: bool,
+    /// A radio dot before the label (on or off); pressing it selects the field.
+    pub pick: Option<bool>,
     /// A picture.
     pub picture: Option<Picture>,
     /// A picture that can be dragged.
@@ -295,6 +297,7 @@ impl Field {
             focus: false,
             narrow: false,
             beside: false,
+            pick: None,
             picture: None,
             drag: false,
             marks: Vec::new(),
@@ -400,6 +403,11 @@ impl Field {
     }
 
     /// The field on the same line as the one before it.
+    pub(crate) fn pick(mut self, on: bool) -> Self {
+        self.pick = Some(on);
+        self
+    }
+
     pub(crate) fn beside(mut self) -> Self {
         self.beside = true;
         self

@@ -1012,6 +1012,9 @@ export struct FormField {
     narrow: bool,
     // on the same line as the field before it
     beside: bool,
+    // a radio dot before the label
+    has-pick: bool,
+    picked: bool,
     image: image,
     // a picture that could not be drawn says so
     missing: bool,
@@ -1040,6 +1043,7 @@ component StepButton inherits Rectangle {
         source: root.icon;
         width: 16px;
         height: 16px;
+        colorize: root.enabled ? transparent : #8a8a8a;
         opacity: root.enabled ? 1.0 : 0.35;
     }
 
@@ -1085,7 +1089,7 @@ component FieldBody inherits VerticalLayout {
     }
     if field.kind == FieldKind.group: Text {
         text: field.label;
-        font-weight: 700;
+        font-weight: 400;
         color: Colors.text;
         height: 26px;
         vertical-alignment: bottom;
@@ -1100,11 +1104,37 @@ component FieldBody inherits VerticalLayout {
     }
     if field.kind == FieldKind.text || field.kind == FieldKind.password: HorizontalLayout {
         spacing: 8px;
+        if field.has-pick: Rectangle {
+            width: 14px;
+            height: 14px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 7px;
+            border-width: 1px;
+            border-color: Colors.button-edge;
+            background: Colors.input;
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: Colors.accent;
+                visible: field.picked;
+            }
+
+            TouchArea {
+                clicked => {
+                    root.selected(0);
+                }
+            }
+
+            accessible-role: radio-button;
+            accessible-label: field.label;
+            accessible-checked: field.picked;
+        }
         if field.label != "": Text {
             text: field.label;
             color: Colors.text;
             vertical-alignment: center;
-            min-width: field.narrow && !field.beside ? 120px : 0px;
+            min-width: field.narrow && !field.beside ? 112px : 0px;
         }
         LineEdit {
             text: field.text;
@@ -1156,7 +1186,7 @@ component FieldBody inherits VerticalLayout {
             text: field.label;
             color: field.enabled ? Colors.text : Colors.text-disabled;
             vertical-alignment: center;
-            min-width: field.beside ? 0px : 120px;
+            min-width: field.beside ? 0px : 112px;
         }
 
         ComboBox {
@@ -1625,7 +1655,7 @@ component FormDialog inherits Rectangle {
                     alignment: end;
                     if root.ok-text != "": Button {
                         text: root.ok-text;
-                        primary: true;
+                        primary: root.side-fields.length == 0;
                         enabled: root.ok-enabled;
                         clicked => {
                             root.accepted();
