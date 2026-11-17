@@ -69,7 +69,7 @@ kipi + bütün menüler, bağlam menüleri ve diyaloglar). Test PDF'i kodla üre
 Görüntüler Qt `QWidget.grab()` ile pencere açılmadan alındı (fare/klavye kullanılmaz). Dosya, renk ve
 sayfa ayarı diyalogları Windows'un kendisidir: Qt sürümü çizildi / sayfa ayarı yok.
 
-1. **Rust görüntüleri pencere açmadan üretiliyor** (`crates/pdftouch-app/tests/screens.rs`, `slintapp::Headless`; çıktı `$PDFTOUCH_SHOTS` ya da `target/tmp/rust-ekran`). Şimdilik ana pencere (view/edit) ve Print var; **menüler ve öteki diyaloglar eklenecek** (menüler `ContextMenuArea`, başsız açmanın yolu bulunacak). Python adlarıyla aynı dosya adları.
+1. **Rust görüntüleri pencere açmadan üretiliyor** (`crates/pdftouch-app/tests/screens.rs`, `slintapp::Headless`; çıktı `$PDFTOUCH_SHOTS` ya da `target/tmp/rust-ekran`). Şimdilik ana pencere (view/edit) ve 11 diyalog var (Settings/GoToPage Python'dan bilinçli farklı: kart + ek ayarlar, sayfa kutusuna odak); **menüler eklenecek** (menüler `ContextMenuArea`, başsız açmanın yolu bulunacak). Python adlarıyla aynı dosya adları.
 2. **Yan yana karşılaştır, fark listesi çıkar:** Print penceresi (alan yerleşimi, Status/Type satırları,
    grup kutuları, `Document:`/`Paper:` satırları, ölçü okları, gezinme), sonra menüler (sıra, ikon,
    kısayol yazısı, ayırıcı), sonra diğer diyaloglar. Fark ölçütü: yerleşim ve boyut sapması en çok %5.

@@ -12,6 +12,7 @@ use slint::platform::{Platform, WindowAdapter};
 use slint::{PlatformError, Rgb8Pixel};
 
 use pdftouch_app::action::Action;
+use pdftouch_app::dialogform::{self, Event};
 use pdftouch_app::slintapp::Headless;
 
 struct Offscreen(Rc<MinimalSoftwareWindow>);
@@ -110,6 +111,23 @@ fn the_window_is_drawn_without_a_screen() {
     shoot(&window, size, &dir.join("view_main_window.png"));
     headless.with_controller(|ctl| ctl.perform(Action::EditMode));
     shoot(&window, size, &dir.join("edit_main_window.png"));
-    headless.with_controller(|ctl| ctl.perform(Action::Print));
-    shoot(&window, size, &dir.join("edit_dialog_Print.png"));
+    // the windows that open from a command alone (no file picker, no click on a page)
+    let dialogs = [
+        (Action::Print, "Print"),
+        (Action::PrintSetup, "PrintSetup"),
+        (Action::Settings, "Settings"),
+        (Action::Shortcuts, "Shortcuts"),
+        (Action::About, "About"),
+        (Action::GoToPage, "GoToPage"),
+        (Action::InsertPage, "InsertPage"),
+        (Action::DeletePages, "DeletePages"),
+        (Action::RotatePages, "RotatePages"),
+        (Action::MovePage, "MovePage"),
+        (Action::Layout, "Layout"),
+    ];
+    for (action, name) in dialogs {
+        headless.with_controller(|ctl| ctl.perform(action));
+        shoot(&window, size, &dir.join(format!("edit_dialog_{name}.png")));
+        headless.with_controller(|ctl| dialogform::handle(ctl, Event::Cancel));
+    }
 }
