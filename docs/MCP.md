@@ -22,51 +22,51 @@ sunucunun kendini tanıtırken yapay zekaya verdiği metindir (İngilizce, oldu�
 5. **Bayat referans koruması (4. değişmez).** Nesne adresi `{doc, page, page_version, index}`'tir.
    Sayfa arada değiştiyse çağrı `stale` hatası alır (cevapta güncel `page_version` vardır). Sayfa işleminden
    sonra (`epoch` arttı) bütün nesne adresleri bayattır (5. değişmez).
-6. **Diyalog yok.** Programatik çağrı hiçbir zaman pencere/diyalog açmaz (mevcut kural). Gereken her değer
-   argümandadır; eksikse `invalid_argument`.
+6. **Diyalog yok — tek istisna kullanıcı onayı.** Gereken her değer argümandadır (eksikse
+   `invalid_argument`); dosya seçme vb. diyaloğu açılmaz. **İstisna:** diske yazan ya da silen işlemler
+   kullanıcıya onay sorar (bkz. 9). Onay beklenirken iş `[async]` olur, `status().waiting_for = user`;
+   kullanıcı reddederse hata `denied_by_user`.
 7. **Açık birimler.** Nesne konumları **pt**, sayfa boyutu/yazdırma **mm**, renk `[r,g,b]` 0–1, açı derece.
    Alan adı birimi söyler: `x_pt`, `width_mm`.
 8. **Determinizm.** Aynı belge + aynı çağrı = aynı cevap. Liste sıraları sabittir (nesneler PDFium
    sırasında — 1. değişmez). Rastgele kimlik yok; `job` ve `doc` kimlikleri artan sayılardır.
-9. **Kayıt açık iştir.** Hiçbir araç dosyaya kendiliğinden yazmaz; yalnızca `save`/`save_as`/`export_pages`.
-   `save_as` var olan dosyanın üstüne `overwrite: true` olmadan yazmaz.
-10. **Dosya sınırı.** Sunucu yalnızca başlarken verilen `--root` klasörlerinde okur/yazar; dışı
+9. **Diske yazmak kullanıcı onayı ister.** Hiçbir araç dosyaya kendiliğinden yazmaz; yalnızca
+   `save`/`save_as`/`export_pages`, ve bunlar **kullanıcı onay verdikten sonra** yazar (canlı kipte pencerede
+   onay kutusu; başsız kipte MCP istemcisinin araç onayı + `--allow-write` bayrağı olmadan reddedilir).
+   Dosya silme / üzerine yazma **her zaman** onay diyaloğu ister; `overwrite: true` tek başına yetmez.
+10. **Dosya sınırı (izinli klasörler).** Sunucu yalnızca başlarken verilen `--root` klasörlerinde okur/yazar; dışı
     `path_outside_root`. Yol `..` ile kaçamaz (kanonik yol karşılaştırılır).
 11. **Kişisel veri.** `--redact` ile metin yerine `sha256` döner (testlerdeki DHL kuralı). Feedback ve
     günlüklere belge metni yazılmaz, yalnızca hash ve yapı.
-12. **Geri alınabilirlik.** Her düzenleme belgenin undo yığınına girer; `dry_run: true` işlemi yapar,
+12. **Ortak geri alma.** Kullanıcı ve yapay zeka **aynı** undo yığınını kullanır, birlikte çalışır: ikisi de
+    herhangi bir adımı geri alabilir. Her adım yazarıyla işaretlenir (`by: user|ai`), `history` aracı ve
+    pencere bunu gösterir. Kullanıcı arada değiştirdiyse yapay zekanın adresi `stale` olur (5. prensip). `dry_run: true` işlemi yapar,
     sonucu (ve istenirse render'ı) döndürür, sonra geri alır.
-13. **Toplu iş atomiktir.** `batch` adımlarından biri hata verirse öncekiler geri alınır; hata hangi adımda
-    olduğunu söyler (`step`).
+13. **Toplu iş hep ya da hiç.** `batch` = tek çağrıda birden çok adım. Biri hata verirse öncekiler de geri
+    alınır, belge yarım kalmaz; hata hangi adımda olduğunu söyler (`step`). Başarılı `batch` undo'da tek adımdır.
 14. **Katman kuralı.** `pdftouch-mcp` L4 düzeyinde, Slint **bilmez**; `pdftouch-doc`, `pdftouch-pdfium`,
     `pdftouch-core`, `pdftouch-app`'in pencere-siz modüllerine (`action`, `shell`, `controller`) bağlanır.
     Crate eklemek kullanıcı kararı; katman tablosu `tests/layers.rs`'te güncellenir.
 
 ---
 
-## 2. Instruction (sunucunun kendini tanıtması — `initialize.instructions` ve `help` aracı)
+## 2. Instruction (kısa tanıtım) ve ayrıntı katmanları
+
+Üç katman, tekrar yok:
+1. **`initialize.instructions`** — aşağıdaki kısa metin (genel tanım + temel kurallar).
+2. **`help(topic?)`** — ayrıntı: adresleme, stale, async, hata kodları, örnek akışlar.
+3. **Her aracın `description` + JSON şeması** — o aracın argümanları/birimleri; `Action` listesinden üretilir.
 
 ```text
-PDF Touch+ MCP — edit PDF page objects (text, paths, images) and pages.
-
-How it works
-- Open a document with open_document -> you get a doc id. Everything else takes doc (and page, 1-based).
-- Objects are addressed as {doc, page, page_version, index}. Get them from list_objects.
-  Every edit returns the new page_version. If you send an old one you get error "stale":
-  call list_objects again. Page operations (insert/delete/move/rotate) make ALL object
-  addresses of that document stale.
-- Units: positions pt, page sizes mm, colours [r,g,b] 0..1, angles degrees.
-- Nothing is written to disk until save / save_as / export_pages.
-- Success is quiet: a result is empty or only carries new data. Errors always come back
-  with isError=true and {code, message, hint, retryable}. Never assume success from silence
-  on an async job — check its status.
-- Sync tools answer at once. Async tools (marked [async]) return {job}. Use status(job)
-  or wait(job, timeout_ms). status() with no job tells you what the server is doing and
-  whether it waits for something (e.g. the user in the live window).
-- Look at your work: render_page / render_object return PNG. Use dry_run:true to try an edit
-  and see it without keeping it. undo / redo work like the app.
-- If something is broken, confusing or missing, call feedback(...). It is stored as a TODO
-  for the developers. Do this instead of silently working around a problem.
+PDF Touch+ MCP: view and edit objects (text, paths, images) and pages of PDF files,
+alone or together with the user in the open PDF Touch+ window.
+- open_document -> doc id. Objects: {doc, page, page_version, index} from list_objects.
+  Old page_version -> error "stale": list again.
+- Success is quiet; errors always come back with a code and a hint.
+- Long or user-approved work is async: returns {job}; use status / wait.
+- Saving or deleting files asks the user first.
+- Look at results with render_page / screenshot. Report problems with feedback.
+- More: help(topic).
 ```
 
 ---
@@ -105,7 +105,7 @@ How it works
 | `render_page` | `doc, page, scale?, max_px?, highlight?[]` | PNG image |
 | `render_object` | address, `scale?` | PNG image |
 | `render_pages` [async] | `doc, pages, scale` | job → PNG list |
-| `screenshot` | `target: window\|dialog` (live mode only) | PNG of app window only |
+| `screenshot` | `target: window\|dialog\|page_area` (live mode) | PNG, **only the app window** (never full screen) |
 
 **Editing objects** (all take `dry_run?`, return `{page_version, index?}`)
 | Tool | Args |
@@ -135,6 +135,18 @@ How it works
 |---|---|---|
 | `batch` [async if > 50 steps] | `doc, steps[{tool, args}], dry_run?` | per step only new data; atomic |
 | `run_action` | `action` (enum of `Action`), live mode | — or error `unavailable` with reason |
+| `history` | `doc` | undo stack `[{step, by: user\|ai, label}]` |
+
+**Virtual input (live mode, for detailed UI use; only inside the app window)**
+| Tool | Args | Returns |
+|---|---|---|
+| `mouse` | `action: move\|click\|double\|right\|drag, at, to?, coords: window_px\|page_pt` | — |
+| `key` | `keys` (enum `Key` + modifiers, e.g. Ctrl+Z) | — |
+| `type_text` | `text` (into the focused field) | — |
+| `ui_state` | — | open window/dialog, focused field, selection, tool, zoom |
+
+Sanal girdi gerçek fare/klavyeyi taşımaz; olayı doğrudan uygulamanın penceresine verir (kullanıcının
+imleci oynamaz). Her girdiden sonra `screenshot` ile sonuç görülebilir.
 
 ---
 
@@ -154,7 +166,7 @@ How it works
 {"isError": true, "error": {"code": "stale", "message": "page 3 changed",
   "hint": "call list_objects(doc=1,page=3)", "retryable": true, "current_page_version": 18}}
 ```
-`ErrorCode` (enum): `invalid_argument, not_found, stale, read_only_page, unsaved, busy, path_outside_root,
+`ErrorCode` (enum): `invalid_argument, denied_by_user, not_found, stale, read_only_page, unsaved, busy, path_outside_root,
 file_exists, pdf_error, font_missing_glyph, limit_exceeded, unavailable, job_expired, cancelled, internal`.
 `internal` = bizim hatamız: sunucu bunu **kendiliğinden** feedback'e de yazar.
 
@@ -180,10 +192,13 @@ file_exists, pdf_error, font_missing_glyph, limit_exceeded, unavailable, job_exp
 | M3 | Düzenleme + `stale` + `dry_run` + `undo/redo/save/save_as` | her araç için test; tek noktalı yol ve sıra değişmezleri yeniden doğrulandı |
 | M4 | İş kuyruğu: `[async]` araçlar, `wait/cancel`, `batch` atomik | uzun iş testinde `status` ilerleme veriyor |
 | M5 | Feedback + `docs/mcp-todo.md` + `internal` hatası otomatik kayıt | tekrar eden kayıt sayaç artırıyor |
-| M6 | Canlı kip: named pipe, `run_action`, `screenshot` (yalnızca uygulama penceresi) | pencerede denendi; ajan değişikliği Ctrl+Z ile geri alınıyor |
+| M6 | Canlı kip: named pipe, `run_action`, `screenshot`, sanal fare/klavye, `ui_state`, onay diyaloğu, ortak undo (`by`) | pencerede denendi; ajan değişikliği Ctrl+Z ile geri alınıyor |
 | M7 | Ölçüm: satır/süre `DURUM.md > Maliyet` | — |
 
-### Açık sorular (kullanıcı)
-- JSON: `serde_json` (kolay) mı, elle küçük çözücü (sıfır bağımlılık) mı?
-- `docs/mcp-todo.md` mi, yoksa ayrı `feedback/` klasörü mü?
-- Canlı kipte ajan değişikliği kullanıcının undo yığınına mı girsin, ayrı mı işaretlensin?
+### Kullanıcı kararları (M0, 2026-11-17)
+- JSON: **`serde_json`** (yalnızca `pdftouch-mcp`'de); ileride istenirse kendi çözücümüz.
+- Feedback: **`docs/mcp-todo.md`**.
+- Geri alma: **ortak yığın**, kullanıcı ve yapay zeka birlikte çalışır, ikisi de geri alır (12. prensip).
+- Diske yazma/silme: **kullanıcı onayı şart** (6. ve 9. prensip).
+- Canlı kipte ekran görüntüsü + **sanal fare/klavye** (yalnızca uygulama penceresi).
+- Açık: crate adı `pdftouch-mcp` (öneri) — kullanıcı onayı bekliyor.

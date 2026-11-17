@@ -83,7 +83,7 @@ sayfa ayarı diyalogları Windows'un kendisidir: Qt sürümü çizildi / sayfa a
 Eskiden kalan, bekleyen:
 - "Gözle denenmedi" listesindeki parçalar kullanıcı kullandıkça kapanır.
 - Eski yedek dallar (`slint-gecis`, `slint-yakinlik`, `s7-egui-sil`) silinmesi kullanıcı kararı.
-6. **MCP sunucusu (plan, 2026-11-17):** kurallar, komut listesi ve aşamalar `docs/MCP.md`'de; M0 kullanıcı kararlarını bekliyor.
+6. **MCP sunucusu (plan, 2026-11-17):** kurallar, komut listesi ve aşamalar `docs/MCP.md`'de; M0 kararları alındı (serde_json, ortak undo, yazma onayı); crate adı onay bekliyor.
 
 ## Açık kalemler
 
