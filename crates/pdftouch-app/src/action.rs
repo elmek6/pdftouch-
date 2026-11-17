@@ -812,6 +812,67 @@ impl Action {
         )
     }
 
+    /// The command's name for the MCP tool `run_action`: its variant in `snake_case`, with the
+    /// value it carries (`zoom_in`, `theme_dark`, `filter_text`, `open_recent_0`). An outside
+    /// format, read back by [`Self::from_mcp_name`] and nowhere kept as a key.
+    pub fn mcp_name(self) -> String {
+        let debug = format!("{self:?}");
+        let mut name = String::with_capacity(debug.len() + 4);
+        let mut last = '_';
+        for character in debug.chars() {
+            let character = if character.is_alphanumeric() {
+                character
+            } else {
+                '_'
+            };
+            if character.is_uppercase() && last != '_' {
+                name.push('_');
+            }
+            if character == '_' && last == '_' {
+                continue;
+            }
+            name.extend(character.to_lowercase());
+            last = character;
+        }
+        name.trim_end_matches('_').to_owned()
+    }
+
+    /// The command of an MCP name, among the menu's commands.
+    pub fn from_mcp_name(name: &str) -> Option<Action> {
+        Self::all()
+            .into_iter()
+            .find(|action| action.mcp_name() == name)
+    }
+
+    /// Why the command cannot be run by the assistant through `run_action`, when it cannot: it
+    /// opens a window that waits for an answer, writes a file, or ends the program. The MCP
+    /// tools do these with arguments instead (principle 6).
+    pub fn live_refusal(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Open | Self::OpenRecent(_) => "it opens a file chooser; use open_document",
+            Self::New => "use new_document",
+            Self::Save | Self::SaveAs => "it writes a file; use save or save_as",
+            Self::ExportPages => "it writes a file; use export_pages",
+            Self::ImportPages => "it opens a window; use import_pages",
+            Self::InsertPage => "it opens a window; use insert_pages",
+            Self::Close | Self::CloseAll | Self::Exit => {
+                "it may ask about unsaved changes; use close_document"
+            }
+            Self::Print | Self::PrintSetup => "printing opens a window; ask the user to print",
+            Self::Settings | Self::Shortcuts | Self::About => "it opens a window",
+            Self::Layout
+            | Self::DeletePages
+            | Self::RotatePages
+            | Self::MovePage
+            | Self::GoToPage => "it opens a window; use the page tools",
+            Self::AddImageFile => "it opens a file chooser; use add_image",
+            Self::EditObject | Self::FillColor | Self::StrokeColor => {
+                "it opens a window; use edit_text, set_style or set_opacity"
+            }
+            _ => return None,
+        })
+    }
+
     /// Whether the command's code is here.
     pub fn ready(self) -> bool {
         self.availability() == Availability::Ready

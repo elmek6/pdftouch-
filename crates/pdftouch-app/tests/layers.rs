@@ -9,7 +9,7 @@ use std::path::PathBuf;
 struct Layer {
     /// The crate's name.
     name: &'static str,
-    /// 0 is the bottom.
+    /// 0 is the bottom; 4 is AGENTS.md's L3.5 (`pdftouch-mcp`), 5 its L4 (`pdftouch-app`).
     level: u8,
 }
 
@@ -39,30 +39,32 @@ const LAYERS: &[Layer] = &[
         name: "pdftouch-pdfium",
         level: 3,
     },
-    Layer {
-        name: "pdftouch-app",
-        level: 4,
-    },
+    // AGENTS.md calls these L3.5 and L4: the MCP server sits below the window, which runs it
+    // in live mode (docs/MCP.md, M6a)
     Layer {
         name: "pdftouch-mcp",
         level: 4,
+    },
+    Layer {
+        name: "pdftouch-app",
+        level: 5,
     },
 ];
 
 /// Outside crates that belong to one layer only: (dependency, the only level that may use it).
 const CONFINED: &[(&str, u8)] = &[
-    ("eframe", 4),
-    ("slint", 4),
-    ("slint-build", 4),
-    ("egui", 4),
-    ("rfd", 4),
-    ("clipboard-win", 4),
-    ("windows-sys", 4),
-    ("winit", 4),
-    ("wgpu", 4),
-    ("glow", 4),
+    ("eframe", 5),
+    ("slint", 5),
+    ("slint-build", 5),
+    ("egui", 5),
+    ("rfd", 5),
+    ("clipboard-win", 5),
+    ("windows-sys", 5),
+    ("winit", 5),
+    ("wgpu", 5),
+    ("glow", 5),
     ("pdfium-render", 3),
-    ("winresource", 4),
+    ("winresource", 5),
     ("image", 1),
 ];
 

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use super::edit::page_list;
 use super::*;
-use crate::args::{ExportArgs, SaveAsArgs};
+use crate::args::{ExportArgs, SaveAsArgs, ToolCall};
 
 impl Session {
     /// Writing is allowed only when the server was started with `--allow-write`.
@@ -159,6 +159,64 @@ impl Session {
             ));
         }
         Ok((target, pages))
+    }
+
+    /// Live mode: the checks of a write, and the question the user is asked about it.
+    pub(crate) fn question(&mut self, call: &ToolCall) -> Result<String, ToolError> {
+        let file_name = |path: &Path| {
+            path.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        let replacing = |exists: bool| {
+            if exists {
+                " (the file is there already and will be replaced)"
+            } else {
+                ""
+            }
+        };
+        match call {
+            ToolCall::Save(args) => {
+                let doc = self.doc_mut(args.doc)?;
+                let Some(path) = doc.path() else {
+                    return Err(ToolError::new(
+                        ErrorCode::InvalidArgument,
+                        "this document has no file yet",
+                        "use save_as",
+                    ));
+                };
+                Ok(format!(
+                    "The assistant wants to save {}. Allow?",
+                    file_name(path)
+                ))
+            }
+            ToolCall::SaveAs(args) => {
+                let (target, exists) = self.resolve_target(&args.path)?;
+                Self::check_overwrite(exists, args.overwrite, &args.path)?;
+                let name = self.doc_mut(args.doc)?.name();
+                Ok(format!(
+                    "The assistant wants to save {name} as {}{}. Allow?",
+                    file_name(&target),
+                    replacing(exists)
+                ))
+            }
+            ToolCall::ExportPages(args) => {
+                let exists = self.resolve_target(&args.path)?.1;
+                let (target, pages) = self.check_export(args)?;
+                let name = self.doc_mut(args.doc)?.name();
+                Ok(format!(
+                    "The assistant wants to save {} page(s) of {name} as {}{}. Allow?",
+                    pages.len(),
+                    file_name(&target),
+                    replacing(exists)
+                ))
+            }
+            _ => Err(ToolError::new(
+                ErrorCode::Internal,
+                "only writes are asked about",
+                "report with feedback",
+            )),
+        }
     }
 
     /// `export_pages`: some pages to a new file; the document does not change.

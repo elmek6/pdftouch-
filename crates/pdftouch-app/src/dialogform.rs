@@ -662,6 +662,19 @@ fn unwrapped_form(ctl: &mut Controller, previews: &mut Previews) -> Option<Form>
             ctl.dialog = Some(Dialog::About);
             Some(about_form())
         }
+        Dialog::Approve(approval) => {
+            let form = Form {
+                title: "Assistant".to_owned(),
+                fields: vec![Field::note(approval.question.clone())],
+                side: Vec::new(),
+                ok: "Allow".to_owned(),
+                ok_enabled: true,
+                close: false,
+                width: 380.0,
+            };
+            ctl.dialog = Some(Dialog::Approve(approval));
+            Some(form)
+        }
         Dialog::Shortcuts => {
             ctl.dialog = Some(Dialog::Shortcuts);
             Some(shortcuts_form())
@@ -1157,6 +1170,14 @@ fn page_form(dialog: &PageDialog, ctl: &mut Controller, previews: &mut Previews)
 
 // ---------------------------------------------------------------------- what is done
 
+/// The text of the form's second button when it is neither Cancel nor Close (empty: the usual).
+pub fn cancel_text(ctl: &Controller) -> &'static str {
+    match ctl.dialog {
+        Some(Dialog::Approve(_)) => "Deny",
+        _ => "",
+    }
+}
+
 /// Carry out what the person did in the form of the window that is waiting.
 pub fn handle(ctl: &mut Controller, event: Event) {
     if ctl.printing.is_some() {
@@ -1169,6 +1190,11 @@ pub fn handle(ctl: &mut Controller, event: Event) {
         return;
     };
     match dialog {
+        Dialog::Approve(approval) => match event {
+            Event::Ok => ctl.approval_answer = Some((approval.job, true)),
+            Event::Cancel => ctl.approval_answer = Some((approval.job, false)),
+            _ => ctl.dialog = Some(Dialog::Approve(approval)),
+        },
         Dialog::About | Dialog::Shortcuts => match event {
             Event::Ok | Event::Cancel => {}
             _ => ctl.dialog = Some(dialog),

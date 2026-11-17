@@ -10,6 +10,7 @@ mod args;
 mod feedback;
 mod image;
 mod jobs;
+pub mod live;
 mod out;
 pub mod render;
 mod session;
@@ -18,6 +19,7 @@ mod store;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+pub use args::RunActionArgs;
 pub use args::{
     AddImageArgs, AddLineArgs, AddRectangleArgs, AddTextArgs, Address, AnchorName, BATCH_TOOLS,
     BatchCall, CloseArgs, DEFAULT_WAIT_MS, DeleteObjectArgs, DocArgs, EditTextArgs, ExportArgs,
@@ -178,11 +180,8 @@ pub struct ToolError {
 }
 
 impl ToolError {
-    pub(crate) fn new(
-        code: ErrorCode,
-        message: impl Into<String>,
-        hint: impl Into<String>,
-    ) -> Self {
+    /// An error with its code, what happened and what to do.
+    pub fn new(code: ErrorCode, message: impl Into<String>, hint: impl Into<String>) -> Self {
         Self {
             code,
             message: message.into(),
@@ -198,7 +197,8 @@ impl ToolError {
         self
     }
 
-    pub(crate) fn retryable(mut self) -> Self {
+    /// The same error, marked as worth trying again.
+    pub fn retryable(mut self) -> Self {
         self.retryable = true;
         self
     }
@@ -297,6 +297,8 @@ pub enum Tool {
     Feedback,
     /// `feedback_list(state?)`.
     FeedbackList,
+    /// `run_action(action)` (live mode).
+    RunAction,
 }
 
 impl Tool {
@@ -344,6 +346,7 @@ impl Tool {
         Tool::Batch,
         Tool::Feedback,
         Tool::FeedbackList,
+        Tool::RunAction,
     ];
 
     /// The wire name.
@@ -391,6 +394,7 @@ impl Tool {
             Self::Batch => "batch",
             Self::Feedback => "feedback",
             Self::FeedbackList => "feedback_list",
+            Self::RunAction => "run_action",
         }
     }
 
@@ -515,6 +519,9 @@ impl Tool {
             }
             Self::Feedback => {
                 "Report a problem for the developers (it becomes a line of their TODO file). kind: bug, wrong_result, confusing, missing_feature, slow, docs. summary: one line, at most 200 characters; detail: at most 4000. Optional tool, error_code and args of the call; text in args is stored only as a hash. The same report again raises a counter. Answers {id, duplicate_of?, hint?}."
+            }
+            Self::RunAction => {
+                "Live mode only (the open PDF Touch+ window): run a command of the window's menus, by name (zoom_in, next_page, fit_width, select_all, duplicate_page, ...). A command that is not possible now answers unavailable with the reason; commands that open a window or write files (open, print, save_as, ...) are refused: use the tools (open_document, save_as, ...)."
             }
             Self::FeedbackList => {
                 "List the feedback records: {items:[{id, kind, tool, summary, error_code, date, count, closed}]}. state: open (default), closed or all."
@@ -822,6 +829,13 @@ impl Tool {
                 "required": ["kind", "summary"],
                 "additionalProperties": false
             }),
+            Self::RunAction => schema(
+                vec![(
+                    "action",
+                    json!({"type": "string", "description": "a command name of the window (the enum lists them in live mode)"}),
+                )],
+                &["action"],
+            ),
             Self::FeedbackList => json!({
                 "type": "object",
                 "properties": {"state": {"type": "string", "enum": ["open", "closed", "all"]}},
@@ -1161,6 +1175,35 @@ pub struct Server {
     session: Session,
     jobs: jobs::Jobs,
     feedback: feedback::Feedback,
+    /// Live mode: the window's command names, for the schema of `run_action`.
+    actions: Vec<String>,
+    /// Live mode: `run_action` calls the window is still to carry out.
+    asked: Vec<ActionRequest>,
+}
+
+/// A `run_action` the window carries out (live mode): the server cannot, since the commands
+/// belong to the window. Answered with [`ActionRequest::reply`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActionRequest {
+    id: Value,
+    /// The command's name as the caller gave it.
+    pub action: String,
+}
+
+impl ActionRequest {
+    /// The reply line to the request.
+    pub fn reply(&self, outcome: Result<ToolOutput, ToolError>) -> String {
+        result_reply(self.id.clone(), tool_result(outcome))
+    }
+}
+
+/// A write the user is asked about in the window (live mode).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Approval {
+    /// The job that waits for the answer.
+    pub job: u64,
+    /// The question, in plain English.
+    pub question: String,
 }
 
 impl Server {
@@ -1176,7 +1219,27 @@ impl Server {
             feedback: feedback::Feedback::open(config.feedback.clone(), &config.roots),
             session: Session::new(config),
             jobs: jobs::Jobs::default(),
+            actions: Vec::new(),
+            asked: Vec::new(),
         }
+    }
+
+    /// The same server, knowing the window's command names (live mode).
+    #[must_use]
+    pub fn with_actions(mut self, names: Vec<String>) -> Self {
+        self.actions = names;
+        self
+    }
+
+    /// Put another document store in place and give back the one that was there (live mode
+    /// lends the window's tabs for one call).
+    pub fn lend_store(&mut self, store: Box<dyn DocStore>) -> Box<dyn DocStore> {
+        self.session.lend_store(store)
+    }
+
+    /// The `run_action` calls waiting for the window, oldest first.
+    pub fn take_actions(&mut self) -> Vec<ActionRequest> {
+        std::mem::take(&mut self.asked)
     }
 
     /// The same server, with a clock the caller moves (for tests of job expiry).
@@ -1196,6 +1259,14 @@ impl Server {
         self.jobs.prune();
         if let Some(doc) = call.writes_doc() {
             self.jobs.check_free(doc)?;
+        }
+        if self.session.live()
+            && matches!(
+                call,
+                ToolCall::Save(_) | ToolCall::SaveAs(_) | ToolCall::ExportPages(_)
+            )
+        {
+            return self.ask_user(call);
         }
         match call {
             ToolCall::Help { topic } => Ok(ToolOutput::Text(topic.text())),
@@ -1241,6 +1312,11 @@ impl Server {
             ToolCall::History(args) => self.session.history(args),
             ToolCall::Save(args) => self.session.save(args),
             ToolCall::SaveAs(args) => self.session.save_as(args),
+            ToolCall::RunAction(_) => Err(ToolError::new(
+                ErrorCode::Unavailable,
+                "run_action works only in live mode",
+                "open PDF Touch+ and start pdftouch-mcp with --live",
+            )),
         }
     }
 }
@@ -1291,7 +1367,7 @@ fn error_reply(id: Value, error: RpcError, message: &str) -> String {
         .to_string()
 }
 
-fn result_reply(id: Value, result: Value) -> String {
+pub(crate) fn result_reply(id: Value, result: Value) -> String {
     json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string()
 }
 
@@ -1308,7 +1384,7 @@ fn too_big(what: &str, bytes: usize) -> ToolError {
     )
 }
 
-fn tool_result(outcome: Result<ToolOutput, ToolError>) -> Value {
+pub(crate) fn tool_result(outcome: Result<ToolOutput, ToolError>) -> Value {
     match outcome {
         Ok(ToolOutput::Empty) => json!({"content": []}),
         Ok(ToolOutput::Text(text)) => json!({"content": [{"type": "text", "text": text}]}),
@@ -1379,6 +1455,22 @@ fn guarded_call(
     outcome
 }
 
+/// The tool list, with the window's command names as the enum of `run_action` when known.
+fn tools_with_actions(mut tools: Vec<Value>, actions: &[String]) -> Vec<Value> {
+    if actions.is_empty() {
+        return tools;
+    }
+    for tool in &mut tools {
+        if tool.get("name").and_then(Value::as_str) == Some(Tool::RunAction.name())
+            && let Some(action) = tool.pointer_mut("/inputSchema/properties/action")
+            && let Some(fields) = action.as_object_mut()
+        {
+            fields.insert("enum".to_owned(), json!(actions));
+        }
+    }
+    tools
+}
+
 /// Handles one line of input; returns the reply line, or `None` for notifications and blanks.
 /// Never panics on bad input. `wait` blocks here until the job ends or the time is up; the
 /// stdio loop uses [`handle_line_deferred`] instead.
@@ -1405,7 +1497,8 @@ pub fn pump(server: &mut Server) -> Vec<String> {
 }
 
 fn handle(server: &mut Server, line: &str, defer: bool) -> Option<String> {
-    let line = line.trim();
+    // a pipe from PowerShell may start with a byte order mark
+    let line = line.trim().trim_start_matches('\u{feff}');
     if line.is_empty() {
         return None;
     }
@@ -1464,7 +1557,7 @@ fn handle(server: &mut Server, line: &str, defer: bool) -> Option<String> {
                     })
                 })
                 .collect();
-            json!({"tools": tools})
+            json!({"tools": tools_with_actions(tools, &server.actions)})
         }
         Method::ToolsCall => {
             let params: CallParams =
@@ -1478,6 +1571,15 @@ fn handle(server: &mut Server, line: &str, defer: bool) -> Option<String> {
                 Ok(call) => call,
                 Err(error) => return Some(result_reply(id, tool_result(Err(error)))),
             };
+            if server.session.live()
+                && let ToolCall::RunAction(args) = &call
+            {
+                server.asked.push(ActionRequest {
+                    id,
+                    action: args.action.clone(),
+                });
+                return None;
+            }
             if defer && let ToolCall::Wait(args) = &call {
                 match server.jobs.park(id.clone(), args) {
                     Ok(true) => return None,

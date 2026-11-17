@@ -96,6 +96,10 @@ struct Laid {
 /// What the window keeps between callbacks.
 struct State {
     ctl: Controller,
+    /// Live mode: the MCP server inside the window.
+    live: crate::live::Live,
+    /// Live mode: where the replies to the connected assistant go.
+    replies: Option<std::sync::mpsc::Sender<String>>,
     /// The command of each slot of the menu bar.
     slots: Vec<Action>,
     /// The commands of the two toolbar rows, in the order of their buttons.
@@ -212,6 +216,16 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
                 let (Some(window), Ok(mut state)) = (weak.upgrade(), state.try_borrow_mut()) else {
                     return;
                 };
+                if state.live.has_work(&state.ctl) {
+                    let state = &mut *state;
+                    let answered = state.ctl.approval_answer.is_some();
+                    let replies = state.live.pump(&mut state.ctl);
+                    let any = answered || !replies.is_empty();
+                    send(state, replies);
+                    if any {
+                        sync(&window, state);
+                    }
+                }
                 if state.ctl.printing.is_some() {
                     state.ctl.step_print();
                     sync(&window, &mut state);
@@ -221,9 +235,63 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
             },
         );
     }
+    // live mode: the assistant's bridge (`pdftouch-mcp --live`) talks to the window through a
+    // named pipe; each event is carried onto the event loop
+    LIVE.with(|live| *live.borrow_mut() = Some((window.as_weak(), Rc::clone(&state))));
+    crate::pipe::listen(|event| {
+        let _ = slint::invoke_from_event_loop(move || on_pipe(event));
+    });
     let ran = window.run();
     drop(ticker);
+    LIVE.with(|live| *live.borrow_mut() = None);
     ran
+}
+
+/// The window and its state, as the pipe's events find them.
+type LiveWindow = (slint::Weak<MainWindow>, Rc<RefCell<State>>);
+
+thread_local! {
+    /// The window and its state, for the pipe's events (they arrive on the event loop's thread).
+    static LIVE: RefCell<Option<LiveWindow>> = const { RefCell::new(None) };
+}
+
+/// One event of the live-mode pipe, on the event loop.
+fn on_pipe(event: crate::pipe::PipeEvent) {
+    use crate::pipe::PipeEvent;
+    let Some((weak, state)) = LIVE.with(|live| live.borrow().clone()) else {
+        return;
+    };
+    let (Some(window), Ok(mut state)) = (weak.upgrade(), state.try_borrow_mut()) else {
+        return;
+    };
+    let state = &mut *state;
+    match event {
+        PipeEvent::Connected(sender) => {
+            state.replies = Some(sender);
+            state.ctl.ai_connected = true;
+        }
+        PipeEvent::Line(line) => {
+            let replies = state.live.handle(&mut state.ctl, &line);
+            send(state, replies);
+        }
+        PipeEvent::Disconnected => {
+            state.replies = None;
+            state.ctl.ai_connected = false;
+        }
+    }
+    sync(&window, state);
+}
+
+/// Send reply lines to the connected assistant.
+fn send(state: &mut State, replies: Vec<String>) {
+    if let Some(sender) = &state.replies {
+        for reply in replies {
+            if sender.send(reply).is_err() {
+                state.replies = None;
+                break;
+            }
+        }
+    }
 }
 
 /// The window with its models and callbacks wired to `ctl`, before anything is written to it.
@@ -231,6 +299,8 @@ fn build(ctl: Controller) -> Result<(MainWindow, Rc<RefCell<State>>), slint::Pla
     let window = MainWindow::new()?;
     let state = Rc::new(RefCell::new(State {
         ctl,
+        live: crate::live::Live::new(),
+        replies: None,
         slots: slintmenu::slots(),
         tools: [Vec::new(), Vec::new()],
         icons: HashMap::new(),
@@ -1095,6 +1165,7 @@ fn write_form(window: &MainWindow, state: &mut State) -> bool {
     window.set_form_ok(now.ok.clone().into());
     window.set_form_ok_enabled(now.ok_enabled);
     window.set_form_close(now.close);
+    window.set_form_cancel(dialogform::cancel_text(ctl).into());
     window.set_form_width(now.width);
     window.set_form_has_focus_field(now.fields.iter().any(|field| field.focus));
     window.set_form_open(true);

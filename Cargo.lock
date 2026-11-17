@@ -3527,6 +3527,7 @@ dependencies = [
  "clipboard-win",
  "pdftouch-core",
  "pdftouch-doc",
+ "pdftouch-mcp",
  "pdftouch-pdf",
  "pdftouch-pdfium",
  "pdftouch-print",

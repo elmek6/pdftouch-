@@ -88,6 +88,8 @@ pub enum Dialog {
     Print(Box<PrintDialog>),
     /// A locked file wants its password.
     Password(Box<PasswordDialog>),
+    /// Live mode: the assistant wants to write a file; Allow or Deny.
+    Approve(pdftouch_mcp::Approval),
 }
 
 /// What the Settings window is showing.
@@ -248,6 +250,11 @@ pub struct Controller {
     pub find_text: String,
     /// How the search box is read: regular expression, letter case, whole words.
     pub find_options: FindOptions,
+    /// Live mode: the user's answer to the assistant's write (job, allowed), for the MCP
+    /// server to take ([`crate::live::Live`]).
+    pub approval_answer: Option<(u64, bool)>,
+    /// Live mode: whether an assistant is connected (the title says so).
+    pub ai_connected: bool,
     /// What the interface is still to do.
     effects: Vec<Effect>,
 }
@@ -291,6 +298,8 @@ impl Controller {
             page_box: String::new(),
             find_text: String::new(),
             find_options: FindOptions::default(),
+            approval_answer: None,
+            ai_connected: false,
             effects: Vec::new(),
         }
     }
@@ -1334,7 +1343,10 @@ impl Controller {
 
     /// The title the window is to have, when it is not the one it has.
     pub fn new_title(&mut self) -> Option<String> {
-        let title = self.shell.title();
+        let mut title = self.shell.title();
+        if self.ai_connected {
+            title.push_str(" - AI connected");
+        }
         if title == self.title {
             return None;
         }

@@ -3,7 +3,8 @@
 //! Options: `--root <folder>` (repeatable; the only folders files may be opened from) and
 //! `--redact` (document text is replaced by its SHA-256), `--allow-write` (the tools `save`,
 //! `save_as` and `export_pages` may write files; without it they answer `denied_by_user`),
-//! `--feedback <file>` (the Markdown file the `feedback` records are appended to; it is the
+//! `--live` (a bridge to the open PDF Touch+ window: every line goes to the window, which
+//! runs the tools on its own documents; see `pdftouch_mcp::live`), `--feedback <file>` (the Markdown file the `feedback` records are appended to; it is the
 //! operator's own setting, so it is not tied to `--root` and needs no `--allow-write`; without
 //! it the records live only in memory).
 
@@ -14,14 +15,14 @@ use std::sync::mpsc::{self, TryRecvError};
 
 use pdftouch_mcp::{Config, Server, handle_line_deferred, pump};
 
-const USAGE: &str =
-    "usage: pdftouch-mcp [--root <folder>]... [--redact] [--allow-write] [--feedback <file>]";
+const USAGE: &str = "usage: pdftouch-mcp [--root <folder>]... [--redact] [--allow-write] [--feedback <file>] | --live";
 
 /// The command line, read once.
 struct Options {
     roots: Vec<PathBuf>,
     redact: bool,
     allow_write: bool,
+    live: bool,
     feedback: Option<PathBuf>,
 }
 
@@ -30,6 +31,7 @@ fn options(args: impl Iterator<Item = OsString>) -> Result<Options, String> {
         roots: Vec::new(),
         redact: false,
         allow_write: false,
+        live: false,
         feedback: None,
     };
     let mut args = args;
@@ -37,6 +39,8 @@ fn options(args: impl Iterator<Item = OsString>) -> Result<Options, String> {
         let text = arg.to_string_lossy().into_owned();
         if text == "--redact" {
             options.redact = true;
+        } else if text == "--live" {
+            options.live = true;
         } else if text == "--allow-write" {
             options.allow_write = true;
         } else if text == "--root" {
@@ -61,7 +65,12 @@ fn options(args: impl Iterator<Item = OsString>) -> Result<Options, String> {
 }
 
 fn main() {
-    let config = options(std::env::args_os().skip(1)).and_then(|options| {
+    let options = options(std::env::args_os().skip(1));
+    if options.as_ref().is_ok_and(|options| options.live) {
+        pdftouch_mcp::live::run_bridge();
+        return;
+    }
+    let config = options.and_then(|options| {
         Config::new(&options.roots, options.redact).map(|config| {
             config
                 .allowing_write(options.allow_write)

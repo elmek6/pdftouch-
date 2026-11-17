@@ -204,3 +204,25 @@ fn the_theme_is_chosen_in_settings_not_in_the_view_menu() {
         assert_eq!(action.icon(), None, "{action:?}");
     }
 }
+
+#[test]
+fn every_command_has_its_own_mcp_name_and_is_found_by_it() {
+    let all = Action::all();
+    let mut names: Vec<String> = all.iter().map(|action| action.mcp_name()).collect();
+    for (action, name) in all.iter().zip(&names) {
+        assert!(
+            name.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'),
+            "{name}"
+        );
+        assert_eq!(Action::from_mcp_name(name), Some(*action), "{name}");
+    }
+    names.sort();
+    names.dedup();
+    assert_eq!(names.len(), all.len());
+    assert_eq!(Action::ZoomIn.mcp_name(), "zoom_in");
+    assert_eq!(
+        Action::Filter(pdftouch_core::kinds::Kind::Text).mcp_name(),
+        "filter_text"
+    );
+}

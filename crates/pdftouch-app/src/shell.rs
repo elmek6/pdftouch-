@@ -27,6 +27,7 @@ mod clip;
 mod find;
 mod imagedoc;
 mod images;
+mod lend;
 mod objects;
 mod pages;
 mod prefs;
@@ -38,6 +39,7 @@ use clip::Held;
 pub use clip::Pasted;
 pub use find::{Find, Hit, MAX_TOTAL_HITS, Mode};
 pub use imagedoc::{ImageFormat, ImageSource, is_image_file};
+pub use lend::LiveDocs;
 pub use objects::{ObjectEdit, ObjectInfo};
 pub use pages::{BoxLayout, Position, Scope, SourceFile};
 pub use prefs::MAX_RECENT;
@@ -98,6 +100,8 @@ pub struct OpenDoc {
     pub image: Option<ImageSource>,
     /// Whether the window has fitted it to its width yet (each document once, when first shown).
     pub fitted: bool,
+    /// The document's id for the MCP tools in live mode: increasing, never reused.
+    pub key: u64,
 }
 
 impl OpenDoc {
@@ -110,6 +114,7 @@ impl OpenDoc {
             selection: Vec::new(),
             image: None,
             fitted: false,
+            key: next_key(),
         }
     }
 
@@ -126,6 +131,12 @@ impl OpenDoc {
         let star = if self.document.dirty() { " *" } else { "" };
         format!("{}{}", self.name(), star)
     }
+}
+
+/// The next document key (the MCP doc id in live mode).
+fn next_key() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// What is known about the page on screen.
@@ -278,7 +289,7 @@ impl Shell {
         let mut document =
             Document::new_with(&self.workspace, size, Render::Blind).map_err(said)?;
         let data = document.to_bytes().map_err(said)?;
-        *document.viewer_mut() = Render::of(&data);
+        *document.viewer_mut() = Render::of(&data, "");
         self.add(OpenDoc::start(document));
         Ok("New document: use Save to give it a file name.".to_owned())
     }
@@ -308,8 +319,9 @@ impl Shell {
         }
         let data = std::fs::read(path)
             .map_err(|error| OpenError::Failed(format!("{}: {error}", path.display())))?;
-        let document = Document::open_path_with(&self.workspace, path, password, Render::of(&data))
-            .map_err(OpenError::of)?;
+        let document =
+            Document::open_path_with(&self.workspace, path, password, Render::of(&data, ""))
+                .map_err(OpenError::of)?;
         let pages = document.page_count();
         let name = document.name();
         self.add(OpenDoc::start(document));

@@ -164,6 +164,15 @@ pub struct NewArgs {
     pub pages: u64,
 }
 
+/// Arguments of `run_action` (live mode). The name is the window's command list's own
+/// (`snake_case` of the `Action`); the window turns it into its enum at once.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunActionArgs {
+    /// The command, e.g. `zoom_in`, `next_page`, `theme_dark`.
+    pub action: String,
+}
+
 /// Arguments of the tools that take only a document.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -965,6 +974,8 @@ pub enum ToolCall {
     Feedback(FeedbackArgs),
     /// `feedback_list`.
     FeedbackList(FeedbackListArgs),
+    /// `run_action` (live mode).
+    RunAction(RunActionArgs),
 }
 
 impl ToolCall {
@@ -1031,6 +1042,7 @@ impl ToolCall {
             Tool::ExportPages => ToolCall::ExportPages(args(tool, arguments)?),
             Tool::Feedback => ToolCall::Feedback(args(tool, arguments)?),
             Tool::FeedbackList => ToolCall::FeedbackList(args(tool, arguments)?),
+            Tool::RunAction => ToolCall::RunAction(args(tool, arguments)?),
         })
     }
 }

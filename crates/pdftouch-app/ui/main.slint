@@ -1751,6 +1751,8 @@ component FormDialog inherits Rectangle {
     in property <bool> ok-enabled;
     // a window that only shows things: its one button says Close
     in property <bool> close-only;
+    /// The second button's text when it is neither Cancel nor Close (empty: the usual).
+    in property <string> cancel-text;
     in property <length> form-width: 440px;
     in property <[color]> presets;
     // some field takes the keyboard by itself; otherwise the window does
@@ -1917,7 +1919,7 @@ component FormDialog inherits Rectangle {
                         }
                     }
                     CompactButton {
-                        text: root.close-only ? @tr("Close") : @tr("Cancel");
+                        text: root.cancel-text != "" ? root.cancel-text : root.close-only ? @tr("Close") : @tr("Cancel");
                         clicked => {
                             root.cancelled();
                         }
@@ -2096,6 +2098,7 @@ export component MainWindow inherits Window {
     in property <string> form-ok;
     in property <bool> form-ok-enabled;
     in property <bool> form-close;
+    in property <string> form-cancel;
     in property <length> form-width: 440px;
     in property <[color]> form-presets;
     in property <bool> form-has-focus-field;
@@ -3645,6 +3648,7 @@ export component MainWindow inherits Window {
         ok-text: root.form-ok;
         ok-enabled: root.form-ok-enabled;
         close-only: root.form-close;
+        cancel-text: root.form-cancel;
         form-width: root.form-width;
         presets: root.form-presets;
         has-focus-field: root.form-has-focus-field;

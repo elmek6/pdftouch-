@@ -15,7 +15,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::args::{
-    BatchCall, DEFAULT_WAIT_MS, ExportArgs, JobArgs, MAX_WAIT_MS, RenderPagesArgs, WaitArgs,
+    BatchCall, DEFAULT_WAIT_MS, ExportArgs, JobArgs, MAX_WAIT_MS, RenderPagesArgs, ToolCall,
+    WaitArgs,
 };
 use crate::out::{JobDetail, JobRow, JobStarted};
 use crate::session::BatchRun;
@@ -97,6 +98,20 @@ enum Work {
     },
     Export(ExportArgs),
     Batch(Box<BatchRun>),
+    /// A write that waits for the user's answer in the window (live mode); `answer` is `None`
+    /// until the user answers.
+    Approval {
+        call: Box<ToolCall>,
+        question: String,
+        answer: Option<bool>,
+    },
+}
+
+impl Work {
+    /// Whether the work waits for the user.
+    fn waits_for_user(&self) -> bool {
+        matches!(self, Work::Approval { answer: None, .. })
+    }
 }
 
 /// What an ended job gives.
@@ -121,6 +136,10 @@ struct Job {
 }
 
 impl Job {
+    fn waits_for_user(&self) -> bool {
+        !self.state.ended() && self.work.as_ref().is_some_and(Work::waits_for_user)
+    }
+
     fn progress(&self) -> f64 {
         if self.state == JobState::Done {
             1.0
@@ -320,7 +339,9 @@ impl Jobs {
                     progress: job.progress(),
                 })
                 .collect(),
-            waiting_for: if busy {
+            waiting_for: if self.list.iter().any(Job::waits_for_user) {
+                WaitingFor::User
+            } else if busy {
                 WaitingFor::Job
             } else {
                 WaitingFor::Nothing
@@ -396,7 +417,12 @@ impl Server {
         self.jobs.prune();
         let clock = self.jobs.clock.clone();
         let now = clock.now_ms();
-        let Some(job) = self.jobs.list.iter_mut().find(|job| !job.state.ended()) else {
+        let Some(job) = self
+            .jobs
+            .list
+            .iter_mut()
+            .find(|job| !job.state.ended() && !job.waits_for_user())
+        else {
             return false;
         };
         if job.state == JobState::Queued {
@@ -528,6 +554,69 @@ impl Server {
             .start(Tool::ExportPages, doc, Work::Export(args), 1)
     }
 
+    /// Live mode: a write becomes a job that waits for the user's answer in the window. The
+    /// checks (document, path, overwrite) are made now, so a wrong call fails at once.
+    pub(crate) fn ask_user(&mut self, call: ToolCall) -> Result<ToolOutput, ToolError> {
+        let (tool, doc) = match &call {
+            ToolCall::Save(args) => (Tool::Save, args.doc),
+            ToolCall::SaveAs(args) => (Tool::SaveAs, args.doc),
+            ToolCall::ExportPages(args) => (Tool::ExportPages, args.doc),
+            _ => {
+                return Err(internal("only writes are asked about"));
+            }
+        };
+        let question = self.session.question(&call)?;
+        self.jobs.start(
+            tool,
+            doc,
+            Work::Approval {
+                call: Box::new(call),
+                question,
+                answer: None,
+            },
+            1,
+        )
+    }
+
+    /// The oldest write that waits for the user's answer (live mode).
+    pub fn approval(&self) -> Option<crate::Approval> {
+        self.jobs.list.iter().find_map(|job| match &job.work {
+            Some(Work::Approval {
+                question,
+                answer: None,
+                ..
+            }) if !job.state.ended() => Some(crate::Approval {
+                job: job.id,
+                question: question.clone(),
+            }),
+            _ => None,
+        })
+    }
+
+    /// The user answered the question of a job: allowed, the write runs on the next
+    /// [`crate::pump`]; denied, the job fails with `denied_by_user`.
+    pub fn answer(&mut self, job: u64, allow: bool) {
+        let now = self.jobs.now();
+        let Some(job) = self.jobs.list.iter_mut().find(|item| item.id == job) else {
+            return;
+        };
+        if job.state.ended() {
+            return;
+        }
+        if allow {
+            if let Some(Work::Approval { answer, .. }) = &mut job.work {
+                *answer = Some(true);
+            }
+        } else {
+            let error = ToolError::new(
+                ErrorCode::DeniedByUser,
+                "the user said no",
+                "ask the user in words before trying again",
+            );
+            Jobs::end(job, JobState::Failed, Outcome::Error(error), now);
+        }
+    }
+
     /// `batch`: a job above [`ASYNC_BATCH_STEPS`] steps, else at once.
     pub(crate) fn batch(&mut self, call: BatchCall) -> Result<ToolOutput, ToolError> {
         let steps = call.steps.len();
@@ -564,6 +653,22 @@ fn step_work(session: &mut crate::Session, work: &mut Work) -> Result<Option<Out
         }
         Work::Export(args) => {
             session.export_pages(args.clone())?;
+            Ok(Some(Outcome::Nothing))
+        }
+        Work::Approval { call, answer, .. } => {
+            if *answer != Some(true) {
+                return Err(ToolError::new(
+                    ErrorCode::DeniedByUser,
+                    "the user said no",
+                    "ask the user in words before trying again",
+                ));
+            }
+            match call.as_ref().clone() {
+                ToolCall::Save(args) => session.save(args)?,
+                ToolCall::SaveAs(args) => session.save_as(args)?,
+                ToolCall::ExportPages(args) => session.export_pages(args)?,
+                _ => return Err(internal("only writes are asked about")),
+            };
             Ok(Some(Outcome::Nothing))
         }
         Work::Batch(run) => {

@@ -251,8 +251,8 @@ impl Shell {
             .map_err(said)?;
         // start again from the saved bytes: a clean document with nothing to undo
         let built = document.to_bytes().map_err(said)?;
-        let document =
-            Document::open_with(&self.workspace, &built, "", Render::of(&built)).map_err(said)?;
+        let document = Document::open_with(&self.workspace, &built, "", Render::of(&built, ""))
+            .map_err(said)?;
 
         let source = ImageSource {
             path: path.to_path_buf(),

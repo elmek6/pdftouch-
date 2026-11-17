@@ -176,7 +176,7 @@ impl Shell {
     ) -> Option<pdftouch_pdfium::Bitmap> {
         let data = std::fs::read(path).ok()?;
         let mut document =
-            Document::open_with(&self.workspace, &data, password, Render::of(&data)).ok()?;
+            Document::open_with(&self.workspace, &data, password, Render::of(&data, "")).ok()?;
         if page >= document.page_count() {
             return None;
         }

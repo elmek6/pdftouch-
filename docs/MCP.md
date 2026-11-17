@@ -1,6 +1,6 @@
 # PDF Touch+ MCP — kurallar ve plan
 
-Durum: **M1–M4 bitti** (2026-11-17): `crates/pdftouch-mcp` iskeleti, salt okuma, düzenleme araçları, iş kuyruğu ve `batch`. Kurallar kullanıcıyla birlikte belirlendi; değişikliği kullanıcı onaylar.
+Durum: **M1–M5 ve M6a bitti** (2026-11-17): `crates/pdftouch-mcp` iskeleti, salt okuma, düzenleme araçları, iş kuyruğu ve `batch`. Kurallar kullanıcıyla birlikte belirlendi; değişikliği kullanıcı onaylar.
 Bu belge iki kitleye yazıldı: (1) sunucuyu yazacak geliştirici/ajan, (2) bölüm 2'deki **Instruction** metni
 sunucunun kendini tanıtırken yapay zekaya verdiği metindir (İngilizce, olduğu gibi gönderilir).
 
@@ -44,9 +44,10 @@ sunucunun kendini tanıtırken yapay zekaya verdiği metindir (İngilizce, oldu�
     sonucu (ve istenirse render'ı) döndürür, sonra geri alır.
 13. **Toplu iş hep ya da hiç.** `batch` = tek çağrıda birden çok adım. Biri hata verirse öncekiler de geri
     alınır, belge yarım kalmaz; hata hangi adımda olduğunu söyler (`step`). Başarılı `batch` undo'da tek adımdır.
-14. **Katman kuralı.** `pdftouch-mcp` L4 düzeyinde, Slint **bilmez**; `pdftouch-doc`, `pdftouch-pdfium`,
-    `pdftouch-core`, `pdftouch-app`'in pencere-siz modüllerine (`action`, `shell`, `controller`) bağlanır.
-    Crate eklemek kullanıcı kararı; katman tablosu `tests/layers.rs`'te güncellenir.
+14. **Katman kuralı.** `pdftouch-mcp` L3.5 düzeyinde (M6a'dan beri), Slint **bilmez**; `pdftouch-doc`,
+    `pdftouch-pdfium`, `pdftouch-pdf`, `pdftouch-core`'a bağlanır. `pdftouch-app` (L4) ona bağlanır ve canlı
+    kipte aynı sunucuyu pencerenin içinde çalıştırır. Crate eklemek kullanıcı kararı; katman tablosu
+    `tests/layers.rs`'te güncellenir.
 
 ---
 
@@ -201,8 +202,28 @@ file_exists, pdf_error, font_missing_glyph, limit_exceeded, unavailable, job_exp
 | M3 | Düzenleme + `stale` + `dry_run` + `undo/redo/save/save_as` | bitti (65df009): her araç için test (`tests/edit.rs`); tek noktalı yol ve sıra değişmezleri yeniden doğrulandı; `--allow-write` yoksa `denied_by_user` |
 | M4 | İş kuyruğu: `[async]` araçlar, `wait/cancel`, `batch` atomik | bitti (2ce92a2): `tests/jobs.rs`; `status` ilerleme/eta veriyor, batch tek undo adımı |
 | M5 | Feedback + `docs/mcp-todo.md` + `internal` hatası otomatik kayıt | bitti (28c30f6): `tests/feedback.rs` + `src/feedback.rs` birim testleri; tekrar eden kayıt dosyada yerinde sayaç artırıyor |
-| M6 | Canlı kip: named pipe, `run_action`, `screenshot`, sanal fare/klavye, `ui_state`, onay diyaloğu, ortak undo (`by`) | pencerede denendi; ajan değişikliği Ctrl+Z ile geri alınıyor |
+| M6 | Canlı kip: named pipe, `run_action`, `screenshot`, sanal fare/klavye, `ui_state`, onay diyaloğu, ortak undo (`by`) | M6a bitti (COMMIT_M6A): pipe, `--live` köprüsü, `run_action`, onay, ortak undo (`crates/pdftouch-app/tests/live.rs`). M6b bekliyor: `screenshot`, `mouse`/`key`/`type_text`, `ui_state` |
 | M7 | Ölçüm: satır/süre `DURUM.md > Maliyet` | — |
+
+### Canlı kip mimarisi (M6a)
+
+`pdftouch-mcp.exe --live` yalnızca köprüdür: stdin satırlarını `\\.\pipe\pdftouch-<kullanıcı adının sha256'sı>-in`
+borusuna yazar, `-out` borusundan geleni stdout'a (iki boru: senkron boru tutamacı aynı anda okuyup yazamaz).
+Pencere yoksa köprü `initialize`/`tools/list`/`help`/`status`'u kendi cevaplar, diğer her araç `unavailable`
+("open PDF Touch+"). Pencere (`pdftouch-app`: `pipe.rs` iş parçacığı, `live.rs` pencerisiz, `slintapp.rs`
+`invoke_from_event_loop`) **aynı `Server`'ı** çalıştırır: araçlar belgeleri bir `DocStore` trait'inden alır
+(başsızda `OwnedDocs`); canlı kipte pencere her çağrı için açık sekmelerini `LiveDocs` olarak ödünç verir ve
+geri alır (kopya yok; araç açtığı belge yeni sekme, kapattığı sekme gider; değişen belgenin seçimi düşer,
+sayfa önbelleği `page_version` ile yenilenir). Boruların güvenlik tanımı `D:P(A;;GA;;;OW)(A;;GA;;;SY)`
+(yalnızca sahibi = pencereyi açan kullanıcı ve sistem; varsayılan DACL herkese okuma verirdi),
+`PIPE_REJECT_REMOTE_CLIENTS`, `FILE_FLAG_FIRST_PIPE_INSTANCE`. Canlı kipte dosya kökü kullanıcının klasörü
+(`USERPROFILE`). Undo adımı `pdftouch-doc`'ta yazarını taşır (`Note {by, label}`); ayrı günlük yok, yığınla
+senkron kalır. `save`/`save_as`/`export_pages` pencerede Allow/Deny sorar (iş, `waiting_for: user`; Deny →
+`denied_by_user`; sorulurken belgeye yazan çağrı `busy`). `run_action` adı `Action`'ın snake_case adıdır
+(`Action::mcp_name`, şema enum'u pencereden gelir); pencere/diyalog açan ya da dosya yazanlar reddedilir.
+**M6b için yer:** `Tool` + `ToolCall`'a `screenshot`/`mouse`/`key`/`type_text`/`ui_state` eklenir ve
+`run_action` gibi `handle()` içinde `ActionRequest` benzeri bir kuyrukla pencereye devredilir
+(`Server::take_actions` → `live.rs`); çizim ve olay verme `slintapp.rs`'te.
 
 ### Kullanıcı kararları (M0, 2026-11-17)
 - JSON: **`serde_json`** (yalnızca `pdftouch-mcp`'de); ileride istenirse kendi çözücümüz.
