@@ -82,6 +82,11 @@ fn closing_a_changed_document_asks_and_discarding_closes_it() {
         Some(Dialog::Unsaved(CloseTarget::Document(0)))
     ));
     assert_eq!(ctl.unsaved_names(CloseTarget::Document(0)).len(), 1);
+    let name = ctl.unsaved_names(CloseTarget::Document(0)).remove(0);
+    assert_eq!(
+        ctl.unsaved_question(CloseTarget::Document(0)),
+        format!("Save the changes to \"{name}\"?")
+    );
     ctl.answer_unsaved(CloseTarget::Document(0), Answer::Cancel);
     assert!(ctl.dialog.is_none());
     assert_eq!(ctl.shell.docs().len(), 1, "cancel closes nothing");

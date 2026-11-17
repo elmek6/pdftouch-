@@ -1037,9 +1037,7 @@ fn dialogs(window: &MainWindow, state: &mut State) {
     match &state.ctl.dialog {
         None => {}
         Some(Dialog::Unsaved(target)) => {
-            let names = state.ctl.unsaved_names(*target);
-            let list: Vec<String> = names.iter().map(|name| format!("• {name}")).collect();
-            window.set_unsaved_text(list.join("\n").into());
+            window.set_unsaved_text(state.ctl.unsaved_question(*target).into());
             window.set_unsaved_open(true);
         }
         Some(_) => {

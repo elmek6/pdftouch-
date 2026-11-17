@@ -12,7 +12,9 @@ use slint::platform::{Platform, WindowAdapter};
 use slint::{PlatformError, Rgb8Pixel};
 
 use pdftouch_app::action::Action;
+use pdftouch_app::controller::{CloseTarget, Dialog};
 use pdftouch_app::dialogform::{self, Event};
+use pdftouch_app::pagedialog::PageKind;
 use pdftouch_app::slintapp::Headless;
 
 struct Offscreen(Rc<MinimalSoftwareWindow>);
@@ -23,12 +25,12 @@ impl Platform for Offscreen {
     }
 }
 
-/// A one-page PDF with a line of Helvetica text, made by hand.
+/// A two-page PDF with a line of Helvetica text, made by hand.
 fn sample_pdf() -> Vec<u8> {
     let content = "BT /F1 24 Tf 72 700 Td (Hello PDF Touch) Tj ET";
     let objects = [
         "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
-        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R 6 0 R] /Count 2 >>".to_owned(),
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R \
          /Resources << /Font << /F1 5 0 R >> >> >>"
             .to_owned(),
@@ -37,6 +39,8 @@ fn sample_pdf() -> Vec<u8> {
             content.len()
         ),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>"
+            .to_owned(),
     ];
     let mut out = b"%PDF-1.4\n".to_vec();
     let mut offsets = Vec::new();
@@ -123,6 +127,7 @@ fn the_window_is_drawn_without_a_screen() {
         (Action::DeletePages, "DeletePages"),
         (Action::RotatePages, "RotatePages"),
         (Action::MovePage, "MovePage"),
+        (Action::ExportPages, "ExportPages"),
         (Action::Layout, "Layout"),
     ];
     for (action, name) in dialogs {
@@ -130,6 +135,19 @@ fn the_window_is_drawn_without_a_screen() {
         shoot(&window, size, &dir.join(format!("edit_dialog_{name}.png")));
         headless.with_controller(|ctl| dialogform::handle(ctl, Event::Cancel));
     }
+    // Import Page(s) asks for a file first, so the sample is the file
+    headless.with_controller(|ctl| {
+        if let Ok(source) = ctl.shell.inspect_pdf(&pdf, "") {
+            ctl.open_page_dialog(PageKind::Import(pdf.clone(), source));
+        }
+    });
+    shoot(&window, size, &dir.join("edit_dialog_ImportPages.png"));
+    headless.with_controller(|ctl| dialogform::handle(ctl, Event::Cancel));
     headless.open_menu(0, 12.0, 56.0);
     shoot(&window, size, &dir.join("edit_menu_File.png"));
+    // the question that is not a form, asked about a document with a change
+    headless.with_controller(|ctl| ctl.perform(Action::RotateRight));
+    headless.with_controller(|ctl| ctl.dialog = Some(Dialog::Unsaved(CloseTarget::Quit)));
+    shoot(&window, size, &dir.join("edit_dialog_UnsavedChanges.png"));
+    headless.with_controller(|ctl| ctl.dialog = None);
 }

@@ -933,19 +933,13 @@ component UnsavedDialog inherits Rectangle {
     Rectangle {
         width: min(440px, parent.width - 32px);
         height: box.preferred-height + 32px;
-        background: Colors.menu;
+        background: Colors.window;
         border-color: Colors.button-edge;
         border-width: 1px;
         border-radius: 4px;
         box := VerticalLayout {
             padding: 16px;
             spacing: 12px;
-            Text {
-                text: "Unsaved changes";
-                font-size: 17px;
-                color: Colors.text;
-            }
-
             Text {
                 text: root.text;
                 wrap: word-wrap;
@@ -955,7 +949,7 @@ component UnsavedDialog inherits Rectangle {
             HorizontalLayout {
                 spacing: 8px;
                 alignment: end;
-                for choice[index] in [@tr("Save"), @tr("Don't save"), @tr("Cancel")]: Rectangle {
+                for choice[index] in [@tr("Save"), @tr("Discard"), @tr("Cancel")]: Rectangle {
                     width: 90px;
                     height: 28px;
                     border-radius: 2px;

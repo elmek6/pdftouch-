@@ -397,6 +397,16 @@ impl Chord {
         }
     }
 
+    /// Shift and the key.
+    pub const fn shift(key: Key) -> Self {
+        Self {
+            ctrl: false,
+            shift: true,
+            alt: false,
+            key,
+        }
+    }
+
     /// Ctrl, Alt and the key.
     pub const fn ctrl_alt(key: Key) -> Self {
         Self {
@@ -655,6 +665,7 @@ impl Action {
             Self::DeleteObject => const { &[Chord::plain(Key::Delete)] },
             Self::SelectAll => const { &[Chord::ctrl(Key::A)] },
             Self::NextObject => const { &[Chord::plain(Key::Tab)] },
+            Self::PreviousObject => const { &[Chord::shift(Key::Tab)] },
             Self::Deselect => const { &[Chord::plain(Key::Escape)] },
             Self::EditObject => const { &[Chord::ctrl(Key::M), Chord::ctrl(Key::E)] },
             Self::AddText => const { &[Chord::ctrl(Key::T)] },

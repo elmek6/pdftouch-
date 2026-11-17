@@ -43,6 +43,12 @@ pub const POINTER_NOTES: &[(&str, &str)] = &[
     ("Ctrl+wheel", "Zoom in / out"),
     ("Tab", "Select the next object"),
     (
+        "Drag on empty space",
+        "Select all objects inside the box (Ctrl / Shift: add to the selection)",
+    ),
+    ("Double-click an object", "Edit Object"),
+    ("Drop a file on the window", "Open it (PDF or image)"),
+    (
         "Arrow keys (Shift: ten times)",
         "Move the selected objects by a point",
     ),
@@ -1098,6 +1104,26 @@ impl Controller {
                 .map(|open| vec![open.name()])
                 .unwrap_or_default(),
             CloseTarget::All | CloseTarget::Quit => self.shell.unsaved(),
+        }
+    }
+
+    /// The words of the unsaved-changes question: one name is asked about in a line, several
+    /// are listed.
+    pub fn unsaved_question(&self, target: CloseTarget) -> String {
+        let names = self.unsaved_names(target);
+        match names.as_slice() {
+            [one] => format!("Save the changes to \"{one}\"?"),
+            _ => {
+                let list: Vec<String> = names.iter().map(|name| format!("• {name}")).collect();
+                format!(
+                    "Save the changes to these documents?
+{}",
+                    list.join(
+                        "
+"
+                    )
+                )
+            }
         }
     }
 

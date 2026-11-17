@@ -192,14 +192,23 @@ pub enum Frame {
 
 /// Puts the fields under each group title in a box, as a Windows dialog's group boxes.
 pub fn frame_groups(fields: &mut [Field]) {
-    let mut start = 0;
+    // what comes before the first title stands outside any box
+    let mut start = fields
+        .iter()
+        .position(|field| field.kind == Kind::Group)
+        .map_or(fields.len(), |at| at + 1);
     while start < fields.len() {
+        // a title without words ends the box before it and opens none
+        let open = start
+            .checked_sub(1)
+            .and_then(|at| fields.get(at))
+            .is_none_or(|title| !title.label.is_empty());
         let end = fields
             .iter()
             .skip(start)
             .position(|field| field.kind == Kind::Group)
             .map_or(fields.len(), |at| start + at);
-        if let Some(group) = fields.get_mut(start..end) {
+        if let Some(group) = fields.get_mut(start..end).filter(|_| open) {
             // a field beside another shares its line, so lines are counted, not fields
             let last = group
                 .iter()
@@ -591,7 +600,13 @@ pub fn wrap_text(text: &str, chars: usize) -> String {
 impl Form {
     /// The notes and refusals broken into lines that fit the window.
     fn wrapped(mut self) -> Self {
-        let chars = ((self.width - 70.0) / 7.2).max(20.0) as usize;
+        // with a second column the fields keep to their own, which is no wider than 470
+        let room = if self.side.is_empty() {
+            self.width - 70.0
+        } else {
+            400.0
+        };
+        let chars = (room / 5.9).max(20.0) as usize;
         for field in self.fields.iter_mut().chain(&mut self.side) {
             if matches!(field.kind, Kind::Note | Kind::Error) {
                 field.text = wrap_text(&field.text, chars);
@@ -619,7 +634,7 @@ fn unwrapped_form(ctl: &mut Controller, previews: &mut Previews) -> Option<Form>
                 title: "Password".to_owned(),
                 fields: [
                     Some(Field::note(format!(
-                        "\"{}\" is password protected.",
+                        "\"{}\" is password protected. Password:",
                         dialog.file_name()
                     ))),
                     dialog.again.then(|| Field::error("Wrong password.")),
@@ -814,9 +829,17 @@ fn about_form() -> Form {
             "PDF object editor.\nVersion {}",
             env!("CARGO_PKG_VERSION")
         )),
-        Field::group("Icons"),
-        Field::note(paragraphs(ICON_LICENSE)),
-        Field::group("Pages"),
+        Field::note(format!(
+            "Toolbar icons: {}",
+            paragraphs(ICON_LICENSE)
+                .split(
+                    "
+
+"
+                )
+                .nth(1)
+                .unwrap_or_default()
+        )),
         Field::note("Pages are drawn with PDFium (pdfium.dll, BSD-3-Clause)."),
     ];
     if let Some(trouble) = crate::render::library_error() {
@@ -829,7 +852,7 @@ fn about_form() -> Form {
         ok: String::new(),
         ok_enabled: false,
         close: true,
-        width: 560.0,
+        width: 440.0,
     }
 }
 
@@ -903,7 +926,7 @@ fn add_text_form(state: &AddText, problem: Option<String>) -> Form {
             },
             selected,
         ),
-        Field::button(Id::FontFile, "Font from file…"),
+        Field::button(Id::FontFile, "From file…").beside(),
         Field::number(Id::Size, "Size:", state.size, "pt"),
         Field::color(Id::Color, "Color:", bytes_of(state.color)),
     ];
@@ -933,46 +956,55 @@ fn scope_choices(allow_all: bool) -> Vec<Choice> {
 
 fn scope_fields(dialog: &PageDialog, title: &str, allow_all: bool) -> Vec<Field> {
     let choices = scope_choices(allow_all);
+    // the last choice (the range) is the radio dot before the box that takes the range
     let options = choices
         .iter()
-        .map(|choice| match choice {
-            Choice::Current => format!("Current page ({})", dialog.page + 1),
-            Choice::All => format!("All pages ({})", dialog.count),
-            Choice::Range => "Pages:".to_owned(),
+        .filter_map(|choice| match choice {
+            Choice::Current => Some(format!("Current page ({})", dialog.page + 1)),
+            Choice::All => Some(format!("All pages ({})", dialog.count)),
+            Choice::Range => None,
         })
         .collect();
     let selected = choices
         .iter()
         .position(|choice| *choice == dialog.choice)
-        .unwrap_or(0);
+        .filter(|_| dialog.choice != Choice::Range)
+        .unwrap_or(usize::MAX);
     vec![
-        Field::radio(Id::Scope, title, options, selected),
+        Field::group(title),
+        Field::radio(Id::Scope, "", options, selected),
         Field {
             hint: "e.g. 1-3, 5, 8-".to_owned(),
-            ..Field::text(Id::Range, "", dialog.range.clone())
-        },
+            ..Field::text(Id::Range, "Pages:", dialog.range.clone())
+        }
+        .pick(dialog.choice == Choice::Range),
     ]
 }
 
-fn position_field(dialog: &PageDialog, title: &str) -> Field {
-    Field::radio(
-        Id::Position,
-        title,
-        vec![
-            "Before current page".to_owned(),
-            "After current page".to_owned(),
-        ],
-        usize::from(dialog.position == Position::After),
-    )
+fn position_field(dialog: &PageDialog, title: &str) -> Vec<Field> {
+    vec![
+        Field::group(title),
+        Field::radio(
+            Id::Position,
+            "",
+            vec![
+                "Before current page".to_owned(),
+                "After current page".to_owned(),
+            ],
+            usize::from(dialog.position == Position::After),
+        ),
+    ]
 }
 
+/// The four numbers of a box, two to a line as Python has them: left margin beside width,
+/// bottom margin beside height.
 fn box_fields(ids: fn(usize) -> Id, fields: BoxFields) -> Vec<Field> {
-    BoxFields::LABELS
-        .iter()
-        .zip(fields.0)
-        .enumerate()
-        .map(|(row, (label, value))| Field::number(ids(row), *label, value, "pt"))
-        .collect()
+    let field = |row: usize| {
+        let label = BoxFields::LABELS.get(row).copied().unwrap_or_default();
+        let value = fields.0.get(row).copied().unwrap_or_default();
+        Field::number(ids(row), label, value, "points")
+    };
+    vec![field(0), field(2).beside(), field(1), field(3).beside()]
 }
 
 fn content_fields(dialog: &PageDialog) -> Vec<Field> {
@@ -986,28 +1018,33 @@ fn content_fields(dialog: &PageDialog) -> Vec<Field> {
 
 fn page_form(dialog: &PageDialog, ctl: &mut Controller, previews: &mut Previews) -> Form {
     let mut fields = Vec::new();
+    let mut side = Vec::new();
     match &dialog.kind {
         PageKind::Delete => fields.extend(scope_fields(dialog, "Pages", false)),
         PageKind::Export => {
             fields.extend(scope_fields(dialog, "Pages", true));
+            fields.push(Field::group(""));
             fields.push(Field::note(
                 "The chosen pages are saved to a new PDF file; the open document does not change.",
             ));
         }
         PageKind::Rotate => {
             let turns = [90, -90, 180];
-            fields.push(Field::choice(
-                Id::Turn,
-                "Orientation:",
-                turns
-                    .iter()
-                    .map(|degrees| degrees_text(*degrees).to_owned())
-                    .collect(),
-                turns
-                    .iter()
-                    .position(|degrees| *degrees == dialog.degrees)
-                    .unwrap_or(0),
-            ));
+            fields.push(Field {
+                narrow: true,
+                ..Field::choice(
+                    Id::Turn,
+                    "Orientation:",
+                    turns
+                        .iter()
+                        .map(|degrees| degrees_text(*degrees).to_owned())
+                        .collect(),
+                    turns
+                        .iter()
+                        .position(|degrees| *degrees == dialog.degrees)
+                        .unwrap_or(0),
+                )
+            });
             fields.extend(scope_fields(dialog, "Pages", true));
         }
         PageKind::Move => {
@@ -1022,7 +1059,7 @@ fn page_form(dialog: &PageDialog, ctl: &mut Controller, previews: &mut Previews)
             ));
         }
         PageKind::Insert => {
-            fields.push(position_field(dialog, "Insert Page"));
+            fields.extend(position_field(dialog, "Insert Page"));
             fields.push(Field::group("Page Size"));
             fields.extend(box_fields(Id::MediaBox, dialog.media));
             fields.extend(content_fields(dialog));
@@ -1032,62 +1069,86 @@ fn page_form(dialog: &PageDialog, ctl: &mut Controller, previews: &mut Previews)
             fields.extend(box_fields(Id::MediaBox, dialog.media));
             fields.extend(content_fields(dialog));
             let turns = [0, 90, 180, 270];
-            fields.push(Field::choice(
-                Id::Rotation,
-                "Page Rotate:",
-                turns.iter().map(|degrees| degrees.to_string()).collect(),
-                turns
-                    .iter()
-                    .position(|degrees| *degrees == dialog.rotation)
-                    .unwrap_or(0),
-            ));
+            fields.push(Field::group(""));
+            fields.push(Field {
+                narrow: true,
+                ..Field::choice(
+                    Id::Rotation,
+                    "Page Rotate:",
+                    turns.iter().map(|degrees| degrees.to_string()).collect(),
+                    turns
+                        .iter()
+                        .position(|degrees| *degrees == dialog.rotation)
+                        .unwrap_or(0),
+                )
+            });
             fields.extend(scope_fields(dialog, "Apply to", true));
         }
         PageKind::Import(path, source) => {
+            // as Python lays it out: position, file and range on the left, the source's
+            // preview on the right
             let name = path
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            fields.push(Field::note(format!("{name}: {} pages", source.pages)));
+            fields.extend(position_field(dialog, "Position"));
+            fields.push(Field::group("File"));
+            fields.push(Field::note(name));
+            fields.push(Field::note(format!("Total Page(s): {}", source.pages)));
             let last = source.pages.max(1);
             let page = dialog.preview_page.clamp(1, last);
-            fields.push(Field::number(
+            let key = (dialog.serial, page);
+            let raster = previews.get(key, || dialog.preview(&ctl.shell, path, source, page));
+            let all = dialog.choice != Choice::Range;
+            fields.push(Field::group("Page Range"));
+            fields.push(Field::radio(
+                Id::Scope,
+                "",
+                vec!["All".to_owned()],
+                if all { 0 } else { usize::MAX },
+            ));
+            fields.push(
+                Field {
+                    hint: "e.g. 1-3, 5, 8-".to_owned(),
+                    ..Field::text(Id::Range, "Pages:", dialog.range.clone())
+                }
+                .pick(!all),
+            );
+            fields.push(Field::note(
+                "Enter page numbers and/or page ranges separated by commas. For example, 1,3,5-12",
+            ));
+            side.push(Field::group("Source Document Preview"));
+            side.push(Field {
+                picture: Some(Picture { key, raster }),
+                ..Field::new(Id::Preview, Kind::Picture)
+            });
+            side.push(Field::number(
                 Id::PreviewPage,
                 "Preview page:",
                 page as f64,
                 "",
             ));
-            let key = (dialog.serial, page);
-            let raster = previews.get(key, || dialog.preview(&ctl.shell, path, source, page));
-            fields.push(Field {
-                picture: Some(Picture { key, raster }),
-                ..Field::new(Id::Preview, Kind::Picture)
-            });
-            let all = dialog.choice != Choice::Range;
-            fields.push(Field::radio(
-                Id::Scope,
-                "Pages to import",
-                vec!["All".to_owned(), "Pages:".to_owned()],
-                usize::from(!all),
-            ));
-            fields.push(Field {
-                hint: "e.g. 1-3, 5, 8-".to_owned(),
-                ..Field::text(Id::Range, "", dialog.range.clone())
-            });
-            fields.push(position_field(dialog, "Insert at"));
         }
     }
     if let Some(error) = &dialog.error {
         fields.push(Field::error(error.clone()));
     }
+    frame_groups(&mut fields);
+    frame_groups(&mut side);
+    let width = match dialog.kind {
+        PageKind::Insert | PageKind::Layout => 560.0,
+        PageKind::Delete | PageKind::Rotate => 340.0,
+        PageKind::Import(..) => 900.0,
+        _ => 440.0,
+    };
     Form {
         title: dialog.title().to_owned(),
         fields,
         ok: dialog.ok_text().to_owned(),
         ok_enabled: true,
         close: false,
-        width: 440.0,
-        side: Vec::new(),
+        width,
+        side,
     }
 }
 
@@ -1290,11 +1351,13 @@ fn page_event(dialog: &mut PageDialog, event: Event) {
                 *slot = value.clamp(*range.start(), *range.end());
             }
         }
+        // the dot before the box of the range
+        Event::Select(Id::Range, _) => dialog.choice = Choice::Range,
         Event::Select(Id::Scope, at) => {
             let importing = matches!(dialog.kind, PageKind::Import(..));
             let allow_all = !matches!(dialog.kind, PageKind::Delete);
             let choice = if importing {
-                [Choice::All, Choice::Range].get(at).copied()
+                [Choice::All].get(at).copied()
             } else {
                 scope_choices(allow_all).get(at).copied()
             };
