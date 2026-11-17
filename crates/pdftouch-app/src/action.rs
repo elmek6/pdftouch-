@@ -631,7 +631,7 @@ impl Action {
         match self {
             Self::New => const { &[Chord::ctrl(Key::N)] },
             Self::Open => const { &[Chord::ctrl(Key::O)] },
-            Self::Close => const { &[Chord::ctrl(Key::W)] },
+            Self::Close => const { &[Chord::ctrl(Key::F4), Chord::ctrl(Key::W)] },
             Self::CloseAll => const { &[Chord::ctrl_shift(Key::W)] },
             Self::Save => const { &[Chord::ctrl(Key::S)] },
             Self::SaveAs => const { &[Chord::ctrl_shift(Key::S)] },

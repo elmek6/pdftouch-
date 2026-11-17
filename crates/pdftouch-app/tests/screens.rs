@@ -130,4 +130,6 @@ fn the_window_is_drawn_without_a_screen() {
         shoot(&window, size, &dir.join(format!("edit_dialog_{name}.png")));
         headless.with_controller(|ctl| dialogform::handle(ctl, Event::Cancel));
     }
+    headless.open_menu(0, 12.0, 56.0);
+    shoot(&window, size, &dir.join("edit_menu_File.png"));
 }

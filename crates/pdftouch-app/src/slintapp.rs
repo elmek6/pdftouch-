@@ -309,6 +309,12 @@ impl Headless {
         self.sync();
     }
 
+    /// Open the menu of the bar at `index` (File is 0), below the point `(x, y)` of the window.
+    pub fn open_menu(&self, index: i32, x: f32, y: f32) {
+        self.window
+            .invoke_open_menu(index, slint::LogicalPosition::new(x, y));
+    }
+
     /// Write the window from the controller, as after every callback.
     pub fn sync(&self) {
         if let Ok(mut state) = self.state.try_borrow_mut() {
