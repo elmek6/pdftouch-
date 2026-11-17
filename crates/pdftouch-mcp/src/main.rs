@@ -2,7 +2,10 @@
 //!
 //! Options: `--root <folder>` (repeatable; the only folders files may be opened from) and
 //! `--redact` (document text is replaced by its SHA-256), `--allow-write` (the tools `save`,
-//! `save_as` and `export_pages` may write files; without it they answer `denied_by_user`).
+//! `save_as` and `export_pages` may write files; without it they answer `denied_by_user`),
+//! `--feedback <file>` (the Markdown file the `feedback` records are appended to; it is the
+//! operator's own setting, so it is not tied to `--root` and needs no `--allow-write`; without
+//! it the records live only in memory).
 
 use std::ffi::OsString;
 use std::io::{BufRead, Write};
@@ -11,37 +14,59 @@ use std::sync::mpsc::{self, TryRecvError};
 
 use pdftouch_mcp::{Config, Server, handle_line_deferred, pump};
 
-const USAGE: &str = "usage: pdftouch-mcp [--root <folder>]... [--redact] [--allow-write]";
+const USAGE: &str =
+    "usage: pdftouch-mcp [--root <folder>]... [--redact] [--allow-write] [--feedback <file>]";
 
 /// The command line, read once.
-fn options(args: impl Iterator<Item = OsString>) -> Result<(Vec<PathBuf>, bool, bool), String> {
-    let mut roots = Vec::new();
-    let mut redact = false;
-    let mut allow_write = false;
+struct Options {
+    roots: Vec<PathBuf>,
+    redact: bool,
+    allow_write: bool,
+    feedback: Option<PathBuf>,
+}
+
+fn options(args: impl Iterator<Item = OsString>) -> Result<Options, String> {
+    let mut options = Options {
+        roots: Vec::new(),
+        redact: false,
+        allow_write: false,
+        feedback: None,
+    };
     let mut args = args;
     while let Some(arg) = args.next() {
         let text = arg.to_string_lossy().into_owned();
         if text == "--redact" {
-            redact = true;
+            options.redact = true;
         } else if text == "--allow-write" {
-            allow_write = true;
+            options.allow_write = true;
         } else if text == "--root" {
             let folder = args
                 .next()
                 .ok_or_else(|| format!("--root needs a folder\n{USAGE}"))?;
-            roots.push(PathBuf::from(folder));
+            options.roots.push(PathBuf::from(folder));
         } else if let Some(folder) = text.strip_prefix("--root=") {
-            roots.push(PathBuf::from(folder));
+            options.roots.push(PathBuf::from(folder));
+        } else if text == "--feedback" {
+            let file = args
+                .next()
+                .ok_or_else(|| format!("--feedback needs a file\n{USAGE}"))?;
+            options.feedback = Some(PathBuf::from(file));
+        } else if let Some(file) = text.strip_prefix("--feedback=") {
+            options.feedback = Some(PathBuf::from(file));
         } else {
             return Err(format!("unknown option {text:?}\n{USAGE}"));
         }
     }
-    Ok((roots, redact, allow_write))
+    Ok(options)
 }
 
 fn main() {
-    let config = options(std::env::args_os().skip(1)).and_then(|(roots, redact, allow_write)| {
-        Config::new(&roots, redact).map(|config| config.allowing_write(allow_write))
+    let config = options(std::env::args_os().skip(1)).and_then(|options| {
+        Config::new(&options.roots, options.redact).map(|config| {
+            config
+                .allowing_write(options.allow_write)
+                .with_feedback(options.feedback)
+        })
     });
     let config = match config {
         Ok(config) => config,

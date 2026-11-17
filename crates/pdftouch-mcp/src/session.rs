@@ -64,6 +64,9 @@ pub struct Config {
     /// `--allow-write`: the operator lets the tools write files (`save`, `save_as`,
     /// `export_pages`). Without it they answer `denied_by_user`.
     pub allow_write: bool,
+    /// `--feedback <file>`: where feedback records are kept (not tied to `--root`; the one file
+    /// the server may append to without `--allow-write`). Without it they stay in memory.
+    pub feedback: Option<PathBuf>,
 }
 
 impl Config {
@@ -82,6 +85,7 @@ impl Config {
             roots: canonical,
             redact,
             allow_write: false,
+            feedback: None,
         })
     }
 
@@ -89,6 +93,13 @@ impl Config {
     #[must_use]
     pub fn allowing_write(mut self, allow: bool) -> Self {
         self.allow_write = allow;
+        self
+    }
+
+    /// The same configuration, with the file the feedback records are kept in.
+    #[must_use]
+    pub fn with_feedback(mut self, file: Option<PathBuf>) -> Self {
+        self.feedback = file;
         self
     }
 }

@@ -6,7 +6,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::{ErrorCode, HelpTopic, Tool, ToolError};
+use crate::{ErrorCode, FeedbackArgs, FeedbackListArgs, HelpTopic, Tool, ToolError};
 
 /// An object kind, as the wire spells it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -961,6 +961,10 @@ pub enum ToolCall {
     SaveAs(SaveAsArgs),
     /// `export_pages`.
     ExportPages(ExportArgs),
+    /// `feedback`.
+    Feedback(FeedbackArgs),
+    /// `feedback_list`.
+    FeedbackList(FeedbackListArgs),
 }
 
 impl ToolCall {
@@ -1025,6 +1029,8 @@ impl ToolCall {
             Tool::Save => ToolCall::Save(args(tool, arguments)?),
             Tool::SaveAs => ToolCall::SaveAs(args(tool, arguments)?),
             Tool::ExportPages => ToolCall::ExportPages(args(tool, arguments)?),
+            Tool::Feedback => ToolCall::Feedback(args(tool, arguments)?),
+            Tool::FeedbackList => ToolCall::FeedbackList(args(tool, arguments)?),
         })
     }
 }

@@ -185,6 +185,9 @@ file_exists, pdf_error, font_missing_glyph, limit_exceeded, unavailable, job_exp
   cevapta `duplicate_of` döner.
 - Belge metni ve dosya yolları yazılmaz (11. prensip); `args` içindeki yollar `root` göreli, metinler hash.
 - Geliştirici satırı `[x]` yapıp commit numarasını ekler; `feedback_list` açık olanları gösterir.
+- Kayıt dosyası sunucu bayrağıyla verilir: `--feedback <dosya>` (geliştiricinin yapılandırması: `--root` kuralına tabi değil, `--allow-write` gerekmez; yalnızca o dosyaya ekleme yapar). Verilmezse kayıtlar bellekte kalır, cevap `hint` ile "kalıcı değil" der (hata değil). Dosya başlıkla oluşturulur; açılışta okunup id sayacı ve tekrar tablosu kurulur (`[x]` satırlar kapalı, bozuk satırlar yok sayılır).
+- Her `internal` hata (araç, iş adımı, panik) `kind=bug`, `error_code=internal` ile kendiliğinden yazılır (aynı tekrar kuralı).
+- Sınırlar: `summary` ≤ 200, `detail` ≤ 4000 karakter (aşarsa `invalid_argument`); `feedback_list(state?: open|closed|all)` -> `{items:[...]}`.
 
 ---
 
@@ -197,7 +200,7 @@ file_exists, pdf_error, font_missing_glyph, limit_exceeded, unavailable, job_exp
 | M2 | Salt okuma: `open/list/document_info/list_objects/get_object/find_text/render_page/render_object` | bitti (18f8d9c): nesne sırası yorumlayıcıyla aynı (test); Python karşılaştırması M3'te |
 | M3 | Düzenleme + `stale` + `dry_run` + `undo/redo/save/save_as` | bitti (65df009): her araç için test (`tests/edit.rs`); tek noktalı yol ve sıra değişmezleri yeniden doğrulandı; `--allow-write` yoksa `denied_by_user` |
 | M4 | İş kuyruğu: `[async]` araçlar, `wait/cancel`, `batch` atomik | bitti (2ce92a2): `tests/jobs.rs`; `status` ilerleme/eta veriyor, batch tek undo adımı |
-| M5 | Feedback + `docs/mcp-todo.md` + `internal` hatası otomatik kayıt | tekrar eden kayıt sayaç artırıyor |
+| M5 | Feedback + `docs/mcp-todo.md` + `internal` hatası otomatik kayıt | bitti (COMMIT): `tests/feedback.rs` + `src/feedback.rs` birim testleri; tekrar eden kayıt dosyada yerinde sayaç artırıyor |
 | M6 | Canlı kip: named pipe, `run_action`, `screenshot`, sanal fare/klavye, `ui_state`, onay diyaloğu, ortak undo (`by`) | pencerede denendi; ajan değişikliği Ctrl+Z ile geri alınıyor |
 | M7 | Ölçüm: satır/süre `DURUM.md > Maliyet` | — |
 

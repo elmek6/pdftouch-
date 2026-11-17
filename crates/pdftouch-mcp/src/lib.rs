@@ -7,6 +7,7 @@
 //! See `docs/MCP.md`.
 
 mod args;
+mod feedback;
 mod image;
 mod jobs;
 mod out;
@@ -24,6 +25,10 @@ pub use args::{
     OpenArgs, PageArgs, PageSetupArgs, PagesArgs, PointPt, RectPt, RenderObjectArgs,
     RenderPageArgs, RenderPagesArgs, RotateArgs, SaveAsArgs, SetInfoArgs, SizeName, StyleArgs,
     ToolCall, TryOut, WaitArgs,
+};
+pub use feedback::{
+    FeedbackArgs, FeedbackKind, FeedbackListArgs, FeedbackListing, FeedbackRecorded, FeedbackRow,
+    FeedbackState, MAX_DETAIL, MAX_SUMMARY,
 };
 pub use jobs::{
     ASYNC_BATCH_STEPS, ASYNC_EXPORT_PAGES, JOB_KEEP_MS, JobState, MAX_JOBS, MAX_RENDER_PAGES,
@@ -101,6 +106,54 @@ pub enum ErrorCode {
     JobExpired,
     Cancelled,
     Internal,
+}
+
+impl ErrorCode {
+    /// All codes.
+    pub const ALL: &[ErrorCode] = &[
+        Self::InvalidArgument,
+        Self::DeniedByUser,
+        Self::NotFound,
+        Self::Stale,
+        Self::ReadOnlyPage,
+        Self::Unsaved,
+        Self::Busy,
+        Self::PathOutsideRoot,
+        Self::FileExists,
+        Self::PdfError,
+        Self::FontMissingGlyph,
+        Self::LimitExceeded,
+        Self::Unavailable,
+        Self::JobExpired,
+        Self::Cancelled,
+        Self::Internal,
+    ];
+
+    /// The wire name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::InvalidArgument => "invalid_argument",
+            Self::DeniedByUser => "denied_by_user",
+            Self::NotFound => "not_found",
+            Self::Stale => "stale",
+            Self::ReadOnlyPage => "read_only_page",
+            Self::Unsaved => "unsaved",
+            Self::Busy => "busy",
+            Self::PathOutsideRoot => "path_outside_root",
+            Self::FileExists => "file_exists",
+            Self::PdfError => "pdf_error",
+            Self::FontMissingGlyph => "font_missing_glyph",
+            Self::LimitExceeded => "limit_exceeded",
+            Self::Unavailable => "unavailable",
+            Self::JobExpired => "job_expired",
+            Self::Cancelled => "cancelled",
+            Self::Internal => "internal",
+        }
+    }
+
+    pub(crate) fn from_name(name: &str) -> Option<ErrorCode> {
+        Self::ALL.iter().copied().find(|code| code.name() == name)
+    }
 }
 
 /// A typed tool error; sent as the text content of an `isError: true` result.
@@ -238,6 +291,10 @@ pub enum Tool {
     ExportPages,
     /// `batch(doc, steps, dry_run?)`.
     Batch,
+    /// `feedback(kind, summary, ...)`.
+    Feedback,
+    /// `feedback_list(state?)`.
+    FeedbackList,
 }
 
 impl Tool {
@@ -283,6 +340,8 @@ impl Tool {
         Tool::SaveAs,
         Tool::ExportPages,
         Tool::Batch,
+        Tool::Feedback,
+        Tool::FeedbackList,
     ];
 
     /// The wire name.
@@ -328,6 +387,8 @@ impl Tool {
             Self::SaveAs => "save_as",
             Self::ExportPages => "export_pages",
             Self::Batch => "batch",
+            Self::Feedback => "feedback",
+            Self::FeedbackList => "feedback_list",
         }
     }
 
@@ -449,6 +510,12 @@ impl Tool {
             }
             Self::Batch => {
                 "Run several editing steps [{tool, args}] on one document, all or nothing: if a step fails nothing is kept and the error carries step (from 1). One undo step afterwards. Steps leave doc out; object addresses use the page_version from before the batch (indices as they are after the earlier steps). Answers {steps:[new data of each step]}. dry_run:true does it all and takes it back. More than 50 steps: async, answers {job}."
+            }
+            Self::Feedback => {
+                "Report a problem for the developers (it becomes a line of their TODO file). kind: bug, wrong_result, confusing, missing_feature, slow, docs. summary: one line, at most 200 characters; detail: at most 4000. Optional tool, error_code and args of the call; text in args is stored only as a hash. The same report again raises a counter. Answers {id, duplicate_of?, hint?}."
+            }
+            Self::FeedbackList => {
+                "List the feedback records: {items:[{id, kind, tool, summary, error_code, date, count, closed}]}. state: open (default), closed or all."
             }
         }
     }
@@ -740,6 +807,24 @@ impl Tool {
                 ],
                 &["doc", "pages", "path"],
             ),
+            Self::Feedback => json!({
+                "type": "object",
+                "properties": {
+                    "kind": {"type": "string", "enum": FeedbackKind::NAMES},
+                    "summary": {"type": "string", "minLength": 1, "maxLength": MAX_SUMMARY},
+                    "detail": {"type": "string", "maxLength": MAX_DETAIL},
+                    "tool": {"type": "string", "enum": Tool::ALL.iter().map(|tool| tool.name()).collect::<Vec<_>>()},
+                    "args": {"type": "object", "description": "the arguments of the call; text values are stored as hashes"},
+                    "error_code": {"type": "string", "enum": ErrorCode::ALL.iter().map(|code| code.name()).collect::<Vec<_>>()}
+                },
+                "required": ["kind", "summary"],
+                "additionalProperties": false
+            }),
+            Self::FeedbackList => json!({
+                "type": "object",
+                "properties": {"state": {"type": "string", "enum": ["open", "closed", "all"]}},
+                "additionalProperties": false
+            }),
             Self::Help => json!({
                 "type": "object",
                 "properties": {"topic": {"type": "string", "enum": HelpTopic::NAMES}},
@@ -1007,8 +1092,15 @@ impl HelpTopic {
                 .to_string(),
             Self::Feedback => "feedback(kind, summary, detail?, tool?, args?, error_code?) \
                 records a problem for the developers. kind: bug, wrong_result, confusing, \
-                missing_feature, slow, docs. The same report twice raises a counter and \
-                returns duplicate_of. No document text or paths are stored."
+                missing_feature, slow, docs. summary is one line (at most 200 characters), \
+                detail at most 4000; tool, error_code and args (the call's arguments) are \
+                optional. The same report (kind, tool, error_code and summary) again raises the \
+                counter n× of the open record and returns duplicate_of. Text in args is stored \
+                only as sha256:<12 hex>, paths relative to a --root or as a file name; keep \
+                document text out of summary and detail. Records go to the file given with \
+                --feedback; without it they live only in memory (the reply says so in hint). \
+                Every internal error is recorded by the server itself. feedback_list(state?: \
+                open|closed|all) shows them."
                 .to_string(),
         }
     }
@@ -1066,6 +1158,7 @@ pub struct Server {
     initialized: bool,
     session: Session,
     jobs: jobs::Jobs,
+    feedback: feedback::Feedback,
 }
 
 impl Server {
@@ -1078,6 +1171,7 @@ impl Server {
     pub fn with_config(config: Config) -> Self {
         Self {
             initialized: false,
+            feedback: feedback::Feedback::open(config.feedback.clone(), &config.roots),
             session: Session::new(config),
             jobs: jobs::Jobs::default(),
         }
@@ -1110,6 +1204,8 @@ impl Server {
             ToolCall::RenderPages(args) => self.render_pages(args),
             ToolCall::Batch(call) => self.batch(call),
             ToolCall::ExportPages(args) => self.export_pages(args),
+            ToolCall::Feedback(args) => self.feedback.report(args),
+            ToolCall::FeedbackList(args) => self.feedback.list(&args),
             ToolCall::OpenDocument(args) => self.session.open_document(args),
             ToolCall::NewDocument(args) => self.session.new_document(args),
             ToolCall::ListDocuments => self.session.list_documents(),
@@ -1255,16 +1351,30 @@ fn tool_result(outcome: Result<ToolOutput, ToolError>) -> Value {
 
 /// Runs a call; a panic inside (a bug, or a PDF no code was written for) becomes an
 /// `internal` error and the server goes on.
-fn guarded_call(server: &mut Server, call: ToolCall) -> Result<ToolOutput, ToolError> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| server.call(call))).unwrap_or_else(
-        |_| {
-            Err(ToolError::new(
-                ErrorCode::Internal,
-                "the tool failed unexpectedly",
-                "report with feedback; the server is still running",
-            ))
-        },
-    )
+fn guarded_call(
+    server: &mut Server,
+    tool: Option<Tool>,
+    call: ToolCall,
+) -> Result<ToolOutput, ToolError> {
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        #[cfg(test)]
+        feedback::maybe_panic();
+        server.call(call)
+    }))
+    .unwrap_or_else(|_| {
+        Err(ToolError::new(
+            ErrorCode::Internal,
+            "the tool failed unexpectedly",
+            "it is recorded in the feedback list; add details with feedback, the server is still running",
+        ))
+    });
+    // an internal error is our fault: it is recorded without anyone asking
+    if let (Some(tool), Err(error)) = (tool, &outcome)
+        && error.code == ErrorCode::Internal
+    {
+        server.feedback.record_internal(tool, error);
+    }
+    outcome
 }
 
 /// Handles one line of input; returns the reply line, or `None` for notifications and blanks.
@@ -1373,7 +1483,7 @@ fn handle(server: &mut Server, line: &str, defer: bool) -> Option<String> {
                     Err(error) => return Some(result_reply(id, tool_result(Err(error)))),
                 }
             }
-            tool_result(guarded_call(server, call))
+            tool_result(guarded_call(server, Tool::from_name(&params.name), call))
         }
     };
     Some(result_reply(id, result))

@@ -404,16 +404,15 @@ impl Server {
             job.started_ms = Some(now);
         }
         let Some(mut work) = job.work.take() else {
-            Jobs::end(
-                job,
-                JobState::Failed,
-                Outcome::Error(internal("the job lost its work")),
-                now,
-            );
+            let error = internal("the job lost its work");
+            self.feedback.record_internal(job.tool, &error);
+            Jobs::end(job, JobState::Failed, Outcome::Error(error), now);
             return true;
         };
         let session = &mut self.session;
         let step = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            #[cfg(test)]
+            crate::feedback::maybe_panic();
             step_work(session, &mut work)
         }));
         let now = clock.now_ms();
@@ -436,6 +435,12 @@ impl Server {
                     now,
                 );
             }
+        }
+        // an internal failure is our fault: it is recorded without anyone asking
+        if let Some(Outcome::Error(error)) = &job.outcome
+            && error.code == ErrorCode::Internal
+        {
+            self.feedback.record_internal(job.tool, error);
         }
         job.step = if job.state == JobState::Done {
             job.steps
