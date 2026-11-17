@@ -1,5 +1,4 @@
-| Görünüm uyumu (Python'a): pencere açmadan PNG üretimi (`screens.rs`, `Headless`), Print penceresi alanları yan yana, menü etiket/kısayolları (Ctrl+F4, Find…, Find Next/Previous) | `e382ca5`, `f13e78e`, `8c5d30a`, `6b35124`, `9004461` | fmt + clippy + tüm testler temiz (2026-11-17); `Derle.bat` çıktısı alınamadı, gözle denenmedi |
-# DURUM — nerede kaldık (2026-11-14)
+# DURUM — nerede kaldık (2026-11-17)
 
 **Yeni oturuma yazılacak tek cümle:** «`docs/DURUM.md`'yi oku ve "Sıradaki adımlar"daki ilk
 bitmemiş işten devam et.» `.claude/CLAUDE.md` `AGENTS.md`'yi kendiliğinden yükler.
@@ -60,6 +59,7 @@ durumda teslim et"); `slint-gecis` = Slint + egui yan yana, `slint-yakinlik` —
 | Avare AV-9, 10, 11, 13–17: yazdırma, ayar, tek sayfa, piksel, görünüm, şerit betikleri; 3 küçük uyum düzeltmesi (dizi olmayan `/Annots`, küçük resimde yarım piksel, tutamaç arama sırası) | 2026-10-26 | 19 betiğin hepsi `exit=0` (`tools/README.md`) |
 | Print önizlemesi Foxit'e yakın: büyük alan, ölçü okları + 210/297 yazıları, gölge + noktalı basılabilir alan, ikonlu `1 of 2` gezinme, `Units: mm`; formda grup kutuları (`Frame`, `frame_groups`) | 2026-10-27 | `Derle.bat` + pencerede |
 | Düşman girdi: `tests/hostile.rs` (sabit tohumlu bozma, 6 okuyucu); iki gerçek hata: `bfrange` ve `/W` aralığı milyarlarca kayıt üretiyordu, `/W` ve `/Differences` taşıyordu | 2026-11-14 | `Derle.bat`; 200 bin tur de temiz |
+| Görünüm uyumu (Python'a): pencere açmadan PNG üretimi (`screens.rs`, `Headless`), ana pencere (özellik başlığı, Filter düğmesi, zoom kutusu), Print penceresi, sayfa diyalogları/Import/About/Unsaved/Shift+Tab | `e382ca5`…`9004461`, `b1ba14d`, `d8d8bbf`, `f90f8a9`, `5a5dffe` | `Derle.bat --qe` temiz; pencerede denendi (2026-11-17): ana pencere, Filter menüsü, Print, Delete Pages, Unsaved, Shift+Tab |
 
 ## Sıradaki adımlar
 
@@ -70,18 +70,15 @@ kipi + bütün menüler, bağlam menüleri ve diyaloglar). Test PDF'i kodla üre
 Görüntüler Qt `QWidget.grab()` ile pencere açılmadan alındı (fare/klavye kullanılmaz). Dosya, renk ve
 sayfa ayarı diyalogları Windows'un kendisidir: Qt sürümü çizildi / sayfa ayarı yok.
 
-1. **Rust görüntüleri pencere açmadan üretiliyor** (`crates/pdftouch-app/tests/screens.rs`, `slintapp::Headless`; çıktı `$PDFTOUCH_SHOTS` ya da `target/tmp/rust-ekran`). Şimdilik ana pencere (view/edit) ve 11 diyalog var (Settings/GoToPage Python'dan bilinçli farklı: kart + ek ayarlar, sayfa kutusuna odak); menü `Headless::open_menu` ile açılıyor (`edit_menu_File.png`), ama başsız çizimde Slint'in kendi açılır menüsü çıkıyor (`&&`, kısayol satır sonuna hizalı değil); gerçek Windows menüsü başka görünür, bu yüzden menüde piksel karşılaştırması güvenilmez, içerik (sıra, ikon, kısayol metni) karşılaştırılır; 2026-11-17: Close kısayolu Python gibi Ctrl+F4 (Ctrl+W de çalışır). Python adlarıyla aynı dosya adları.
-2. **Yan yana karşılaştır, fark listesi çıkar:** Print penceresi (alan yerleşimi, Status/Type satırları,
-   grup kutuları, `Document:`/`Paper:` satırları, ölçü okları, gezinme), sonra menüler (sıra, ikon,
-   kısayol yazısı, ayırıcı), sonra diğer diyaloglar. Fark ölçütü: yerleşim ve boyut sapması en çok %5.
-   **Ana pencere fark listesi (2026-11-17) kapandı:** özellik listesinde `Property | Value` başlığı, ikinci araç satırı sonunda Filter (huni) düğmesi (Filter menüsünü açar; ikon `filter`), yakınlaştırma kutusu uygulanan fit'in adını gösterir (`Fit Width`/`Fit Page`; yeni belge Rust'ta genişliğe oturur, Python'da sayfaya: bilinçli kalan fark). `Editing: Off` satırı zaten var, yalnızca sayfa düzenlenemezken çıkar (Python gibi). Rust'ta fazladan: arama düğmeleri ve `(Enter: next)` ipucu (kullanıcı isteğiyle).
-3. **Print penceresi** (2026-11-17: alanlar yan yana, Status/Type satırları (`winprint::printer_info`), kutu kenarları kesintisiz, Print What kutu dışında). 2026-11-17: `Pages from` radyosu From/To kutularıyla aynı satırda, etiket sütunu sıkı, kaydırma/düzenleme kutuları Python gibi geniş, oklar ve Print düğmesi gri, grup başlıkları normal ağırlık. Kalan: ana pencere koyu perde altında (başsız çizim kaynaklı olabilir, dokunulmadı).
+1. **Bitti (2026-11-17):** Rust görüntüleri pencere açmadan üretiliyor (`tests/screens.rs`, `slintapp::Headless`; çıktı `$PDFTOUCH_SHOTS` ya da `target/tmp/rust-ekran`). Başsız çizimde menü Slint'in kendi açılır menüsüdür (gerçek Windows menüsü başka görünür), bu yüzden menüde içerik (sıra, ikon, kısayol) karşılaştırılır, piksel değil.
+2. **Bitti (2026-11-17):** ana pencere (`Property | Value` başlığı, Filter düğmesi, zoom kutusu `Fit Width`/`Fit Page`; yeni belge Rust'ta genişliğe oturur, Python'da sayfaya: **kullanıcı kararı bekliyor**) ve Print penceresi Python'a yaklaştırıldı. Rust'ta fazladan: arama düğmeleri ve `(Enter: next)` ipucu (kullanıcı isteğiyle).
+3. **Print penceresi — kalan:** (a) pencere 1045 px yüksekken bile `Print What` satırı altta yarım kesik ve diyalogda kaydırma çubuğu var (2026-11-17 pencerede görüldü; Python'da hepsi sığıyor); (b) ana pencere koyu perde altında (başsız çizim kaynaklı olabilir, dokunulmadı).
 4. **Menü davranışı:** menü açıkken başka başlığın üstüne gelince o menü açılsın (Windows gibi); Open
    okunun Recent Files listesi fareyle üstünde durunca hemen açılsın. İlk deneme (`10b56db`, geri
    alındı `b3d0bf5`) menü Esc ile kapanınca durumu bilemiyordu; Slint `ContextMenuArea`'nın kapanma
    bildirimi yok. Başka yol: menüyü kendi `PopupWindow`'umuzla çizmek. Kullanıcı onayıyla.
-5. **Diğer diyaloglar ve menüler (2026-11-17, büyük farklar kapandı):** sayfa kutusu iki sütun (`Left margin | Width`, `points`), grup kutuları (Insert/Layout/Delete/Rotate/Export/Import), `Pages:` radyosu kutusuyla aynı satırda, dar açılır kutular (Orientation, Page Rotate), Export notu kutu dışında, Import Python gibi (Position/File/Page Range solda, önizleme sağda), About kısa (yalnızca ikon atfı + PDFium), Unsaved `Save the changes to "a.pdf"?` + `Discard` + pencere grisi, Password `... Password:`, Add Text `From file…` aynı satırda, Previous Object `Shift+Tab`, Shortcuts'a sürükle/çift tık/dosya bırak satırları; `screens.rs` 2 sayfalık örnek + Export/Import/Unsaved görüntüleri. **Kalan (bilinçli ya da küçük):** Shortcuts Python'un 2 sütunlu mouse tablosu değil, Action listesinden üretilen uzun liste; menülerde Python'daki View > Toolbars alt menüsü yok (araç çubuğu gizleme yok), Window menüsünde ek Next/Previous Document var; New diyaloğu yok (yukarıdaki sapma); Print progress `Sheet n of m` (Python `30%`); Import önizlemesi Python'dan küçük; diyaloglar pencere içi kaplama (sapma 14); Add Text / Password / PrintProgress / renk diyalogları başsız görüntüde alınmadı (kod karşılaştırıldı). Menü içeriği (sıra, ikon, kısayol, ayırıcı) Python'la aynı, yukarıdakiler hariç.
-6. Pencerede (gözle) deneme, `Derle.bat` temiz, commit.
+5. **Diğer diyaloglar ve menüler:** büyük farklar kapandı (2026-11-17, `5a5dffe`). **Kalan (bilinçli ya da küçük):** Shortcuts Python'un 2 sütunlu mouse tablosu değil, Action listesinden üretilen uzun liste; View > Toolbars alt menüsü yok; Window menüsünde ek Next/Previous Document var; New diyaloğu yok (Küçük sapmalar); Print progress `Sheet n of m` (Python `30%`); Import önizlemesi Python'dan küçük; Add Text / Password / PrintProgress / renk diyalogları başsız görüntüde alınmadı (kod karşılaştırıldı).
+6. **Bitti (2026-11-17):** `Derle.bat --qe` temiz; pencerede denendi: açılış (View kipi, `Fit Width`), Edit kipi (`Property | Value`), Filter düğmesi menüyü açıyor (açılır pencere `PrintWindow`'da siyah çıkar, içeriği görülemedi), Print (Status/Type, Pages from, gri oklar, önizleme), Delete Pages, Unsaved (`Save`/`Discard`/`Cancel`), Shift+Tab Previous Object (ilk nesneden sona sarar). Denenmedi: Import, Add Text, Password, About, Shortcuts.
 
 Eskiden kalan, bekleyen:
 - "Gözle denenmedi" listesindeki parçalar kullanıcı kullandıkça kapanır.
@@ -215,6 +212,7 @@ göstergedir. Ölçüm 2026-10-26, S7 sonrası (yalnızca Slint):
   (pahalı kısım `main.slint`'ten üretilen kod).
 - Bellek: boş pencere ~32 MB, 12 sayfalık belgeyle ~42 MB (çalışma kümesi).
 - **Görünüm uyumu işi (2026-11-17):** app `src/` 16659, `.slint` 3375, `tests/` 6252 satır (`wc -l`); işin kendisi ~+250 satır (`Headless`, `screens.rs`, form satırları). Print penceresi 22 alan satırından ~14 satıra indi.
+- **Görünüm uyumu oturumu (2026-11-17):** 4 ajan + ana oturum, `git diff --shortstat c7cdec2 HEAD`: 15 dosya, +453 / −129 satır (net ~+324). Ajan süreleri kabaca: ajan 1 ~15 dk duvar (~25 dk ajan süresi), ajan 2 ~37 dk, ajan 3 ~1,5 sa, ana oturum (doğrulama + DURUM) ~35 dk, bunun ~10 dk'sı `Derle.bat` (tam derleme). Sonrası: app `src/` 16.874, `.slint` 3.452, `tests/` 6.286 satır.
 - **Gözlem:** Rust'ta çekirdek ucuz ve doğrulanabilir; pahalı kalem arayüz (egui'de her şey elle
   kurulur). B4+B7 app'e ~2.700 satır, B3 ~1.050, B6 ~1.500 satır `src/` ekledi.
 
