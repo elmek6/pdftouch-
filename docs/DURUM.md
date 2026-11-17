@@ -83,7 +83,7 @@ sayfa ayarı diyalogları Windows'un kendisidir: Qt sürümü çizildi / sayfa a
 Eskiden kalan, bekleyen:
 - "Gözle denenmedi" listesindeki parçalar kullanıcı kullandıkça kapanır.
 - Eski yedek dallar (`slint-gecis`, `slint-yakinlik`, `s7-egui-sil`) silinmesi kullanıcı kararı.
-6. **MCP sunucusu (2026-11-17):** plan `docs/MCP.md`'de. M1 bitti (M1): `pdftouch-mcp` (L4, serde/serde_json), stdio JSON-RPC, `initialize`/`tools/list`/`tools/call`/`ping`, `help`, `status`, tipli hata. Sıradaki: M2 salt okuma.
+6. **MCP sunucusu (2026-11-17):** plan `docs/MCP.md`'de. M1 bitti (45391a7): `pdftouch-mcp` (L4, serde/serde_json), stdio JSON-RPC, `initialize`/`tools/list`/`tools/call`/`ping`, `help`, `status`, tipli hata. Sıradaki: M2 salt okuma.
 
 ## Açık kalemler
 
