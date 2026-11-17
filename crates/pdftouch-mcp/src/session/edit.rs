@@ -38,10 +38,10 @@ const MAX_COORD: f64 = 1.0e7;
 const MAX_PAGE_PT: f64 = 14_400.0;
 
 /// What `history` tells about one document: one label per step of the undo stack.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct Journal {
-    done: Vec<String>,
-    undone: Vec<String>,
+    pub(super) done: Vec<String>,
+    pub(super) undone: Vec<String>,
 }
 
 // ------------------------------------------------------------------ errors
@@ -481,22 +481,26 @@ impl Session {
         Ok(font)
     }
 
-    /// The file of an installed font by its name, the way the Add Text window lists them.
+    /// The file of an installed font by its name, the way the Add Text window lists them. The
+    /// font folder is read once per session.
     fn installed_font(&self, name: &str) -> Result<std::path::PathBuf, ToolError> {
         let wanted = name.trim().to_lowercase();
-        let folder = std::env::var_os("WINDIR")
-            .map_or_else(
-                || std::path::PathBuf::from("C:\\Windows"),
-                std::path::PathBuf::from,
-            )
-            .join("Fonts");
-        let found = truetype::scan_folder(&folder).into_iter().find(|face| {
+        let installed = self.installed_fonts.get_or_init(|| {
+            let folder = std::env::var_os("WINDIR")
+                .map_or_else(
+                    || std::path::PathBuf::from("C:\\Windows"),
+                    std::path::PathBuf::from,
+                )
+                .join("Fonts");
+            truetype::scan_folder(&folder)
+        });
+        let found = installed.iter().find(|face| {
             face.label().to_lowercase() == wanted
                 || (face.family.to_lowercase() == wanted
                     && face.style.eq_ignore_ascii_case("regular"))
         });
         match found {
-            Some(face) => Ok(face.path),
+            Some(face) => Ok(face.path.clone()),
             None => Err(ToolError::new(
                 ErrorCode::NotFound,
                 format!(

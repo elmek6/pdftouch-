@@ -7,8 +7,9 @@
 use std::ffi::OsString;
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
+use std::sync::mpsc::{self, TryRecvError};
 
-use pdftouch_mcp::{Config, Server, handle_line};
+use pdftouch_mcp::{Config, Server, handle_line_deferred, pump};
 
 const USAGE: &str = "usage: pdftouch-mcp [--root <folder>]... [--redact] [--allow-write]";
 
@@ -50,16 +51,42 @@ fn main() {
         }
     };
     let mut server = Server::with_config(config);
-    let stdin = std::io::stdin();
+    // stdin is read on a thread of its own that passes only lines; the documents stay on this
+    // thread (they are not Send), and jobs move on whenever no line is waiting
+    let (lines, incoming) = mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines() {
+            // a line that is not UTF-8 cannot be read; stop on a closed or broken stdin
+            let Ok(line) = line else { break };
+            if lines.send(line).is_err() {
+                break;
+            }
+        }
+    });
     let stdout = std::io::stdout();
     let mut out = stdout.lock();
-    for line in stdin.lock().lines() {
-        // A line that is not UTF-8 cannot be read; stop on a closed or broken stdin.
-        let Ok(line) = line else { break };
-        if let Some(reply) = handle_line(&mut server, &line)
-            && (writeln!(out, "{reply}").is_err() || out.flush().is_err())
-        {
-            break;
+    loop {
+        let line = if server.has_work() {
+            match incoming.try_recv() {
+                Ok(line) => Some(line),
+                Err(TryRecvError::Empty) => None,
+                Err(TryRecvError::Disconnected) => break,
+            }
+        } else {
+            match incoming.recv() {
+                Ok(line) => Some(line),
+                Err(_) => break,
+            }
+        };
+        let mut replies = Vec::new();
+        if let Some(line) = line {
+            replies.extend(handle_line_deferred(&mut server, &line));
+        }
+        replies.extend(pump(&mut server));
+        for reply in replies {
+            if writeln!(out, "{reply}").is_err() || out.flush().is_err() {
+                return;
+            }
         }
     }
 }

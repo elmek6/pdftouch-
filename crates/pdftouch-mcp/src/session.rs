@@ -5,8 +5,11 @@
 //! same PDFium viewer the window program uses, so object order and the "editable" judgement are
 //! the program's own (invariants 1 and 4).
 
+mod batch;
 mod edit;
 mod files;
+
+pub(crate) use batch::BatchRun;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -97,6 +100,8 @@ pub struct Session {
     docs: BTreeMap<u64, Document<Render>>,
     journals: BTreeMap<u64, edit::Journal>,
     next_doc: u64,
+    /// The fonts of the Windows font folder, read once when `add_text` first needs them.
+    installed_fonts: std::cell::OnceCell<Vec<pdftouch_core::truetype::FaceInfo>>,
 }
 
 impl Default for Session {
@@ -320,6 +325,7 @@ impl Session {
             docs: BTreeMap::new(),
             journals: BTreeMap::new(),
             next_doc: 1,
+            installed_fonts: std::cell::OnceCell::new(),
         }
     }
 
@@ -768,6 +774,58 @@ impl Session {
         let page = page_index(args.page, doc.page_count())?;
         let (png, meta) = render_png(doc, page, wanted, cap)?;
         picture(png, &meta)
+    }
+
+    /// The checks of `render_pages`, done before its job starts: the document, the pages
+    /// (indices inside, in the order asked), the scale and the renderer.
+    pub(crate) fn check_render_pages(
+        &mut self,
+        doc_id: u64,
+        pages: &[u64],
+        scale: Option<f64>,
+    ) -> Result<(Vec<usize>, f64), ToolError> {
+        let scale = check_scale(scale, DEFAULT_PAGE_SCALE)?;
+        let doc = self.doc_mut(doc_id)?;
+        if pages.is_empty() {
+            return Err(ToolError::new(
+                ErrorCode::InvalidArgument,
+                "pages is empty",
+                "give at least one page",
+            ));
+        }
+        let count = doc.page_count();
+        let pages = pages
+            .iter()
+            .map(|page| page_index(*page, count))
+            .collect::<Result<Vec<usize>, _>>()?;
+        if doc.viewer_mut().pdfium().is_none() {
+            return Err(unavailable());
+        }
+        Ok((pages, scale))
+    }
+
+    /// One page of `render_pages`: the PNG and what it shows.
+    pub(crate) fn render_one(
+        &mut self,
+        doc_id: u64,
+        page: usize,
+        scale: f64,
+    ) -> Result<(Vec<u8>, Value), ToolError> {
+        let doc = self.doc_mut(doc_id)?;
+        if page >= doc.page_count() {
+            return Err(ToolError::new(
+                ErrorCode::NotFound,
+                format!("page {} is gone", page_number(page)),
+                "the document changed; ask again",
+            ));
+        }
+        let (png, mut meta) = render_png(doc, page, scale, MAX_RENDER_PX)?;
+        meta.region = None;
+        let mut value = serde_json::to_value(&meta).map_err(|error| internal(error.to_string()))?;
+        if let Some(fields) = value.as_object_mut() {
+            fields.insert("page".to_owned(), Value::from(page_number(page)));
+        }
+        Ok((png, value))
     }
 
     /// `render_object`: the object alone on a see-through ground, cut to its box.

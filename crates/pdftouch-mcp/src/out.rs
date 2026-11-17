@@ -344,3 +344,59 @@ pub struct History {
     /// What `redo` can do again, the next one first.
     pub redo: Vec<HistoryStep>,
 }
+
+/// The answer of a tool that started a job: only its id.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct JobStarted {
+    /// The job id; ask `status(job)` or `wait(job)`.
+    pub job: u64,
+}
+
+/// One job in `status()`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct JobRow {
+    /// The job id.
+    pub job: u64,
+    /// The tool that started it.
+    pub tool: crate::Tool,
+    /// Where it is.
+    pub state: crate::JobState,
+    /// 0 to 1.
+    pub progress: f64,
+}
+
+/// `status(job)` and `wait(job)`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct JobDetail {
+    /// The job id.
+    pub job: u64,
+    /// The tool that started it.
+    pub tool: crate::Tool,
+    /// Where it is.
+    pub state: crate::JobState,
+    /// 0 to 1.
+    pub progress: f64,
+    /// Steps done.
+    pub step: usize,
+    /// Steps in all.
+    pub steps: usize,
+    /// About how long the rest takes, once a step is done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eta_ms: Option<u64>,
+    /// For `failed`: what went wrong.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<crate::ToolError>,
+    /// For `done`: the answer of the tool (pictures follow as images).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<serde_json::Value>,
+}
+
+/// The answer of `batch`: what each step gave, nothing more.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BatchDone {
+    /// The new data of every step, in order.
+    pub steps: Vec<serde_json::Value>,
+    /// Everything was tried and taken back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dry_run: bool,
+}

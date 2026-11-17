@@ -141,8 +141,11 @@ impl Session {
         Ok(ToolOutput::Empty)
     }
 
-    /// `export_pages`: some pages to a new file; the document does not change.
-    pub fn export_pages(&mut self, args: ExportArgs) -> Result<ToolOutput, ToolError> {
+    /// The checks of `export_pages`: the target file and the pages (sorted, distinct).
+    pub(crate) fn check_export(
+        &mut self,
+        args: &ExportArgs,
+    ) -> Result<(PathBuf, Vec<usize>), ToolError> {
         self.writing_allowed()?;
         let (target, exists) = self.resolve_target(&args.path)?;
         Self::check_overwrite(exists, args.overwrite, &args.path)?;
@@ -155,7 +158,14 @@ impl Session {
                 "choose another name, or use save",
             ));
         }
-        doc.extract_pages(&pages, &target)
+        Ok((target, pages))
+    }
+
+    /// `export_pages`: some pages to a new file; the document does not change.
+    pub fn export_pages(&mut self, args: ExportArgs) -> Result<ToolOutput, ToolError> {
+        let (target, pages) = self.check_export(&args)?;
+        self.doc_mut(args.doc)?
+            .extract_pages(&pages, &target)
             .map_err(|error| file_error(&error))?;
         Ok(ToolOutput::Empty)
     }

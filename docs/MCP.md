@@ -1,6 +1,6 @@
 # PDF Touch+ MCP — kurallar ve plan
 
-Durum: **M1, M2, M3 bitti** (2026-11-17): `crates/pdftouch-mcp` iskeleti, salt okuma ve düzenleme araçları. Kurallar kullanıcıyla birlikte belirlendi; değişikliği kullanıcı onaylar.
+Durum: **M1–M4 bitti** (2026-11-17): `crates/pdftouch-mcp` iskeleti, salt okuma, düzenleme araçları, iş kuyruğu ve `batch`. Kurallar kullanıcıyla birlikte belirlendi; değişikliği kullanıcı onaylar.
 Bu belge iki kitleye yazıldı: (1) sunucuyu yazacak geliştirici/ajan, (2) bölüm 2'deki **Instruction** metni
 sunucunun kendini tanıtırken yapay zekaya verdiği metindir (İngilizce, olduğu gibi gönderilir).
 
@@ -157,6 +157,12 @@ imleci oynamaz). Her girdiden sonra `screenshot` ile sonuç görülebilir.
 - `JobState` = `queued | running | done | failed | cancelled`. `done` sonucu, `failed` hata nesnesini taşır.
   Sonuç 10 dk ya da 32 iş tutulur, sonra `job_expired`.
 - Bir belgede iş sürerken o belgeye yazan çağrı `busy` (retryable) alır; okuma serbesttir.
+- **İş parçacığı modeli (M4 kararı):** belge PDFium tutamaçları ve `Rc` taşıdığı için `Send` değil; işler
+  ayrı iş parçacığında değil, sunucunun kendi iş parçacığında **adım adım** (bir sayfa / bir batch adımı)
+  ilerler: stdin ayrı bir iş parçacığında yalnızca satırları taşır, ana döngü girdi yokken adım atar,
+  `wait` ise döngüde bekletilir (park) ve iş bitince/süre dolunca cevaplanır; `status` hep hemen döner.
+- `batch` adımlarında `doc` yazılmaz; nesne adresi batch **öncesindeki** `page_version`'ı kullanır (batch
+  sayfa işlemi gelene kadar onu güncel sürüme çevirir), indeksler önceki adımlardan sonraki hâle göredir.
 - `status()` (iş vermeden) `waiting_for` alanıyla neyi beklediğini söyler: `nothing | job | user`
   (canlı kipte kullanıcı açık bir diyalogdaysa). Yapay zeka böylece "neden cevap yok" sorusunu sormaz.
 
@@ -190,7 +196,7 @@ file_exists, pdf_error, font_missing_glyph, limit_exceeded, unavailable, job_exp
 | M1 | İskele: `pdftouch-mcp` crate, stdio JSON-RPC, `initialize` + `help` + `status`, hata biçimi, katman testi | MCP istemcisinden `help` cevabı |
 | M2 | Salt okuma: `open/list/document_info/list_objects/get_object/find_text/render_page/render_object` | bitti (18f8d9c): nesne sırası yorumlayıcıyla aynı (test); Python karşılaştırması M3'te |
 | M3 | Düzenleme + `stale` + `dry_run` + `undo/redo/save/save_as` | bitti (65df009): her araç için test (`tests/edit.rs`); tek noktalı yol ve sıra değişmezleri yeniden doğrulandı; `--allow-write` yoksa `denied_by_user` |
-| M4 | İş kuyruğu: `[async]` araçlar, `wait/cancel`, `batch` atomik | uzun iş testinde `status` ilerleme veriyor |
+| M4 | İş kuyruğu: `[async]` araçlar, `wait/cancel`, `batch` atomik | bitti (COMMIT): `tests/jobs.rs`; `status` ilerleme/eta veriyor, batch tek undo adımı |
 | M5 | Feedback + `docs/mcp-todo.md` + `internal` hatası otomatik kayıt | tekrar eden kayıt sayaç artırıyor |
 | M6 | Canlı kip: named pipe, `run_action`, `screenshot`, sanal fare/klavye, `ui_state`, onay diyaloğu, ortak undo (`by`) | pencerede denendi; ajan değişikliği Ctrl+Z ile geri alınıyor |
 | M7 | Ölçüm: satır/süre `DURUM.md > Maliyet` | — |

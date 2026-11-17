@@ -823,3 +823,48 @@ fn bytes_that_are_not_a_clip_are_refused_and_never_crash() {
         let _ = clip_from_bytes(&workspace, &good[..cut]); // an error or a clip, not a panic
     }
 }
+
+#[test]
+fn a_kept_trial_is_one_undo_step() {
+    let (_workspace, mut document) = open(&file_of(3));
+    let page1 = content(&mut document, 1);
+    let style = |width: f64| PathStyle {
+        line_width: Some(width),
+        ..PathStyle::default()
+    };
+    // all on one page: stays a page step, the epoch does not move
+    let trial = document.begin_trial().expect("trial");
+    for width in [2.0, 3.0, 4.0] {
+        document
+            .edit(1, |editor| editor.set_path_style(0, &style(width)))
+            .expect("edits");
+    }
+    let epoch = document.epoch();
+    assert!(document.keep_trial(trial).expect("kept"));
+    assert_eq!(document.undo_depth(), 1);
+    assert_eq!(document.epoch(), epoch);
+    document.undo().expect("undo");
+    assert_eq!(content(&mut document, 1), page1);
+    assert!(!document.can_undo());
+    document.redo().expect("redo");
+    assert_ne!(content(&mut document, 1), page1);
+    document.undo().expect("undo");
+
+    // a page edit and a page operation: one file step
+    let trial = document.begin_trial().expect("trial");
+    document
+        .edit(0, |editor| editor.set_path_style(0, &style(5.0)))
+        .expect("edits");
+    document.rotate_pages(&[2], 90).expect("turns");
+    let epoch = document.epoch();
+    assert!(document.keep_trial(trial).expect("kept"));
+    assert_eq!(document.undo_depth(), 1);
+    assert!(document.epoch() > epoch);
+    document.undo().expect("undo");
+    assert_eq!(rotation(&document, 2), 0);
+    assert_eq!(content(&mut document, 1), page1);
+
+    // nothing done: no step
+    let trial = document.begin_trial().expect("trial");
+    assert!(!document.keep_trial(trial).expect("kept"));
+}

@@ -706,6 +706,172 @@ pub struct ExportArgs {
     pub overwrite: bool,
 }
 
+/// Arguments of `wait`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WaitArgs {
+    /// The job id.
+    pub job: u64,
+    /// How long to wait at most, in milliseconds (at most [`MAX_WAIT_MS`]).
+    #[serde(default)]
+    pub timeout_ms: Option<u64>,
+}
+
+/// Arguments of `cancel`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JobArgs {
+    /// The job id.
+    pub job: u64,
+}
+
+/// Arguments of `render_pages`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenderPagesArgs {
+    /// The document id.
+    pub doc: u64,
+    /// Pages, counted from 1.
+    pub pages: Vec<u64>,
+    /// Pixels per point.
+    #[serde(default)]
+    pub scale: Option<f64>,
+}
+
+/// `wait` waits at most this long.
+pub const MAX_WAIT_MS: u64 = 60_000;
+/// `wait` without `timeout_ms` waits this long.
+pub const DEFAULT_WAIT_MS: u64 = 30_000;
+/// A batch has at most this many steps (principle 3).
+pub const MAX_BATCH_STEPS: usize = 1000;
+
+/// One step of `batch` as it arrives: a tool name and its arguments.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawStep {
+    tool: String,
+    #[serde(default)]
+    args: Option<Value>,
+}
+
+/// Arguments of `batch` as they arrive.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawBatch {
+    doc: u64,
+    steps: Vec<RawStep>,
+    #[serde(default)]
+    dry_run: bool,
+}
+
+/// `batch`: the steps, each already a typed editing call on the same document.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BatchCall {
+    /// The document id.
+    pub doc: u64,
+    /// The steps, in order.
+    pub steps: Vec<ToolCall>,
+    /// Do it all, answer, take it all back.
+    pub dry_run: bool,
+}
+
+/// The tools that may be a step of `batch`: the editing tools; nothing that writes files,
+/// opens or closes documents, undoes, waits, or is a batch itself.
+pub const BATCH_TOOLS: &[Tool] = &[
+    Tool::EditText,
+    Tool::MoveObject,
+    Tool::SetStyle,
+    Tool::SetOpacity,
+    Tool::DeleteObject,
+    Tool::AddText,
+    Tool::AddLine,
+    Tool::AddRectangle,
+    Tool::AddImage,
+    Tool::InsertPages,
+    Tool::ImportPages,
+    Tool::DeletePages,
+    Tool::DuplicatePage,
+    Tool::MovePage,
+    Tool::RotatePages,
+    Tool::PageSetup,
+    Tool::Layout,
+    Tool::SetInfo,
+];
+
+impl BatchCall {
+    fn parse(arguments: Value) -> Result<BatchCall, ToolError> {
+        let raw: RawBatch = args(Tool::Batch, arguments)?;
+        if raw.steps.is_empty() {
+            return Err(ToolError::new(
+                ErrorCode::InvalidArgument,
+                "steps is empty",
+                "give at least one step {tool, args}",
+            ));
+        }
+        if raw.steps.len() > MAX_BATCH_STEPS {
+            return Err(ToolError::new(
+                ErrorCode::LimitExceeded,
+                format!(
+                    "{} steps; a batch has at most {MAX_BATCH_STEPS}",
+                    raw.steps.len()
+                ),
+                "split the work into several batches",
+            ));
+        }
+        let mut steps = Vec::with_capacity(raw.steps.len());
+        for (number, step) in (1..).zip(raw.steps) {
+            let at = |error: ToolError| error.at_step(number);
+            let tool = Tool::from_name(&step.tool)
+                .filter(|tool| BATCH_TOOLS.contains(tool))
+                .ok_or_else(|| {
+                    at(ToolError::new(
+                        ErrorCode::InvalidArgument,
+                        format!("step {number}: {:?} cannot be a step of a batch", step.tool),
+                        "only editing tools (objects, pages, set_info) can be steps; save, export, open, close, undo, batch and async tools cannot",
+                    ))
+                })?;
+            let mut arguments = step.args.unwrap_or_else(|| json!({}));
+            let Some(fields) = arguments.as_object_mut() else {
+                return Err(at(ToolError::new(
+                    ErrorCode::InvalidArgument,
+                    format!("step {number}: args must be an object"),
+                    "for example {\"tool\": \"delete_pages\", \"args\": {\"pages\": [2]}}",
+                )));
+            };
+            match fields.get("doc").map(Value::as_u64) {
+                None => {
+                    fields.insert("doc".to_owned(), json!(raw.doc));
+                }
+                Some(Some(doc)) if doc == raw.doc => {}
+                Some(_) => {
+                    return Err(at(ToolError::new(
+                        ErrorCode::InvalidArgument,
+                        format!("step {number}: every step works on doc {}", raw.doc),
+                        "leave doc out of the steps",
+                    )));
+                }
+            }
+            let call = ToolCall::parse_tool(tool, arguments).map_err(at)?;
+            if call
+                .trial()
+                .is_some_and(|trial| trial.dry_run || trial.render)
+            {
+                return Err(at(ToolError::new(
+                    ErrorCode::InvalidArgument,
+                    format!("step {number}: dry_run and render belong to the batch, not to a step"),
+                    "give dry_run: true to the batch itself",
+                )));
+            }
+            steps.push(call);
+        }
+        Ok(BatchCall {
+            doc: raw.doc,
+            steps,
+            dry_run: raw.dry_run,
+        })
+    }
+}
+
 /// A tool call, typed at the edge.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ToolCall {
@@ -719,6 +885,14 @@ pub enum ToolCall {
         /// One job, or the whole server.
         job: Option<u64>,
     },
+    /// `wait(job, timeout_ms?)`.
+    Wait(WaitArgs),
+    /// `cancel(job)`.
+    Cancel(JobArgs),
+    /// `render_pages`.
+    RenderPages(RenderPagesArgs),
+    /// `batch`.
+    Batch(BatchCall),
     /// `open_document`.
     OpenDocument(OpenArgs),
     /// `new_document`.
@@ -799,7 +973,10 @@ impl ToolCall {
                 "call tools/list or help()",
             )
         })?;
-        let arguments = arguments.unwrap_or_else(|| json!({}));
+        Self::parse_tool(tool, arguments.unwrap_or_else(|| json!({})))
+    }
+
+    fn parse_tool(tool: Tool, arguments: Value) -> Result<ToolCall, ToolError> {
         Ok(match tool {
             Tool::Help => ToolCall::Help {
                 topic: args::<HelpArgs>(tool, arguments)?.topic.unwrap_or_default(),
@@ -807,6 +984,10 @@ impl ToolCall {
             Tool::Status => ToolCall::Status {
                 job: args::<StatusArgs>(tool, arguments)?.job,
             },
+            Tool::Wait => ToolCall::Wait(args(tool, arguments)?),
+            Tool::Cancel => ToolCall::Cancel(args(tool, arguments)?),
+            Tool::RenderPages => ToolCall::RenderPages(args(tool, arguments)?),
+            Tool::Batch => ToolCall::Batch(BatchCall::parse(arguments)?),
             Tool::OpenDocument => ToolCall::OpenDocument(args(tool, arguments)?),
             Tool::NewDocument => ToolCall::NewDocument(args(tool, arguments)?),
             Tool::ListDocuments => {
@@ -844,6 +1025,67 @@ impl ToolCall {
             Tool::Save => ToolCall::Save(args(tool, arguments)?),
             Tool::SaveAs => ToolCall::SaveAs(args(tool, arguments)?),
             Tool::ExportPages => ToolCall::ExportPages(args(tool, arguments)?),
+        })
+    }
+}
+
+impl ToolCall {
+    /// The trial switches of an object tool; `None` for the others.
+    pub fn trial(&self) -> Option<TryOut> {
+        Some(match self {
+            Self::EditText(a) => a.trial(),
+            Self::MoveObject(a) => a.trial(),
+            Self::SetStyle(a) => a.trial(),
+            Self::SetOpacity(a) => a.trial(),
+            Self::DeleteObject(a) => a.trial(),
+            Self::AddText(a) => a.trial(),
+            Self::AddLine(a) => a.trial(),
+            Self::AddRectangle(a) => a.trial(),
+            Self::AddImage(a) => a.trial(),
+            _ => return None,
+        })
+    }
+
+    /// The object address of a tool that changes one object: document, page and the page
+    /// version, which a batch may bring up to date.
+    pub(crate) fn address_mut(&mut self) -> Option<(u64, u64, &mut u64)> {
+        Some(match self {
+            Self::EditText(a) => (a.doc, a.page, &mut a.page_version),
+            Self::MoveObject(a) => (a.doc, a.page, &mut a.page_version),
+            Self::SetStyle(a) => (a.doc, a.page, &mut a.page_version),
+            Self::SetOpacity(a) => (a.doc, a.page, &mut a.page_version),
+            Self::DeleteObject(a) => (a.doc, a.page, &mut a.page_version),
+            _ => return None,
+        })
+    }
+
+    /// The document this call changes (or closes), if any: such a call is `busy` while a
+    /// job works on that document.
+    pub fn writes_doc(&self) -> Option<u64> {
+        Some(match self {
+            Self::EditText(a) => a.doc,
+            Self::MoveObject(a) => a.doc,
+            Self::SetStyle(a) => a.doc,
+            Self::SetOpacity(a) => a.doc,
+            Self::DeleteObject(a) => a.doc,
+            Self::AddText(a) => a.doc,
+            Self::AddLine(a) => a.doc,
+            Self::AddRectangle(a) => a.doc,
+            Self::AddImage(a) => a.doc,
+            Self::InsertPages(a) => a.doc,
+            Self::ImportPages(a) => a.doc,
+            Self::DeletePages(a) => a.doc,
+            Self::DuplicatePage(a) => a.doc,
+            Self::MovePage(a) => a.doc,
+            Self::RotatePages(a) => a.doc,
+            Self::PageSetup(a) => a.doc,
+            Self::Layout(a) => a.doc,
+            Self::SetInfo(a) => a.doc,
+            Self::Undo(a) | Self::Redo(a) | Self::Save(a) => a.doc,
+            Self::SaveAs(a) => a.doc,
+            Self::CloseDocument(a) => a.doc,
+            Self::Batch(a) => a.doc,
+            _ => return None,
         })
     }
 }

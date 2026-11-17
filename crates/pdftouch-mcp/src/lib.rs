@@ -8,6 +8,7 @@
 
 mod args;
 mod image;
+mod jobs;
 mod out;
 mod render;
 mod session;
@@ -16,11 +17,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub use args::{
-    AddImageArgs, AddLineArgs, AddRectangleArgs, AddTextArgs, Address, AnchorName, CloseArgs,
-    DeleteObjectArgs, DocArgs, EditTextArgs, ExportArgs, FindArgs, ImportPagesArgs, InfoArgs,
-    InsertPagesArgs, KindName, LayoutArgs, ListObjectsArgs, MoveArgs, MovePageArgs, NewArgs,
-    OpacityArgs, OpenArgs, PageArgs, PageSetupArgs, PagesArgs, PointPt, RectPt, RenderObjectArgs,
-    RenderPageArgs, RotateArgs, SaveAsArgs, SetInfoArgs, SizeName, StyleArgs, ToolCall, TryOut,
+    AddImageArgs, AddLineArgs, AddRectangleArgs, AddTextArgs, Address, AnchorName, BATCH_TOOLS,
+    BatchCall, CloseArgs, DEFAULT_WAIT_MS, DeleteObjectArgs, DocArgs, EditTextArgs, ExportArgs,
+    FindArgs, ImportPagesArgs, InfoArgs, InsertPagesArgs, JobArgs, KindName, LayoutArgs,
+    ListObjectsArgs, MAX_BATCH_STEPS, MAX_WAIT_MS, MoveArgs, MovePageArgs, NewArgs, OpacityArgs,
+    OpenArgs, PageArgs, PageSetupArgs, PagesArgs, PointPt, RectPt, RenderObjectArgs,
+    RenderPageArgs, RenderPagesArgs, RotateArgs, SaveAsArgs, SetInfoArgs, SizeName, StyleArgs,
+    ToolCall, TryOut, WaitArgs,
+};
+pub use jobs::{
+    ASYNC_BATCH_STEPS, ASYNC_EXPORT_PAGES, JOB_KEEP_MS, JobState, MAX_JOBS, MAX_RENDER_PAGES,
+    ManualClock,
 };
 pub use out::*;
 pub use session::{
@@ -110,6 +117,9 @@ pub struct ToolError {
     /// For `stale`: the version the page has now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current_page_version: Option<u64>,
+    /// For `batch`: the step (from 1) that failed; nothing of the batch was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<usize>,
 }
 
 impl ToolError {
@@ -124,7 +134,13 @@ impl ToolError {
             hint: hint.into(),
             retryable: false,
             current_page_version: None,
+            step: None,
         }
+    }
+
+    pub(crate) fn at_step(mut self, step: usize) -> Self {
+        self.step = Some(step);
+        self
     }
 
     pub(crate) fn retryable(mut self) -> Self {
@@ -146,6 +162,10 @@ pub enum Tool {
     Help,
     /// `status(job?)`.
     Status,
+    /// `wait(job, timeout_ms?)`.
+    Wait,
+    /// `cancel(job)`.
+    Cancel,
     /// `open_document(path, password?)`.
     OpenDocument,
     /// `new_document(size, pages)`.
@@ -166,6 +186,8 @@ pub enum Tool {
     RenderPage,
     /// `render_object(doc, page, page_version, index, scale?)`.
     RenderObject,
+    /// `render_pages(doc, pages, scale?)` (async).
+    RenderPages,
     /// `edit_text(address, text)`.
     EditText,
     /// `move_object(address, dx_pt, dy_pt | matrix)`.
@@ -214,6 +236,8 @@ pub enum Tool {
     SaveAs,
     /// `export_pages(doc, pages, path, overwrite?)`.
     ExportPages,
+    /// `batch(doc, steps, dry_run?)`.
+    Batch,
 }
 
 impl Tool {
@@ -221,6 +245,8 @@ impl Tool {
     pub const ALL: &[Tool] = &[
         Tool::Help,
         Tool::Status,
+        Tool::Wait,
+        Tool::Cancel,
         Tool::OpenDocument,
         Tool::NewDocument,
         Tool::ListDocuments,
@@ -231,6 +257,7 @@ impl Tool {
         Tool::FindText,
         Tool::RenderPage,
         Tool::RenderObject,
+        Tool::RenderPages,
         Tool::EditText,
         Tool::MoveObject,
         Tool::SetStyle,
@@ -255,6 +282,7 @@ impl Tool {
         Tool::Save,
         Tool::SaveAs,
         Tool::ExportPages,
+        Tool::Batch,
     ];
 
     /// The wire name.
@@ -262,6 +290,8 @@ impl Tool {
         match self {
             Self::Help => "help",
             Self::Status => "status",
+            Self::Wait => "wait",
+            Self::Cancel => "cancel",
             Self::OpenDocument => "open_document",
             Self::NewDocument => "new_document",
             Self::ListDocuments => "list_documents",
@@ -272,6 +302,7 @@ impl Tool {
             Self::FindText => "find_text",
             Self::RenderPage => "render_page",
             Self::RenderObject => "render_object",
+            Self::RenderPages => "render_pages",
             Self::EditText => "edit_text",
             Self::MoveObject => "move_object",
             Self::SetStyle => "set_style",
@@ -296,6 +327,7 @@ impl Tool {
             Self::Save => "save",
             Self::SaveAs => "save_as",
             Self::ExportPages => "export_pages",
+            Self::Batch => "batch",
         }
     }
 
@@ -306,7 +338,13 @@ impl Tool {
                 "Explain the server. topic: overview (default), addressing, files, async, errors, feedback."
             }
             Self::Status => {
-                "What the server is doing: busy flag, jobs, and what it waits for. With job: that job's state."
+                "What the server is doing: busy flag, jobs, and what it waits for. With job: that job's state, progress 0..1, step of steps, eta_ms, and its result (done) or error (failed). Always answers at once."
+            }
+            Self::Wait => {
+                "Wait until a job ends or timeout_ms passes (at most 60000, default 30000); answers like status(job), state tells which."
+            }
+            Self::Cancel => {
+                "Stop a job; a batch is taken back completely. Quiet; a job that already ended is left as it is."
             }
             Self::OpenDocument => {
                 "Open a PDF below a --root folder. Returns {doc, pages, read_only_pages[]} (pages from 1; read-only pages are shown blank and their objects cannot be addressed). Opening the same file again returns the same doc."
@@ -335,6 +373,9 @@ impl Tool {
             }
             Self::RenderObject => {
                 "Draw one object alone on a see-through ground as a PNG image, cut to its box. Same size limits as render_page. Needs a current page_version."
+            }
+            Self::RenderPages => {
+                "Draw several pages (from 1) as PNG images. Async: answers {job} at once; status/wait give the pictures when the job is done (all of them at most 8 MB, so use a small scale for many pages)."
             }
             Self::EditText => {
                 "Replace the text of one text object (address from list_objects). Font, size, colour and place stay; the font must have every new character (else font_missing_glyph). Returns {page_version}: the address is stale afterwards, list again. dry_run:true does it, answers and takes it back; render:true adds a PNG of the page after the change."
@@ -404,7 +445,10 @@ impl Tool {
                 "Write the document to a new file below a --root folder (.pdf); the document then belongs to that file. Needs --allow-write. An existing file needs overwrite:true, else file_exists."
             }
             Self::ExportPages => {
-                "Write pages (from 1) to a new PDF below a --root folder; the document does not change. Needs --allow-write. An existing file needs overwrite:true, else file_exists."
+                "Write pages (from 1) to a new PDF below a --root folder; the document does not change. Needs --allow-write. An existing file needs overwrite:true, else file_exists. More than 20 pages: async, answers {job}."
+            }
+            Self::Batch => {
+                "Run several editing steps [{tool, args}] on one document, all or nothing: if a step fails nothing is kept and the error carries step (from 1). One undo step afterwards. Steps leave doc out; object addresses use the page_version from before the batch (indices as they are after the earlier steps). Answers {steps:[new data of each step]}. dry_run:true does it all and takes it back. More than 50 steps: async, answers {job}."
             }
         }
     }
@@ -706,6 +750,56 @@ impl Tool {
                 "properties": {"job": {"type": "integer", "minimum": 0}},
                 "additionalProperties": false
             }),
+            Self::Wait => schema(
+                vec![
+                    ("job", json!({"type": "integer", "minimum": 1})),
+                    (
+                        "timeout_ms",
+                        json!({"type": "integer", "minimum": 0, "maximum": MAX_WAIT_MS}),
+                    ),
+                ],
+                &["job"],
+            ),
+            Self::Cancel => schema(
+                vec![("job", json!({"type": "integer", "minimum": 1}))],
+                &["job"],
+            ),
+            Self::RenderPages => schema(
+                vec![
+                    ("doc", doc.clone()),
+                    ("pages", pages_arg.clone()),
+                    ("scale", scale.clone()),
+                ],
+                &["doc", "pages"],
+            ),
+            Self::Batch => {
+                let tools: Vec<&str> = BATCH_TOOLS.iter().map(|tool| tool.name()).collect();
+                schema(
+                    vec![
+                        ("doc", doc.clone()),
+                        (
+                            "steps",
+                            json!({
+                                "type": "array", "minItems": 1, "maxItems": MAX_BATCH_STEPS,
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "tool": {"type": "string", "enum": tools},
+                                        "args": {"type": "object", "description": "the tool's arguments without doc"}
+                                    },
+                                    "required": ["tool"],
+                                    "additionalProperties": false
+                                }
+                            }),
+                        ),
+                        (
+                            "dry_run",
+                            json!({"type": "boolean", "description": "do it all, answer, take it all back"}),
+                        ),
+                    ],
+                    &["doc", "steps"],
+                )
+            }
             Self::OpenDocument => json!({
                 "type": "object",
                 "properties": {
@@ -865,10 +959,16 @@ impl HelpTopic {
                 degrees. A page with editable:false (or listed in read_only_pages) cannot be \
                 edited: PDFium and the interpreter disagree about its objects."
                 .to_string(),
-            Self::Files => "The server reads only below the --root folders it was started with \
-                (several are allowed; relative paths start at the first). Anything else is \
-                path_outside_root. Without --root no file can be opened. With --redact, document \
-                text (object text, information fields) is replaced by its SHA-256 (text_sha256). \
+            Self::Files => "Reading: the server reads only below the --root folders it was \
+                started with (several are allowed; relative paths start at the first; links and \
+                .. cannot lead out). Anything else is path_outside_root. Without --root no file \
+                can be opened. Writing: only save, save_as and export_pages write files, and only \
+                when the server was started with --allow-write (the operator's approval), else \
+                denied_by_user. The target must be a .pdf in an existing folder below a --root \
+                folder; an existing file is replaced only with overwrite:true, else file_exists; \
+                export_pages cannot write over the file of the open document. export_pages of \
+                more than 20 pages is a job. No tool deletes files. With --redact, document text \
+                (object text, information fields) is replaced by its SHA-256 (text_sha256). \
                 Pictures are PNG, longest side at most 4096 px; replies over 8 MB give \
                 limit_exceeded. Without pdfium.dll, render and find give unavailable."
                 .to_string(),
@@ -886,12 +986,18 @@ impl HelpTopic {
                 below a --root folder. close_document with unsaved changes gives unsaved \
                 unless discard:true."
                 .to_string(),
-            Self::Async => "Work expected to take over a second (many pages, big batch, export, \
-                print) returns {job} at once. JobState: queued, running, done, failed, cancelled. \
-                status(job) or wait(job, timeout_ms) tell the state; cancel(job) stops it. \
-                status() without job says waiting_for: nothing, job or user. Results are kept \
-                10 minutes or 32 jobs, then job_expired. Writing to a document while a job runs \
-                on it gives busy (retryable)."
+            Self::Async => "Work expected to take over a second returns {job} at once: \
+                render_pages always, export_pages of more than 20 pages, batch of more than 50 \
+                steps. JobState: queued, running, done, failed, cancelled. status(job) answers at \
+                once with progress 0..1, step of steps and eta_ms; done carries the result \
+                (render_pages: the pictures), failed the error. wait(job, timeout_ms <= 60000) \
+                answers the same when the job ends or the time is up. cancel(job) stops it (a \
+                batch is taken back); it is quiet for a job that already ended. status() without \
+                job lists the jobs and says waiting_for: nothing, job or user. Jobs run one after \
+                the other, a step at a time, between and while answering calls. Results are kept \
+                10 minutes or 32 jobs, then job_expired. A call that changes a document while a \
+                job works on it gives busy (retryable); reading is free. batch: steps are \
+                editing tools only; all or nothing, the error has step; one undo step."
                 .to_string(),
             Self::Errors => "Errors come back with isError: true and a JSON text \
                 {code, message, hint, retryable}. Codes: invalid_argument, denied_by_user, \
@@ -921,10 +1027,10 @@ pub enum WaitingFor {
 /// The reply of `status()` without a job.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ServerStatus {
-    /// Whether any job runs.
+    /// Whether any job is queued or runs.
     pub busy: bool,
-    /// Job ids (none until M4).
-    pub jobs: Vec<u64>,
+    /// The jobs still kept.
+    pub jobs: Vec<JobRow>,
     /// What the server waits for.
     pub waiting_for: WaitingFor,
 }
@@ -945,6 +1051,13 @@ pub enum ToolOutput {
         /// Size, scale and page version of the picture.
         meta: Value,
     },
+    /// Structured data followed by several pictures, each with its JSON text.
+    Pictures {
+        /// The data, sent first.
+        data: Value,
+        /// The PNG files and what each shows.
+        pictures: Vec<(Vec<u8>, Value)>,
+    },
 }
 
 /// The server: its documents and what it was started with.
@@ -952,6 +1065,7 @@ pub enum ToolOutput {
 pub struct Server {
     initialized: bool,
     session: Session,
+    jobs: jobs::Jobs,
 }
 
 impl Server {
@@ -965,7 +1079,15 @@ impl Server {
         Self {
             initialized: false,
             session: Session::new(config),
+            jobs: jobs::Jobs::default(),
         }
+    }
+
+    /// The same server, with a clock the caller moves (for tests of job expiry).
+    #[must_use]
+    pub fn with_clock(mut self, clock: ManualClock) -> Self {
+        self.jobs.set_clock(clock);
+        self
     }
 
     /// Whether the client sent `notifications/initialized`.
@@ -973,31 +1095,21 @@ impl Server {
         self.initialized
     }
 
-    /// Runs one typed call.
+    /// Runs one typed call. A call that changes a document a job works on is `busy`.
     pub fn call(&mut self, call: ToolCall) -> Result<ToolOutput, ToolError> {
+        self.jobs.prune();
+        if let Some(doc) = call.writes_doc() {
+            self.jobs.check_free(doc)?;
+        }
         match call {
             ToolCall::Help { topic } => Ok(ToolOutput::Text(topic.text())),
-            ToolCall::Status { job: Some(job) } => Err(ToolError::new(
-                ErrorCode::NotFound,
-                format!("no job {job}"),
-                "call status() to list jobs",
-            )),
-            ToolCall::Status { job: None } => {
-                let status = ServerStatus {
-                    busy: false,
-                    jobs: Vec::new(),
-                    waiting_for: WaitingFor::Nothing,
-                };
-                serde_json::to_value(status)
-                    .map(ToolOutput::Data)
-                    .map_err(|error| {
-                        ToolError::new(
-                            ErrorCode::Internal,
-                            error.to_string(),
-                            "report with feedback",
-                        )
-                    })
-            }
+            ToolCall::Status { job: Some(job) } => self.jobs.status_of(job),
+            ToolCall::Status { job: None } => self.jobs.server_status(),
+            ToolCall::Wait(args) => self.wait(args),
+            ToolCall::Cancel(args) => self.cancel(args),
+            ToolCall::RenderPages(args) => self.render_pages(args),
+            ToolCall::Batch(call) => self.batch(call),
+            ToolCall::ExportPages(args) => self.export_pages(args),
             ToolCall::OpenDocument(args) => self.session.open_document(args),
             ToolCall::NewDocument(args) => self.session.new_document(args),
             ToolCall::ListDocuments => self.session.list_documents(),
@@ -1031,7 +1143,6 @@ impl Server {
             ToolCall::History(args) => self.session.history(args),
             ToolCall::Save(args) => self.session.save(args),
             ToolCall::SaveAs(args) => self.session.save_as(args),
-            ToolCall::ExportPages(args) => self.session.export_pages(args),
         }
     }
 }
@@ -1120,6 +1231,24 @@ fn tool_result(outcome: Result<ToolOutput, ToolError>) -> Value {
                 {"type": "text", "text": meta.to_string()}
             ]})
         }
+        Ok(ToolOutput::Pictures { data, pictures }) => {
+            let text = data.to_string();
+            let mut size = text.len();
+            let mut content = vec![json!({"type": "text", "text": text})];
+            for (png, meta) in &pictures {
+                let encoded = image::base64(png);
+                let meta = meta.to_string();
+                size = size
+                    .saturating_add(encoded.len())
+                    .saturating_add(meta.len());
+                if size > MAX_REPLY_BYTES {
+                    return error_result(&too_big("pictures", size));
+                }
+                content.push(json!({"type": "image", "data": encoded, "mimeType": "image/png"}));
+                content.push(json!({"type": "text", "text": meta}));
+            }
+            json!({"content": content, "structuredContent": data})
+        }
         Err(error) => error_result(&error),
     }
 }
@@ -1139,8 +1268,31 @@ fn guarded_call(server: &mut Server, call: ToolCall) -> Result<ToolOutput, ToolE
 }
 
 /// Handles one line of input; returns the reply line, or `None` for notifications and blanks.
-/// Never panics on bad input.
+/// Never panics on bad input. `wait` blocks here until the job ends or the time is up; the
+/// stdio loop uses [`handle_line_deferred`] instead.
 pub fn handle_line(server: &mut Server, line: &str) -> Option<String> {
+    handle(server, line, false)
+}
+
+/// Like [`handle_line`], but a `wait` on a running job is parked and answered later by
+/// [`pump`], so that the next lines (`status` above all) are answered at once.
+pub fn handle_line_deferred(server: &mut Server, line: &str) -> Option<String> {
+    handle(server, line, true)
+}
+
+/// Does one step of the oldest unfinished job, and returns the answers of parked `wait`s
+/// that are due now.
+pub fn pump(server: &mut Server) -> Vec<String> {
+    server.tick();
+    server
+        .jobs
+        .due_waiters()
+        .into_iter()
+        .map(|(id, job)| result_reply(id, tool_result(server.jobs.status_of(job))))
+        .collect()
+}
+
+fn handle(server: &mut Server, line: &str, defer: bool) -> Option<String> {
     let line = line.trim();
     if line.is_empty() {
         return None;
@@ -1210,9 +1362,18 @@ pub fn handle_line(server: &mut Server, line: &str) -> Option<String> {
                         return Some(error_reply(id, RpcError::InvalidParams, &error.to_string()));
                     }
                 };
-            let outcome = ToolCall::parse(&params.name, params.arguments)
-                .and_then(|call| guarded_call(server, call));
-            tool_result(outcome)
+            let call = match ToolCall::parse(&params.name, params.arguments) {
+                Ok(call) => call,
+                Err(error) => return Some(result_reply(id, tool_result(Err(error)))),
+            };
+            if defer && let ToolCall::Wait(args) = &call {
+                match server.jobs.park(id.clone(), args) {
+                    Ok(true) => return None,
+                    Ok(false) => {}
+                    Err(error) => return Some(result_reply(id, tool_result(Err(error)))),
+                }
+            }
+            tool_result(guarded_call(server, call))
         }
     };
     Some(result_reply(id, result))

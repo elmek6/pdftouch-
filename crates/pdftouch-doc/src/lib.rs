@@ -442,6 +442,52 @@ impl<V: Viewer> Document<V> {
         Ok(())
     }
 
+    /// Keep what was done since [`Self::begin_trial`], as **one** undo step (a batch).
+    ///
+    /// Every step made since the trial began is folded into one: when all of them changed
+    /// the same page, it stays a page step (only that page's version moved); otherwise the
+    /// whole file before and after is the step and the epoch moves (Invariant 4). Returns
+    /// whether there is a step at all (`false`: nothing changed).
+    pub fn keep_trial(&mut self, trial: Trial) -> Result<bool> {
+        let depth = trial.undo.len();
+        let Some(steps) = self.undo.get(depth..) else {
+            return Ok(false);
+        };
+        let (Some(first), Some(last)) = (steps.first(), steps.last()) else {
+            return Ok(false);
+        };
+        if steps.len() == 1 {
+            return Ok(true);
+        }
+        let one_page = first.before.only_page().filter(|page| {
+            steps
+                .iter()
+                .all(|step| step.before.only_page() == Some(*page))
+        });
+        let merged = match one_page {
+            Some(_) => Step {
+                before: first.before.clone(),
+                after: last.after.clone(),
+            },
+            None => Step {
+                before: Snapshot::File {
+                    page: first.before.page(),
+                    data: trial.data,
+                },
+                after: Snapshot::File {
+                    page: last.after.page(),
+                    data: self.to_bytes()?,
+                },
+            },
+        };
+        self.undo.truncate(depth);
+        self.undo.push(merged);
+        if one_page.is_none() {
+            self.changed(None)?;
+        }
+        Ok(true)
+    }
+
     /// Undo the last change and say which page to show.
     pub fn undo(&mut self) -> Result<Option<usize>> {
         let Some(step) = self.undo.pop() else {
