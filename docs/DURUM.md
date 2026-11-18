@@ -214,7 +214,7 @@ göstergedir. Ölçüm 2026-10-26, S7 sonrası (yalnızca Slint):
 - Bellek: boş pencere ~32 MB, 12 sayfalık belgeyle ~42 MB (çalışma kümesi).
 - **Görünüm uyumu işi (2026-11-17):** app `src/` 16659, `.slint` 3375, `tests/` 6252 satır (`wc -l`); işin kendisi ~+250 satır (`Headless`, `screens.rs`, form satırları). Print penceresi 22 alan satırından ~14 satıra indi.
 - **Görünüm uyumu oturumu (2026-11-17):** 4 ajan + ana oturum, `git diff --shortstat c7cdec2 HEAD`: 15 dosya, +453 / −129 satır (net ~+324). Ajan süreleri kabaca: ajan 1 ~15 dk duvar (~25 dk ajan süresi), ajan 2 ~37 dk, ajan 3 ~1,5 sa, ana oturum (doğrulama + DURUM) ~35 dk, bunun ~10 dk'sı `Derle.bat` (tam derleme). Sonrası: app `src/` 16.874, `.slint` 3.452, `tests/` 6.286 satır.
-- **MCP M6b (2026-11-18):** `pdftouch-mcp/src/window.rs` 468, `slintapp.rs`'e ~420, `tests/livewindow.rs` ~215 satır (`wc -l`).
+- **MCP M6b (2026-11-18):** `pdftouch-mcp/src/window.rs` 504, `slintapp.rs`'e ~420, `tests/livewindow.rs` ~215 satır (`wc -l`).
 - **MCP M6a (2026-11-17):** `pdftouch-mcp` `src/` 7418 satır; app'e `live.rs` + `pipe.rs` + `shell/lend.rs` 484, `tests/live.rs` 443 satır (`wc -l`).
 - **MCP M5 (2026-11-17):** `pdftouch-mcp` `src/` 5601, `tests/` 3174 satır (`wc -l`); release exe ~7,3 MB; 2026-11-17'de `cargo test` temiz.
 - **MCP M1 (2026-11-17):** `pdftouch-mcp` `src/` 512, `tests/` 151 satır (`wc -l`); release exe ~0,3 MB.
