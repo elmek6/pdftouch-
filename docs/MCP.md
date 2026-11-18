@@ -202,7 +202,7 @@ file_exists, pdf_error, font_missing_glyph, limit_exceeded, unavailable, job_exp
 | M3 | Düzenleme + `stale` + `dry_run` + `undo/redo/save/save_as` | bitti (65df009): her araç için test (`tests/edit.rs`); tek noktalı yol ve sıra değişmezleri yeniden doğrulandı; `--allow-write` yoksa `denied_by_user` |
 | M4 | İş kuyruğu: `[async]` araçlar, `wait/cancel`, `batch` atomik | bitti (2ce92a2): `tests/jobs.rs`; `status` ilerleme/eta veriyor, batch tek undo adımı |
 | M5 | Feedback + `docs/mcp-todo.md` + `internal` hatası otomatik kayıt | bitti (28c30f6): `tests/feedback.rs` + `src/feedback.rs` birim testleri; tekrar eden kayıt dosyada yerinde sayaç artırıyor |
-| M6 | Canlı kip: named pipe, `run_action`, `screenshot`, sanal fare/klavye, `ui_state`, onay diyaloğu, ortak undo (`by`) | bitti (M6a aa81488, M6b M6B_COMMIT): M6a pipe, `--live` köprüsü, `run_action`, onay, ortak undo (`tests/live.rs`); M6b `screenshot`, `mouse`/`key`/`type_text`, `ui_state` (`tests/livewindow.rs`) |
+| M6 | Canlı kip: named pipe, `run_action`, `screenshot`, sanal fare/klavye, `ui_state`, onay diyaloğu, ortak undo (`by`) | bitti (M6a aa81488, M6b c357207): M6a pipe, `--live` köprüsü, `run_action`, onay, ortak undo (`tests/live.rs`); M6b `screenshot`, `mouse`/`key`/`type_text`, `ui_state` (`tests/livewindow.rs`) |
 | M7 | Ölçüm: satır/süre `DURUM.md > Maliyet` | — |
 
 ### Canlı kip mimarisi (M6a)
