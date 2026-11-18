@@ -30,14 +30,10 @@ pub struct Live {
 }
 
 impl Live {
-    /// A server whose files are below the user's own folder (`USERPROFILE`); writing is asked
-    /// about in the window.
+    /// A server whose files are below the project folder only (user decision 2026-11-18: for
+    /// now the assistant works in the folder we work in); writing is asked about in the window.
     pub fn new() -> Self {
-        let roots: Vec<PathBuf> = std::env::var_os("USERPROFILE")
-            .map(PathBuf::from)
-            .into_iter()
-            .collect();
-        Self::with_roots(&roots)
+        Self::with_roots(&[project_folder()])
     }
 
     /// A server whose files are below these folders (tests give their own).
@@ -277,4 +273,15 @@ pub fn ui_state(ctl: &Controller, focused: Option<FocusedField>, minimized: bool
         selection: shell.selection().to_vec(),
         minimized,
     }
+}
+
+/// The folder the program was built in (the workspace: two folders above this crate), the only
+/// folder the assistant may read and write in live mode.
+pub fn project_folder() -> PathBuf {
+    let crate_folder = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    crate_folder
+        .parent()
+        .and_then(|crates| crates.parent())
+        .map(PathBuf::from)
+        .unwrap_or(crate_folder)
 }

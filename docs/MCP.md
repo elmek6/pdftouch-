@@ -216,8 +216,8 @@ Pencere yoksa köprü `initialize`/`tools/list`/`help`/`status`'u kendi cevaplar
 geri alır (kopya yok; araç açtığı belge yeni sekme, kapattığı sekme gider; değişen belgenin seçimi düşer,
 sayfa önbelleği `page_version` ile yenilenir). Boruların güvenlik tanımı `D:P(A;;GA;;;OW)(A;;GA;;;SY)`
 (yalnızca sahibi = pencereyi açan kullanıcı ve sistem; varsayılan DACL herkese okuma verirdi),
-`PIPE_REJECT_REMOTE_CLIENTS`, `FILE_FLAG_FIRST_PIPE_INSTANCE`. Canlı kipte dosya kökü kullanıcının klasörü
-(`USERPROFILE`). Undo adımı `pdftouch-doc`'ta yazarını taşır (`Note {by, label}`); ayrı günlük yok, yığınla
+`PIPE_REJECT_REMOTE_CLIENTS`, `FILE_FLAG_FIRST_PIPE_INSTANCE`. Canlı kipte dosya kökü yalnızca proje klasörü
+(`live::project_folder`, kullanıcı kararı 2026-11-18). Undo adımı `pdftouch-doc`'ta yazarını taşır (`Note {by, label}`); ayrı günlük yok, yığınla
 senkron kalır. `save`/`save_as`/`export_pages` pencerede Allow/Deny sorar (iş, `waiting_for: user`; Deny →
 `denied_by_user`; sorulurken belgeye yazan çağrı `busy`). `run_action` adı `Action`'ın snake_case adıdır
 (`Action::mcp_name`, şema enum'u pencereden gelir); pencere/diyalog açan ya da dosya yazanlar reddedilir.
@@ -271,8 +271,8 @@ claude mcp add pdftouch-live -- "<proje>\target\release\pdftouch-mcp.exe" --live
 - [ ] Fareyi oynatırken gelen sanal girdi `busy` alıyor; pencere simge durumundayken `unavailable`.
 - [ ] Gerçek pencerede `screenshot(target: dialog)` ve sağ tık menüsü.
 - [ ] Ekran ölçeği %100'den farklıyken `page_area` kırpması ve `page_pt` tıklaması.
-- [ ] Canlı kipte dosya kökü `USERPROFILE` (geniş): daraltılsın mı? — kullanıcı kararı.
-- [ ] `Derle.bat` bir kez çift tıklanıp temiz bittiği görülsün (ajan ortamında `.bat` çalışmadı; adımlar `cargo` ile tek tek koşuldu).
+- [x] Canlı kipte dosya kökü proje klasörüyle sınırlandı (2026-11-18, kullanıcı kararı).
+- [x] `Derle.bat` ajan ortamında da temiz (2026-11-18): sorun `NoDefaultCurrentDirectoryInExePath`, çağrı `.\Derle.bat`.
 
 ## 10. Bilinen sapmalar
 

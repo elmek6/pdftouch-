@@ -441,3 +441,10 @@ fn a_line_with_a_byte_order_mark_is_read() {
     .unwrap_or_default();
     assert!(reply.contains("\"result\""), "{reply}");
 }
+
+#[test]
+fn live_mode_files_are_limited_to_the_project_folder() {
+    let folder = pdftouch_app::live::project_folder();
+    assert!(folder.join("Cargo.toml").is_file(), "{}", folder.display());
+    assert!(folder.join("AGENTS.md").is_file());
+}
