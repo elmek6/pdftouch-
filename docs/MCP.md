@@ -256,10 +256,10 @@ Köke `.mcp.json` konmaz (kök kuralı); sunucu kullanıcı ayarına eklenir. `<
 
 ```
 # Başsız: kendi belgelerini açar, yalnızca --root altında; yazma için --allow-write
-claude mcp add pdftouch -- "<proje>	argetelease\pdftouch-mcp.exe" --root "<pdf klasörü>" --feedback "<proje>\docs\mcp-todo.md"
+claude mcp add pdftouch -- "<proje>\target\release\pdftouch-mcp.exe" --root "<pdf klasörü>" --feedback "<proje>\docs\mcp-todo.md"
 
 # Canlı: açık PDF Touch+ penceresiyle birlikte çalışır (kaydetme pencerede Allow/Deny ister)
-claude mcp add pdftouch-live -- "<proje>	argetelease\pdftouch-mcp.exe" --live --feedback "<proje>\docs\mcp-todo.md"
+claude mcp add pdftouch-live -- "<proje>\target\release\pdftouch-mcp.exe" --live --feedback "<proje>\docs\mcp-todo.md"
 ```
 `pdfium.dll` exe'nin yanında olmalı (Derle.bat dağıtım klasörüne koyar). Bayraklar: `--root <klasör>` (çoklu),
 `--allow-write`, `--redact`, `--feedback <dosya>`, `--live`.
