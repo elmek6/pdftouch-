@@ -10,19 +10,23 @@
 //! one stack of the document; Ctrl+Z and the tool `undo` both take back the newest step.
 
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use pdftouch_doc::Author;
 use pdftouch_mcp::{
-    ActionRequest, Config, ErrorCode, Server, ToolError, ToolOutput, handle_line_deferred, pump,
+    ActionRequest, Config, ErrorCode, FocusedField, Server, ToolError, ToolOutput, UiMode, UiState,
+    WindowCall, handle_line_deferred, pump,
 };
 
 use crate::action::Action;
 use crate::controller::{Controller, Dialog};
-use crate::shell::LiveDocs;
+use crate::shell::{LiveDocs, Mode};
 
 /// The window's MCP server.
 pub struct Live {
     server: Server,
+    /// Calls only the window itself can answer (pictures, virtual input), for the window.
+    window_work: Vec<ActionRequest>,
 }
 
 impl Live {
@@ -45,6 +49,7 @@ impl Live {
         let names = Action::all().into_iter().map(Action::mcp_name).collect();
         Self {
             server: Server::with_config(config).with_actions(names),
+            window_work: Vec::new(),
         }
     }
 
@@ -56,10 +61,21 @@ impl Live {
             .into_iter()
             .collect();
         for request in self.server.take_actions() {
-            replies.push(request.reply(run_action(ctl, &request)));
+            match &request.call {
+                WindowCall::RunAction(name) => {
+                    replies.push(request.reply(run_action(ctl, name)));
+                }
+                _ => self.window_work.push(request),
+            }
         }
         self.ask(ctl);
         replies
+    }
+
+    /// The calls the window answers itself (`screenshot`, `mouse`, `key`, `type_text`,
+    /// `ui_state`), oldest first. Answer each with [`ActionRequest::reply`].
+    pub fn take_window_work(&mut self) -> Vec<ActionRequest> {
+        std::mem::take(&mut self.window_work)
     }
 
     /// Whether [`Self::pump`] has anything to do (a job, a parked `wait`, a question).
@@ -115,25 +131,25 @@ fn refused(code: ErrorCode, message: impl Into<String>, hint: impl Into<String>)
 
 /// `run_action`: a command of the menus, as if the user had chosen it, but marked `ai` in the
 /// history.
-fn run_action(ctl: &mut Controller, request: &ActionRequest) -> Result<ToolOutput, ToolError> {
-    let Some(action) = Action::from_mcp_name(&request.action) else {
+fn run_action(ctl: &mut Controller, name: &str) -> Result<ToolOutput, ToolError> {
+    let Some(action) = Action::from_mcp_name(name) else {
         return Err(refused(
             ErrorCode::InvalidArgument,
-            format!("no command named {:?}", request.action),
+            format!("no command named {:?}", name),
             "the names are in the enum of run_action in tools/list",
         ));
     };
     if let Some(why) = action.live_refusal() {
         return Err(refused(
             ErrorCode::InvalidArgument,
-            format!("{} cannot be run by the assistant: {why}", request.action),
+            format!("{} cannot be run by the assistant: {why}", name),
             why,
         ));
     }
     if !action.ready() {
         return Err(refused(
             ErrorCode::Unavailable,
-            format!("{} is not written yet", request.action),
+            format!("{} is not written yet", name),
             "use the tools instead",
         ));
     }
@@ -148,7 +164,7 @@ fn run_action(ctl: &mut Controller, request: &ActionRequest) -> Result<ToolOutpu
     if !ctl.enabled(action) {
         return Err(refused(
             ErrorCode::Unavailable,
-            format!("{} is not possible now (it is greyed out)", request.action),
+            format!("{} is not possible now (it is greyed out)", name),
             "open a document, select an object, or switch to Edit mode first",
         ));
     }
@@ -165,9 +181,100 @@ fn run_action(ctl: &mut Controller, request: &ActionRequest) -> Result<ToolOutpu
         // a command that was not known to ask still asked: the window is not left waiting
         return Err(refused(
             ErrorCode::InvalidArgument,
-            format!("{} opens a window", request.action),
+            format!("{} opens a window", name),
             "use the tools instead",
         ));
     }
     Ok(ToolOutput::Empty)
+}
+
+/// How long after the user's own mouse or keyboard use virtual input waits (`busy`), so that
+/// it does not break into what the user is doing.
+pub const USER_QUIET: Duration = Duration::from_secs(1);
+
+/// Whether virtual input may go to the window now. A question to the user (Allow/Deny) is the
+/// user's alone to answer; a minimized window takes nothing; a user at work is not disturbed.
+pub fn input_gate(
+    ctl: &Controller,
+    minimized: bool,
+    last_user_input: Option<Instant>,
+    now: Instant,
+) -> Result<(), ToolError> {
+    if matches!(ctl.dialog, Some(Dialog::Approve(_))) {
+        return Err(refused(
+            ErrorCode::DeniedByUser,
+            "a question to the user is open: only the user can answer this",
+            "wait for the user's answer (status() shows waiting_for)",
+        ));
+    }
+    if minimized {
+        return Err(minimized_error());
+    }
+    if let Some(last) = last_user_input
+        && now.saturating_duration_since(last) < USER_QUIET
+    {
+        return Err(refused(
+            ErrorCode::Busy,
+            "the user is using the window right now",
+            "try again in a moment",
+        )
+        .retryable());
+    }
+    Ok(())
+}
+
+/// The error of a picture or input while the window is minimized.
+pub fn minimized_error() -> ToolError {
+    refused(
+        ErrorCode::Unavailable,
+        "the PDF Touch+ window is minimized",
+        "ask the user to restore the window",
+    )
+}
+
+/// `type_text`'s limit.
+pub fn check_text(text: &str) -> Result<(), ToolError> {
+    let count = text.chars().count();
+    if count == 0 || count > pdftouch_mcp::MAX_TYPE_TEXT {
+        return Err(refused(
+            ErrorCode::InvalidArgument,
+            format!(
+                "text has {count} characters; 1 to {} are taken",
+                pdftouch_mcp::MAX_TYPE_TEXT
+            ),
+            "type a long text in parts",
+        ));
+    }
+    Ok(())
+}
+
+/// What `ui_state` answers, from the controller and what only the window knows.
+pub fn ui_state(ctl: &Controller, focused: Option<FocusedField>, minimized: bool) -> UiState {
+    let shell = &ctl.shell;
+    let open = shell.current();
+    UiState {
+        dialog: ctl.dialog.as_ref().map(|dialog| dialog.name().to_owned()),
+        focused,
+        mode: match shell.mode() {
+            Mode::View => UiMode::View,
+            Mode::Edit => UiMode::Edit,
+        },
+        tool: format!("{:?}", shell.tool()),
+        current_doc: open.map(|open| open.key),
+        page: open.map(|open| {
+            u64::try_from(open.page)
+                .unwrap_or(u64::MAX)
+                .saturating_add(1)
+        }),
+        zoom_percent: open.map(|open| {
+            let percent = (open.zoom * 100.0).round();
+            if percent.is_finite() && percent >= 0.0 && percent <= f64::from(u32::MAX) {
+                percent as u32
+            } else {
+                0
+            }
+        }),
+        selection: shell.selection().to_vec(),
+        minimized,
+    }
 }

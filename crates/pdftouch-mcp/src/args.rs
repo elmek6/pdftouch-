@@ -6,7 +6,10 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::{ErrorCode, FeedbackArgs, FeedbackListArgs, HelpTopic, Tool, ToolError};
+use crate::{
+    ErrorCode, FeedbackArgs, FeedbackListArgs, HelpTopic, KeyArgs, MouseArgs, ScreenshotArgs, Tool,
+    ToolError, TypeTextArgs, WindowCall,
+};
 
 /// An object kind, as the wire spells it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -976,6 +979,16 @@ pub enum ToolCall {
     FeedbackList(FeedbackListArgs),
     /// `run_action` (live mode).
     RunAction(RunActionArgs),
+    /// `screenshot` (live mode).
+    Screenshot(ScreenshotArgs),
+    /// `mouse` (live mode).
+    Mouse(MouseArgs),
+    /// `key` (live mode).
+    Key(KeyArgs),
+    /// `type_text` (live mode).
+    TypeText(TypeTextArgs),
+    /// `ui_state` (live mode).
+    UiState,
 }
 
 impl ToolCall {
@@ -1043,11 +1056,32 @@ impl ToolCall {
             Tool::Feedback => ToolCall::Feedback(args(tool, arguments)?),
             Tool::FeedbackList => ToolCall::FeedbackList(args(tool, arguments)?),
             Tool::RunAction => ToolCall::RunAction(args(tool, arguments)?),
+            Tool::Screenshot => ToolCall::Screenshot(args(tool, arguments)?),
+            Tool::Mouse => ToolCall::Mouse(args(tool, arguments)?),
+            Tool::Key => ToolCall::Key(args(tool, arguments)?),
+            Tool::TypeText => ToolCall::TypeText(args(tool, arguments)?),
+            Tool::UiState => {
+                args::<NoArgs>(tool, arguments)?;
+                ToolCall::UiState
+            }
         })
     }
 }
 
 impl ToolCall {
+    /// The call as the window carries it out, for the tools only the window answers.
+    pub fn window_call(&self) -> Option<WindowCall> {
+        Some(match self {
+            Self::RunAction(a) => WindowCall::RunAction(a.action.clone()),
+            Self::Screenshot(a) => WindowCall::Screenshot(a.clone()),
+            Self::Mouse(a) => WindowCall::Mouse(a.clone()),
+            Self::Key(a) => WindowCall::Key(a.clone()),
+            Self::TypeText(a) => WindowCall::TypeText(a.clone()),
+            Self::UiState => WindowCall::UiState,
+            _ => return None,
+        })
+    }
+
     /// The trial switches of an object tool; `None` for the others.
     pub fn trial(&self) -> Option<TryOut> {
         Some(match self {

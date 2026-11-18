@@ -15,6 +15,7 @@ mod out;
 pub mod render;
 mod session;
 mod store;
+mod window;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -43,6 +44,10 @@ pub use session::{
     fit_scale, page_index, page_number, wire_version,
 };
 pub use store::{DocStore, OwnedDocs};
+pub use window::{
+    At, Coords, FocusedField, KeyArgs, KeyChord, KeyName, MAX_TYPE_TEXT, MouseAction, MouseArgs,
+    ScreenshotArgs, ShotTarget, TypeTextArgs, UiMode, UiState, WindowCall, picture,
+};
 
 /// Whether `pdfium.dll` was found, so pages can be drawn and searched.
 pub fn renderer_available() -> bool {
@@ -299,6 +304,16 @@ pub enum Tool {
     FeedbackList,
     /// `run_action(action)` (live mode).
     RunAction,
+    /// `screenshot(target, max_px?)` (live mode).
+    Screenshot,
+    /// `mouse(action, at, to?, coords?)` (live mode).
+    Mouse,
+    /// `key(keys)` (live mode).
+    Key,
+    /// `type_text(text)` (live mode).
+    TypeText,
+    /// `ui_state()` (live mode).
+    UiState,
 }
 
 impl Tool {
@@ -347,6 +362,11 @@ impl Tool {
         Tool::Feedback,
         Tool::FeedbackList,
         Tool::RunAction,
+        Tool::Screenshot,
+        Tool::Mouse,
+        Tool::Key,
+        Tool::TypeText,
+        Tool::UiState,
     ];
 
     /// The wire name.
@@ -395,6 +415,11 @@ impl Tool {
             Self::Feedback => "feedback",
             Self::FeedbackList => "feedback_list",
             Self::RunAction => "run_action",
+            Self::Screenshot => "screenshot",
+            Self::Mouse => "mouse",
+            Self::Key => "key",
+            Self::TypeText => "type_text",
+            Self::UiState => "ui_state",
         }
     }
 
@@ -522,6 +547,21 @@ impl Tool {
             }
             Self::RunAction => {
                 "Live mode only (the open PDF Touch+ window): run a command of the window's menus, by name (zoom_in, next_page, fit_width, select_all, duplicate_page, ...). A command that is not possible now answers unavailable with the reason; commands that open a window or write files (open, print, save_as, ...) are refused: use the tools (open_document, save_as, ...)."
+            }
+            Self::Screenshot => {
+                "Live mode only: a PNG of the PDF Touch+ window itself (never the screen). target: window (default), dialog (the open dialog; not_found without one) or page_area. Longest side at most max_px (default and limit 4096)."
+            }
+            Self::Mouse => {
+                "Live mode only: virtual mouse inside the window (the user's pointer does not move). action: move, click, double, right, drag (needs to). at/to {x, y}; coords window_px (default, logical pixels from the top left) or page_pt (points of the current page, y up). Outside the window: invalid_argument. busy while the user has used mouse or keyboard in the last second; refused while a question to the user is open."
+            }
+            Self::Key => {
+                "Live mode only: press one key with modifiers in the window, e.g. {keys:{key:\"z\", ctrl:true}} for undo. Same rules as mouse."
+            }
+            Self::TypeText => {
+                "Live mode only: type text (at most 1000 characters) into the focused text box of the window. Same rules as mouse."
+            }
+            Self::UiState => {
+                "Live mode only: {dialog?, focused?, mode (View/Edit), tool, current_doc?, page? (from 1), zoom_percent?, selection[indices], minimized}."
             }
             Self::FeedbackList => {
                 "List the feedback records: {items:[{id, kind, tool, summary, error_code, date, count, closed}]}. state: open (default), closed or all."
@@ -836,6 +876,58 @@ impl Tool {
                 )],
                 &["action"],
             ),
+            Self::Screenshot => json!({
+                "type": "object",
+                "properties": {
+                    "target": {"type": "string", "enum": ShotTarget::NAMES},
+                    "max_px": {"type": "integer", "minimum": 16, "maximum": MAX_RENDER_PX}
+                },
+                "additionalProperties": false
+            }),
+            Self::Mouse => {
+                let point = json!({
+                    "type": "object",
+                    "properties": {"x": {"type": "number"}, "y": {"type": "number"}},
+                    "required": ["x", "y"],
+                    "additionalProperties": false
+                });
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "action": {"type": "string", "enum": MouseAction::NAMES},
+                        "at": point,
+                        "to": point,
+                        "coords": {"type": "string", "enum": Coords::NAMES}
+                    },
+                    "required": ["action", "at"],
+                    "additionalProperties": false
+                })
+            }
+            Self::Key => json!({
+                "type": "object",
+                "properties": {"keys": {
+                    "type": "object",
+                    "properties": {
+                        "key": {"type": "string", "enum": KeyName::ALL.iter().map(|key| key.name()).collect::<Vec<_>>()},
+                        "ctrl": {"type": "boolean"},
+                        "shift": {"type": "boolean"},
+                        "alt": {"type": "boolean"}
+                    },
+                    "required": ["key"],
+                    "additionalProperties": false
+                }},
+                "required": ["keys"],
+                "additionalProperties": false
+            }),
+            Self::TypeText => json!({
+                "type": "object",
+                "properties": {"text": {"type": "string", "minLength": 1, "maxLength": MAX_TYPE_TEXT}},
+                "required": ["text"],
+                "additionalProperties": false
+            }),
+            Self::UiState => json!({
+                "type": "object", "properties": {}, "additionalProperties": false
+            }),
             Self::FeedbackList => json!({
                 "type": "object",
                 "properties": {"state": {"type": "string", "enum": ["open", "closed", "all"]}},
@@ -1186,8 +1278,8 @@ pub struct Server {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActionRequest {
     id: Value,
-    /// The command's name as the caller gave it.
-    pub action: String,
+    /// What the window is asked to do.
+    pub call: WindowCall,
 }
 
 impl ActionRequest {
@@ -1312,9 +1404,14 @@ impl Server {
             ToolCall::History(args) => self.session.history(args),
             ToolCall::Save(args) => self.session.save(args),
             ToolCall::SaveAs(args) => self.session.save_as(args),
-            ToolCall::RunAction(_) => Err(ToolError::new(
+            ToolCall::RunAction(_)
+            | ToolCall::Screenshot(_)
+            | ToolCall::Mouse(_)
+            | ToolCall::Key(_)
+            | ToolCall::TypeText(_)
+            | ToolCall::UiState => Err(ToolError::new(
                 ErrorCode::Unavailable,
-                "run_action works only in live mode",
+                "this tool works only in live mode",
                 "open PDF Touch+ and start pdftouch-mcp with --live",
             )),
         }
@@ -1572,11 +1669,11 @@ fn handle(server: &mut Server, line: &str, defer: bool) -> Option<String> {
                 Err(error) => return Some(result_reply(id, tool_result(Err(error)))),
             };
             if server.session.live()
-                && let ToolCall::RunAction(args) = &call
+                && let Some(window_call) = call.window_call()
             {
                 server.asked.push(ActionRequest {
                     id,
-                    action: args.action.clone(),
+                    call: window_call,
                 });
                 return None;
             }

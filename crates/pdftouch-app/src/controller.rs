@@ -92,6 +92,25 @@ pub enum Dialog {
     Approve(pdftouch_mcp::Approval),
 }
 
+impl Dialog {
+    /// The kind of window, as live mode's `ui_state` names it.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Shortcuts => "Shortcuts",
+            Self::About => "About",
+            Self::Unsaved(_) => "Unsaved",
+            Self::AddText(_) => "AddText",
+            Self::EditObject(_) => "EditObject",
+            Self::Color(_) => "Color",
+            Self::Page(_) => "Page",
+            Self::Settings(_) => "Settings",
+            Self::Print(_) => "Print",
+            Self::Password(_) => "Password",
+            Self::Approve(_) => "Approve",
+        }
+    }
+}
+
 /// What the Settings window is showing.
 pub struct SettingsState {
     /// Whether the Explorer entry is to be there.

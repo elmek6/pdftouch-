@@ -1,6 +1,6 @@
 # PDF Touch+ MCP — kurallar ve plan
 
-Durum: **M1–M5 ve M6a bitti** (2026-11-17): `crates/pdftouch-mcp` iskeleti, salt okuma, düzenleme araçları, iş kuyruğu ve `batch`. Kurallar kullanıcıyla birlikte belirlendi; değişikliği kullanıcı onaylar.
+Durum: **M1–M6 bitti** (2026-11-17): `crates/pdftouch-mcp` iskeleti, salt okuma, düzenleme araçları, iş kuyruğu ve `batch`. Kurallar kullanıcıyla birlikte belirlendi; değişikliği kullanıcı onaylar.
 Bu belge iki kitleye yazıldı: (1) sunucuyu yazacak geliştirici/ajan, (2) bölüm 2'deki **Instruction** metni
 sunucunun kendini tanıtırken yapay zekaya verdiği metindir (İngilizce, olduğu gibi gönderilir).
 
@@ -202,7 +202,7 @@ file_exists, pdf_error, font_missing_glyph, limit_exceeded, unavailable, job_exp
 | M3 | Düzenleme + `stale` + `dry_run` + `undo/redo/save/save_as` | bitti (65df009): her araç için test (`tests/edit.rs`); tek noktalı yol ve sıra değişmezleri yeniden doğrulandı; `--allow-write` yoksa `denied_by_user` |
 | M4 | İş kuyruğu: `[async]` araçlar, `wait/cancel`, `batch` atomik | bitti (2ce92a2): `tests/jobs.rs`; `status` ilerleme/eta veriyor, batch tek undo adımı |
 | M5 | Feedback + `docs/mcp-todo.md` + `internal` hatası otomatik kayıt | bitti (28c30f6): `tests/feedback.rs` + `src/feedback.rs` birim testleri; tekrar eden kayıt dosyada yerinde sayaç artırıyor |
-| M6 | Canlı kip: named pipe, `run_action`, `screenshot`, sanal fare/klavye, `ui_state`, onay diyaloğu, ortak undo (`by`) | M6a bitti (aa81488): pipe, `--live` köprüsü, `run_action`, onay, ortak undo (`crates/pdftouch-app/tests/live.rs`). M6b bekliyor: `screenshot`, `mouse`/`key`/`type_text`, `ui_state` |
+| M6 | Canlı kip: named pipe, `run_action`, `screenshot`, sanal fare/klavye, `ui_state`, onay diyaloğu, ortak undo (`by`) | bitti (M6a aa81488, M6b M6B_COMMIT): M6a pipe, `--live` köprüsü, `run_action`, onay, ortak undo (`tests/live.rs`); M6b `screenshot`, `mouse`/`key`/`type_text`, `ui_state` (`tests/livewindow.rs`) |
 | M7 | Ölçüm: satır/süre `DURUM.md > Maliyet` | — |
 
 ### Canlı kip mimarisi (M6a)
@@ -224,6 +224,21 @@ senkron kalır. `save`/`save_as`/`export_pages` pencerede Allow/Deny sorar (iş,
 **M6b için yer:** `Tool` + `ToolCall`'a `screenshot`/`mouse`/`key`/`type_text`/`ui_state` eklenir ve
 `run_action` gibi `handle()` içinde `ActionRequest` benzeri bir kuyrukla pencereye devredilir
 (`Server::take_actions` → `live.rs`); çizim ve olay verme `slintapp.rs`'te.
+
+### Canlı kip, M6b (sanal girdi)
+
+`screenshot`/`mouse`/`key`/`type_text`/`ui_state` `run_action` gibi `ActionRequest` kuyruğuyla (`WindowCall`)
+pencereye gider; `live.rs` `take_window_work` ile `slintapp.rs`'e verir, cevap orada yazılır (sanal olay
+sırasında durum ödünç tutulmaz: pencerenin kendi geri çağrıları onu ödünç alır). Görüntü **Slint'in kendi
+çiziminden** (`Window::take_snapshot`, software renderer) — ekran DC'si/BitBlt yok; `dialog`/`page_area`
+bu resimden kırpılır (diyalog kutusunun boyu `dialog-box-*` özelliğinden). Olaylar
+`Window::dispatch_event` ile (`PointerMoved/Pressed/Released`, `KeyPressed/Released`); gerçek imleç
+oynamaz, `SendInput` yok. `page_pt` → piksel: sayfanın `PageFrame::view` matrisi + sayfa alanının
+pencere konumu ve kaydırması (`area-x/y`, `area-content-x/y`). Tuşlar `KeyName` enum'u (64 tuş) +
+ctrl/shift/alt. Sınırlar: kullanıcı son 1 sn içinde fare/klavye kullandıysa `busy` (`live::USER_QUIET`,
+winit olayından ölçülür); Allow/Deny açıkken sanal girdi `denied_by_user` ("only the user can answer
+this"); simge durumunda `unavailable`. `ui_state` `menu_open` vermez (Slint menünün açık olduğunu
+söylemiyor); yerine `minimized`.
 
 ### Kullanıcı kararları (M0, 2026-11-17)
 - JSON: **`serde_json`** (yalnızca `pdftouch-mcp`'de); ileride istenirse kendi çözücümüz.

@@ -927,10 +927,12 @@ component CaptionButton inherits Rectangle {
 component UnsavedDialog inherits Rectangle {
     in property <string> text;
     callback answered(UnsavedAnswer);
+    out property <length> box-width: panel.width;
+    out property <length> box-height: panel.height;
     background: #00000066;
     TouchArea { }
 
-    Rectangle {
+    panel := Rectangle {
         width: min(440px, parent.width - 32px);
         height: box.preferred-height + 32px;
         background: Colors.window;
@@ -1766,6 +1768,8 @@ component FormDialog inherits Rectangle {
     callback dragged(int, length, length);
     callback accepted();
     callback cancelled();
+    out property <length> box-width: panel.width;
+    out property <length> box-height: panel.height;
     background: #00000066;
     TouchArea { }
 
@@ -1783,7 +1787,7 @@ component FormDialog inherits Rectangle {
             return reject;
         }
 
-        Rectangle {
+        panel := Rectangle {
             width: min(root.form-width, root.width - 32px);
             height: min(root.height - 32px, box.preferred-height);
             // Python's dialogs are the window grey (Fusion), not the menu white
@@ -2032,6 +2036,18 @@ export component MainWindow inherits Window {
     }
     in property <string> welcome;
     out property <length> area-width: page-view.visible-width;
+    // live mode: where the page area and its content lie in the window, and which box types
+    out property <length> area-x: page-view.absolute-position.x;
+    out property <length> area-y: page-view.absolute-position.y;
+    out property <length> area-content-x: page-view.content-x;
+    out property <length> area-content-y: page-view.content-y;
+    out property <length> area-content-width: page-view.content-width;
+    out property <bool> find-focused: find-edit.has-focus;
+    out property <bool> page-box-focused: page-edit.has-focus;
+    out property <bool> zoom-focused: zoom-edit.has-focus;
+    // live mode: the size of the open dialog's box (it sits in the middle of the window)
+    in-out property <length> dialog-box-width;
+    in-out property <length> dialog-box-height;
     out property <length> area-height: page-view.visible-height;
     in property <[Mark]> marks;
     // the dragged objects drawn alone, page-sized; empty: ghosts are cut from the page
@@ -3652,6 +3668,14 @@ export component MainWindow inherits Window {
         form-width: root.form-width;
         presets: root.form-presets;
         has-focus-field: root.form-has-focus-field;
+        init => {
+            root.dialog-box-width = self.box-width;
+            root.dialog-box-height = self.box-height;
+        }
+        changed box-height => {
+            root.dialog-box-width = self.box-width;
+            root.dialog-box-height = self.box-height;
+        }
         text-edited(index, value) => {
             root.form-text(index, value);
         }
@@ -3681,6 +3705,10 @@ export component MainWindow inherits Window {
         width: root.width;
         height: root.height;
         text: root.unsaved-text;
+        init => {
+            root.dialog-box-width = self.box-width;
+            root.dialog-box-height = self.box-height;
+        }
         answered(answer) => {
             root.unsaved-answered(answer);
         }

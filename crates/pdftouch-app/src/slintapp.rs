@@ -10,12 +10,17 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::Instant;
 
 use slint::{
     CloseRequestResponse, ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, Rgba8Pixel,
     SharedPixelBuffer, SharedString, VecModel,
 };
 
+use pdftouch_mcp::{
+    At, Coords, ErrorCode, FocusedField, KeyName, MouseAction, MouseArgs, ShotTarget, ToolError,
+    ToolOutput, WindowCall,
+};
 use pdftouch_pdfium::FindOptions;
 
 use crate::action::Action;
@@ -156,6 +161,9 @@ struct State {
     /// The next write of the form makes its fields again (a field that was typed in keeps what was
     /// typed, so the boxes are made again only when the state changed under them).
     form_remake: bool,
+    /// Live mode: when the user last used the mouse or the keyboard on the window (virtual
+    /// input waits a moment after it).
+    last_user_input: Option<Instant>,
 }
 
 /// What a cell of the thumbnail strip says: the page, whether it is the current one, whether it
@@ -258,10 +266,20 @@ thread_local! {
 /// One event of the live-mode pipe, on the event loop.
 fn on_pipe(event: crate::pipe::PipeEvent) {
     use crate::pipe::PipeEvent;
-    let Some((weak, state)) = LIVE.with(|live| live.borrow().clone()) else {
+    let Some((weak, shared)) = LIVE.with(|live| live.borrow().clone()) else {
         return;
     };
-    let (Some(window), Ok(mut state)) = (weak.upgrade(), state.try_borrow_mut()) else {
+    let Some(window) = weak.upgrade() else {
+        return;
+    };
+    if let PipeEvent::Line(line) = &event {
+        let replies = answer_line(&window, &shared, line);
+        if let Ok(mut state) = shared.try_borrow_mut() {
+            send(&mut state, replies);
+        }
+        return;
+    }
+    let Ok(mut state) = shared.try_borrow_mut() else {
         return;
     };
     let state = &mut *state;
@@ -270,10 +288,7 @@ fn on_pipe(event: crate::pipe::PipeEvent) {
             state.replies = Some(sender);
             state.ctl.ai_connected = true;
         }
-        PipeEvent::Line(line) => {
-            let replies = state.live.handle(&mut state.ctl, &line);
-            send(state, replies);
-        }
+        PipeEvent::Line(_) => {}
         PipeEvent::Disconnected => {
             state.replies = None;
             state.ctl.ai_connected = false;
@@ -330,6 +345,7 @@ fn build(ctl: Controller) -> Result<(MainWindow, Rc<RefCell<State>>), slint::Pla
         form_rows: Rc::new(VecModel::default()),
         form_side: Rc::new(VecModel::default()),
         form_remake: false,
+        last_user_input: None,
     }));
     if let Ok(state) = state.try_borrow() {
         window.set_pages(ModelRc::from(Rc::clone(&state.rows)));
@@ -385,6 +401,25 @@ impl Headless {
             .invoke_open_menu(index, slint::LogicalPosition::new(x, y));
     }
 
+    /// Live mode: one line from the assistant, answered as the window answers the pipe
+    /// (virtual input goes to this window).
+    pub fn mcp(&self, line: &str) -> Vec<String> {
+        answer_line(&self.window, &self.state, line)
+    }
+
+    /// Live mode: pretend the user used the mouse or keyboard at `at` (the clock of the
+    /// one-second rule, for tests).
+    pub fn note_user_input(&self, at: Instant) {
+        if let Ok(mut state) = self.state.try_borrow_mut() {
+            state.last_user_input = Some(at);
+        }
+    }
+
+    /// What the find box holds (typed into it, not yet searched).
+    pub fn find_box_text(&self) -> String {
+        self.window.get_find_text().to_string()
+    }
+
     /// Write the window from the controller, as after every callback.
     pub fn sync(&self) {
         if let Ok(mut state) = self.state.try_borrow_mut() {
@@ -399,6 +434,16 @@ fn drop_target(window: &MainWindow, state: &Rc<RefCell<State>>) {
     use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
     let (state, weak) = (Rc::clone(state), window.as_weak());
     window.window().on_winit_window_event(move |_, event| {
+        if matches!(
+            event,
+            WindowEvent::CursorMoved { .. }
+                | WindowEvent::MouseInput { .. }
+                | WindowEvent::MouseWheel { .. }
+                | WindowEvent::KeyboardInput { .. }
+        ) && let Ok(mut state) = state.try_borrow_mut()
+        {
+            state.last_user_input = Some(Instant::now());
+        }
         if let WindowEvent::DroppedFile(path) = event
             && let (Some(window), Ok(mut state)) = (weak.upgrade(), state.try_borrow_mut())
         {
@@ -2218,5 +2263,386 @@ fn ui_kind(kind: MarkKind) -> ui::MarkKind {
         MarkKind::DrawRect => ui::MarkKind::DrawRect,
         MarkKind::DrawLine => ui::MarkKind::DrawLine,
         MarkKind::Ghost => ui::MarkKind::Ghost,
+    }
+}
+
+// ------------------------------------------------------------------ live mode, M6b
+
+/// Answer one line from the assistant: the server first, then what only the window can do
+/// (its picture, virtual input, `ui_state`). No borrow of the state is held while the virtual
+/// input runs, since the window's own callbacks borrow it.
+fn answer_line(window: &MainWindow, state: &Rc<RefCell<State>>, line: &str) -> Vec<String> {
+    let (mut replies, work) = {
+        let Ok(mut held) = state.try_borrow_mut() else {
+            return Vec::new();
+        };
+        let held = &mut *held;
+        let replies = held.live.handle(&mut held.ctl, line);
+        let work = held.live.take_window_work();
+        sync(window, held);
+        (replies, work)
+    };
+    for request in work {
+        let outcome = window_call(window, state, &request.call);
+        replies.push(request.reply(outcome));
+    }
+    if let Ok(mut held) = state.try_borrow_mut() {
+        sync(window, &mut held);
+    }
+    replies
+}
+
+fn tool_error(code: ErrorCode, message: impl Into<String>, hint: impl Into<String>) -> ToolError {
+    ToolError::new(code, message, hint)
+}
+
+fn busy_window() -> ToolError {
+    tool_error(ErrorCode::Busy, "the window is busy", "try again").retryable()
+}
+
+/// Carry out one call that only the window answers.
+fn window_call(
+    window: &MainWindow,
+    state: &Rc<RefCell<State>>,
+    call: &WindowCall,
+) -> Result<ToolOutput, ToolError> {
+    let minimized = window.window().is_minimized();
+    let gate = || -> Result<(), ToolError> {
+        let held = state.try_borrow().map_err(|_| busy_window())?;
+        crate::live::input_gate(&held.ctl, minimized, held.last_user_input, Instant::now())
+    };
+    match call {
+        WindowCall::RunAction(_) => Err(tool_error(
+            ErrorCode::Internal,
+            "run_action reached the window's queue",
+            "try again",
+        )),
+        WindowCall::UiState => {
+            let held = state.try_borrow().map_err(|_| busy_window())?;
+            let focused = focused_field(window, &held);
+            Ok(crate::live::ui_state(&held.ctl, focused, minimized).output())
+        }
+        WindowCall::Screenshot(args) => {
+            if minimized {
+                return Err(crate::live::minimized_error());
+            }
+            screenshot(window, args.target, args.max_px)
+        }
+        WindowCall::Mouse(args) => {
+            gate()?;
+            mouse(window, state, args)
+        }
+        WindowCall::Key(args) => {
+            gate()?;
+            let chord = args.keys;
+            let text = key_text(chord.key, chord.shift);
+            press_keys(window, chord.ctrl, chord.shift, chord.alt, &[text]);
+            Ok(ToolOutput::Empty)
+        }
+        WindowCall::TypeText(args) => {
+            gate()?;
+            crate::live::check_text(&args.text)?;
+            let texts: Vec<SharedString> = args
+                .text
+                .chars()
+                .map(|letter| match letter {
+                    '\n' => slint::platform::Key::Return.into(),
+                    other => SharedString::from(other.to_string()),
+                })
+                .collect();
+            press_keys(window, false, false, false, &texts);
+            Ok(ToolOutput::Empty)
+        }
+    }
+}
+
+/// The text box that has the keyboard, if one does.
+fn focused_field(window: &MainWindow, state: &State) -> Option<FocusedField> {
+    if window.get_find_focused() {
+        Some(FocusedField::FindBox)
+    } else if window.get_page_box_focused() {
+        Some(FocusedField::PageBox)
+    } else if window.get_zoom_focused() {
+        Some(FocusedField::ZoomBox)
+    } else if state.props.editing.is_some() {
+        Some(FocusedField::PropertyEdit)
+    } else if window.get_form_open() && window.get_form_has_focus_field() {
+        Some(FocusedField::DialogField)
+    } else {
+        None
+    }
+}
+
+/// A picture of the window's own drawing (never the screen): the whole window, its dialog or
+/// its page area.
+fn screenshot(
+    window: &MainWindow,
+    target: ShotTarget,
+    max_px: Option<u32>,
+) -> Result<ToolOutput, ToolError> {
+    // the drawing lays the window out; the dialog's box tells its size once its change
+    // handlers have run
+    let shot = window.window().take_snapshot().map_err(|error| {
+        tool_error(
+            ErrorCode::Internal,
+            format!("the window could not be drawn: {error}"),
+            "try again",
+        )
+    })?;
+    slint::platform::update_timers_and_animations();
+    let size = window
+        .window()
+        .size()
+        .to_logical(window.window().scale_factor());
+    let (left, top, width, height) = match target {
+        ShotTarget::Window => (0.0, 0.0, size.width, size.height),
+        ShotTarget::PageArea => (
+            window.get_area_x(),
+            window.get_area_y(),
+            window.get_area_width(),
+            window.get_area_height(),
+        ),
+        ShotTarget::Dialog => {
+            if !(window.get_form_open() || window.get_unsaved_open()) {
+                return Err(tool_error(
+                    ErrorCode::NotFound,
+                    "no dialog is open",
+                    "ui_state() tells what is open",
+                ));
+            }
+            let (w, h) = (
+                window.get_dialog_box_width(),
+                window.get_dialog_box_height(),
+            );
+            ((size.width - w) / 2.0, (size.height - h) / 2.0, w, h)
+        }
+    };
+    let scale = window.window().scale_factor();
+    let (full_w, full_h) = (shot.width() as usize, shot.height() as usize);
+    let to_px = |value: f32, most: usize| -> usize {
+        let px = (value * scale).round();
+        if px.is_finite() && px > 0.0 {
+            (px as usize).min(most)
+        } else {
+            0
+        }
+    };
+    let x0 = to_px(left, full_w);
+    let y0 = to_px(top, full_h);
+    let x1 = to_px(left + width, full_w);
+    let y1 = to_px(top + height, full_h);
+    if x1 <= x0 || y1 <= y0 {
+        return Err(tool_error(
+            ErrorCode::Unavailable,
+            "that part of the window has no size now",
+            "take target window instead",
+        ));
+    }
+    let bytes = shot.as_bytes();
+    let mut rgba = Vec::with_capacity((x1 - x0) * (y1 - y0) * 4);
+    for y in y0..y1 {
+        let start = (y * full_w + x0) * 4;
+        let end = (y * full_w + x1) * 4;
+        rgba.extend_from_slice(bytes.get(start..end).unwrap_or_default());
+    }
+    pdftouch_mcp::picture(x1 - x0, y1 - y0, &rgba, max_px, target)
+}
+
+/// A point of the mouse in window pixels; `page_pt` goes through the page's view (zoom and
+/// rotation, as the pointer's own events do) and the scroll of the moment.
+fn window_point(
+    window: &MainWindow,
+    state: &Rc<RefCell<State>>,
+    at: At,
+    coords: Coords,
+) -> Result<(f32, f32), ToolError> {
+    let point = match coords {
+        Coords::WindowPx => (at.x, at.y),
+        Coords::PagePt => {
+            let mut held = state.try_borrow_mut().map_err(|_| busy_window())?;
+            let held = &mut *held;
+            let no_page = || {
+                tool_error(
+                    ErrorCode::Unavailable,
+                    "no page is shown",
+                    "open a document first",
+                )
+            };
+            let page = held
+                .ctl
+                .shell
+                .current()
+                .map(|open| open.page)
+                .ok_or_else(no_page)?;
+            let frame = PageFrame::of(&mut held.ctl.shell).ok_or_else(no_page)?;
+            let slot = held
+                .rows
+                .iter()
+                .find(|slot| usize::try_from(slot.page).ok() == Some(page))
+                .ok_or_else(no_page)?;
+            let (x, y) = frame.view.apply(at.x, at.y);
+            let content_w = f64::from(window.get_area_content_width());
+            let sheet_x = 24.0f64.max((content_w - f64::from(slot.w)) / 2.0);
+            (
+                f64::from(window.get_area_x())
+                    + f64::from(window.get_area_content_x())
+                    + sheet_x
+                    + x,
+                f64::from(window.get_area_y())
+                    + f64::from(window.get_area_content_y())
+                    + f64::from(slot.y)
+                    + y,
+            )
+        }
+    };
+    let size = window
+        .window()
+        .size()
+        .to_logical(window.window().scale_factor());
+    let inside = point.0.is_finite()
+        && point.1.is_finite()
+        && point.0 >= 0.0
+        && point.1 >= 0.0
+        && point.0 < f64::from(size.width)
+        && point.1 < f64::from(size.height);
+    if !inside {
+        return Err(tool_error(
+            ErrorCode::InvalidArgument,
+            format!(
+                "({:.1}, {:.1}) px is outside the window ({:.0} x {:.0})",
+                point.0, point.1, size.width, size.height
+            ),
+            "only the PDF Touch+ window takes virtual input; screenshot() shows its size",
+        ));
+    }
+    Ok((point.0 as f32, point.1 as f32))
+}
+
+/// The virtual mouse: events go straight to the Slint window, the real pointer stays put.
+fn mouse(
+    window: &MainWindow,
+    state: &Rc<RefCell<State>>,
+    args: &MouseArgs,
+) -> Result<ToolOutput, ToolError> {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    const STEPS: u16 = 8;
+    let from = window_point(window, state, args.at, args.coords)?;
+    let to = match (args.action, args.to) {
+        (MouseAction::Drag, Some(to)) => Some(window_point(window, state, to, args.coords)?),
+        (MouseAction::Drag, None) => {
+            return Err(tool_error(
+                ErrorCode::InvalidArgument,
+                "drag needs to",
+                "give to: {x, y}",
+            ));
+        }
+        _ => None,
+    };
+    let slint_window = window.window();
+    let at = |point: (f32, f32)| slint::LogicalPosition::new(point.0, point.1);
+    let send = |event: WindowEvent| slint_window.dispatch_event(event);
+    let click = |button: PointerEventButton| {
+        send(WindowEvent::PointerPressed {
+            position: at(from),
+            button,
+        });
+        send(WindowEvent::PointerReleased {
+            position: at(from),
+            button,
+        });
+    };
+    send(WindowEvent::PointerMoved { position: at(from) });
+    match args.action {
+        MouseAction::Move => {}
+        MouseAction::Click => click(PointerEventButton::Left),
+        MouseAction::Double => {
+            click(PointerEventButton::Left);
+            click(PointerEventButton::Left);
+        }
+        MouseAction::Right => click(PointerEventButton::Right),
+        MouseAction::Drag => {
+            let end = to.unwrap_or(from);
+            send(WindowEvent::PointerPressed {
+                position: at(from),
+                button: PointerEventButton::Left,
+            });
+            for step in 1..=STEPS {
+                let part = f32::from(step) / f32::from(STEPS);
+                let point = (
+                    from.0 + (end.0 - from.0) * part,
+                    from.1 + (end.1 - from.1) * part,
+                );
+                send(WindowEvent::PointerMoved {
+                    position: at(point),
+                });
+            }
+            send(WindowEvent::PointerReleased {
+                position: at(end),
+                button: PointerEventButton::Left,
+            });
+        }
+    }
+    Ok(ToolOutput::Empty)
+}
+
+/// The text Slint reports for a key (a letter with Shift is a capital).
+fn key_text(key: KeyName, shift: bool) -> SharedString {
+    use slint::platform::Key;
+    if let Some(letter) = key.printed() {
+        let letter = if shift {
+            letter.to_ascii_uppercase()
+        } else {
+            letter
+        };
+        return SharedString::from(letter.to_string());
+    }
+    let named = match key {
+        KeyName::Enter => Key::Return,
+        KeyName::Escape => Key::Escape,
+        KeyName::Tab => Key::Tab,
+        KeyName::Backspace => Key::Backspace,
+        KeyName::Delete => Key::Delete,
+        KeyName::Home => Key::Home,
+        KeyName::End => Key::End,
+        KeyName::PageUp => Key::PageUp,
+        KeyName::PageDown => Key::PageDown,
+        KeyName::Left => Key::LeftArrow,
+        KeyName::Right => Key::RightArrow,
+        KeyName::Up => Key::UpArrow,
+        KeyName::Down => Key::DownArrow,
+        KeyName::F1 => Key::F1,
+        KeyName::F2 => Key::F2,
+        KeyName::F3 => Key::F3,
+        KeyName::F4 => Key::F4,
+        KeyName::F5 => Key::F5,
+        KeyName::F6 => Key::F6,
+        KeyName::F7 => Key::F7,
+        KeyName::F8 => Key::F8,
+        KeyName::F9 => Key::F9,
+        KeyName::F10 => Key::F10,
+        KeyName::F11 => Key::F11,
+        _ => Key::F12,
+    };
+    named.into()
+}
+
+/// Press and release each key in turn, with the modifiers held down round them.
+fn press_keys(window: &MainWindow, ctrl: bool, shift: bool, alt: bool, texts: &[SharedString]) {
+    use slint::platform::{Key, WindowEvent};
+    let slint_window = window.window();
+    let held: Vec<SharedString> = [(ctrl, Key::Control), (shift, Key::Shift), (alt, Key::Alt)]
+        .into_iter()
+        .filter(|(down, _)| *down)
+        .map(|(_, key)| key.into())
+        .collect();
+    for text in &held {
+        slint_window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    }
+    for text in texts {
+        slint_window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        slint_window.dispatch_event(WindowEvent::KeyReleased { text: text.clone() });
+    }
+    for text in held.iter().rev() {
+        slint_window.dispatch_event(WindowEvent::KeyReleased { text: text.clone() });
     }
 }
