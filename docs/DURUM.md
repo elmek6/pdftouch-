@@ -83,7 +83,7 @@ sayfa ayarı diyalogları Windows'un kendisidir: Qt sürümü çizildi / sayfa a
 Eskiden kalan, bekleyen:
 - "Gözle denenmedi" listesindeki parçalar kullanıcı kullandıkça kapanır.
 - Eski yedek dallar (`slint-gecis`, `slint-yakinlik`, `s7-egui-sil`) silinmesi kullanıcı kararı.
-6. **MCP sunucusu (2026-11-17):** plan `docs/MCP.md`'de. M1 bitti (45391a7): `pdftouch-mcp` (L4, serde/serde_json), stdio JSON-RPC, `initialize`/`tools/list`/`tools/call`/`ping`, `help`, `status`, tipli hata. M2 bitti (18f8d9c): 10 salt okuma aracı (`open_document`, `new_document`, `list_documents`, `document_info`, `close_document`, `list_objects`, `get_object`, `find_text`, `render_page`, `render_object`), `--root`/`--redact`, `sha2` (yalnızca mcp). M3 bitti (65df009): 24 düzenleme/yazma aracı (nesne, sayfa, `undo`/`redo`/`history`, `save`/`save_as`/`export_pages`), `dry_run` (doc: `Document::begin_trial/end_trial`, tüm dosyayı geri yükler), `--allow-write`. Uygulamadan kopyalanan küçük mantık (pdftouch-app'e bağımlanılmadı): yazı boyutu sınırı 1..500 pt (`TEXT_SIZES`), resim yerleştirme (`oriented`/`upright`, kutuya gerilir). Python karşılaştırması: MCP aynı çekirdek çağrılarını kullanır; testte kaydedilen içerik akışı doğrudan `Document::edit` sonucuyla bayt bayt aynı, `tools/karsilastir_editor.py` çekirdeği zaten Python'a karşı doğruluyor (Python betiği bu ortamda çalıştırılmadı). M4 bitti (2ce92a2): `wait`/`cancel`/`render_pages`/`batch` + `status` iş listesi; iş kuyruğu tek iş parçacığında adım adım (Document `Send` değil), stdin ayrı iş parçacığında satır taşır; `batch` hep-ya-hiç, tek undo adımı (doc: `Document::keep_trial`); `add_text` font klasörü oturumda bir kez taranır. M5 bitti (28c30f6): `feedback`/`feedback_list`, `--feedback <dosya>` (Markdown TODO, tekrar = yerinde `n×`; dosyasız bellekte + hint), `args` metinleri sha256, her `internal` hata kendiliğinden kayıt. M6a bitti (aa81488): canlı kip altyapısı — `pdftouch-mcp` L3.5'e indi, araçlar `DocStore` trait'i üstünden (pencere sekmelerini `LiveDocs` olarak ödünç verir), named pipe (`pipe.rs`) + `pdftouch-mcp --live` köprüsü, ortak undo (`pdftouch-doc` `Note {by: user|ai}`), Allow/Deny onayı (`waiting_for: user`), `run_action`, başlıkta "AI connected"; `tests/live.rs`. Pencerede denendi: new_document → add_rectangle → history → save_as onay bekliyor (Allow/Deny tıklaması elle denenmeli). M6b bitti (c357207): `screenshot` (Slint `take_snapshot`, yalnızca pencere; window/dialog/page_area), `mouse`/`key`/`type_text` (`dispatch_event`, gerçek imleç oynamaz), `ui_state`; onay açıkken sanal girdi `denied_by_user`, kullanıcı son 1 sn içinde girdi yaptıysa `busy`; `tests/livewindow.rs`. Pencerede denendi: new_document → add_rectangle → screenshot → page_pt tıklama seçti (durum çubuğu x 200 y 600 pt) → Ctrl+Z geri aldı.
+6. **MCP sunucusu — bitti (2026-11-18, M1 `45391a7` … M6b `c357207`, M7 bu commit):** kurallar, araçlar, bağlanma ve elle denenecekler `docs/MCP.md`'de; ayrıntı commit'lerde. Açık: `docs/MCP.md > Elle denenecekler`.
 
 ## Açık kalemler
 
@@ -203,6 +203,7 @@ göstergedir. Ölçüm 2026-10-26, S7 sonrası (yalnızca Slint):
 | `pdftouch-app` (L4) | 16.222 + 3.130 `.slint` | 6.027 | `ui/` ~5.944 |
 | **Toplam** | **28.482 + 3.130** | **14.412** | Python ~8.075 satır program |
 
+- **MCP (M1–M7, 2026-11-18):** `pdftouch-mcp` `src/` 8053, `tests/` 3174 satır; app tarafı (`live.rs`, `pipe.rs`, `shell/lend.rs`, `tests/live*.rs`) 1059 satır + `slintapp.rs`'e ~420 (`wc -l`); `pdftouch-mcp.exe` 7,1 MB; 7 ajan oturumu (4 Opus-low, 3 Sonnet-medium), sırayla; 2026-11-18'de 793 test.
 - **egui → Slint geçişinin bedeli:** S7'de egui yarısı silinince app `src/` 19.688 → 16.222 (−3.466),
   `tests/` 6.502 → 6.027 (−475). Karşılaştırma: 2026-10-21'de app (yalnızca egui) `src/` 11.893
   satırdı; bugün Slint ile 16.222 + 3.130 `.slint` (sürekli kaydırma, bul çubuğu, kendi başlık
@@ -214,13 +215,6 @@ göstergedir. Ölçüm 2026-10-26, S7 sonrası (yalnızca Slint):
 - Bellek: boş pencere ~32 MB, 12 sayfalık belgeyle ~42 MB (çalışma kümesi).
 - **Görünüm uyumu işi (2026-11-17):** app `src/` 16659, `.slint` 3375, `tests/` 6252 satır (`wc -l`); işin kendisi ~+250 satır (`Headless`, `screens.rs`, form satırları). Print penceresi 22 alan satırından ~14 satıra indi.
 - **Görünüm uyumu oturumu (2026-11-17):** 4 ajan + ana oturum, `git diff --shortstat c7cdec2 HEAD`: 15 dosya, +453 / −129 satır (net ~+324). Ajan süreleri kabaca: ajan 1 ~15 dk duvar (~25 dk ajan süresi), ajan 2 ~37 dk, ajan 3 ~1,5 sa, ana oturum (doğrulama + DURUM) ~35 dk, bunun ~10 dk'sı `Derle.bat` (tam derleme). Sonrası: app `src/` 16.874, `.slint` 3.452, `tests/` 6.286 satır.
-- **MCP M6b (2026-11-18):** `pdftouch-mcp/src/window.rs` 504, `slintapp.rs`'e ~420, `tests/livewindow.rs` ~215 satır (`wc -l`).
-- **MCP M6a (2026-11-17):** `pdftouch-mcp` `src/` 7418 satır; app'e `live.rs` + `pipe.rs` + `shell/lend.rs` 484, `tests/live.rs` 443 satır (`wc -l`).
-- **MCP M5 (2026-11-17):** `pdftouch-mcp` `src/` 5601, `tests/` 3174 satır (`wc -l`); release exe ~7,3 MB; 2026-11-17'de `cargo test` temiz.
-- **MCP M1 (2026-11-17):** `pdftouch-mcp` `src/` 512, `tests/` 151 satır (`wc -l`); release exe ~0,3 MB.
-- **MCP M4 (2026-11-17):** `pdftouch-mcp` `src/` 6036, `tests/` 2819 satır (`wc -l`).
-- **MCP M3 (2026-11-17):** `pdftouch-mcp` `src/` 4733, `tests/` 2246 satır (`wc -l`, rustfmt sonrası); 2026-11-17'de `cargo test` temiz.
-- **MCP M2 (2026-11-17):** `pdftouch-mcp` `src/` 2489, `tests/` 858 satır (`wc -l`); release exe ~4,9 MB (PDFium bağlayıcısı + png + sha2); 2026-11-17'de tüm çalışma alanı 734 test.
 - **Gözlem:** Rust'ta çekirdek ucuz ve doğrulanabilir; pahalı kalem arayüz (egui'de her şey elle
   kurulur). B4+B7 app'e ~2.700 satır, B3 ~1.050, B6 ~1.500 satır `src/` ekledi.
 

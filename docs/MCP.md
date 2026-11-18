@@ -203,7 +203,7 @@ file_exists, pdf_error, font_missing_glyph, limit_exceeded, unavailable, job_exp
 | M4 | İş kuyruğu: `[async]` araçlar, `wait/cancel`, `batch` atomik | bitti (2ce92a2): `tests/jobs.rs`; `status` ilerleme/eta veriyor, batch tek undo adımı |
 | M5 | Feedback + `docs/mcp-todo.md` + `internal` hatası otomatik kayıt | bitti (28c30f6): `tests/feedback.rs` + `src/feedback.rs` birim testleri; tekrar eden kayıt dosyada yerinde sayaç artırıyor |
 | M6 | Canlı kip: named pipe, `run_action`, `screenshot`, sanal fare/klavye, `ui_state`, onay diyaloğu, ortak undo (`by`) | bitti (M6a aa81488, M6b c357207): M6a pipe, `--live` köprüsü, `run_action`, onay, ortak undo (`tests/live.rs`); M6b `screenshot`, `mouse`/`key`/`type_text`, `ui_state` (`tests/livewindow.rs`) |
-| M7 | Ölçüm: satır/süre `DURUM.md > Maliyet` | — |
+| M7 | Ölçüm: satır/süre `DURUM.md > Maliyet` | bitti (2026-11-18): Maliyet satırı, bölüm 8–9 |
 
 ### Canlı kip mimarisi (M6a)
 
@@ -247,3 +247,37 @@ söylemiyor); yerine `minimized`.
 - Diske yazma/silme: **kullanıcı onayı şart** (6. ve 9. prensip).
 - Canlı kipte ekran görüntüsü + **sanal fare/klavye** (yalnızca uygulama penceresi).
 - Crate adı: **`pdftouch-mcp`** (onaylandı).
+
+---
+
+## 8. Bağlanma (Claude Code)
+
+Köke `.mcp.json` konmaz (kök kuralı); sunucu kullanıcı ayarına eklenir. `<proje>` = bu klasör.
+
+```
+# Başsız: kendi belgelerini açar, yalnızca --root altında; yazma için --allow-write
+claude mcp add pdftouch -- "<proje>	argetelease\pdftouch-mcp.exe" --root "<pdf klasörü>" --feedback "<proje>\docs\mcp-todo.md"
+
+# Canlı: açık PDF Touch+ penceresiyle birlikte çalışır (kaydetme pencerede Allow/Deny ister)
+claude mcp add pdftouch-live -- "<proje>	argetelease\pdftouch-mcp.exe" --live --feedback "<proje>\docs\mcp-todo.md"
+```
+`pdfium.dll` exe'nin yanında olmalı (Derle.bat dağıtım klasörüne koyar). Bayraklar: `--root <klasör>` (çoklu),
+`--allow-write`, `--redact`, `--feedback <dosya>`, `--live`.
+
+## 9. Elle denenecekler (pencerede; testlerde geçti, gerçek pencerede denenmedi)
+
+- [ ] Canlı kipte `save_as` → Allow: dosya yazılıyor; Deny: `denied_by_user`. (Ajan Allow'a basamaz — bilerek.)
+- [ ] Pencerede elle yapılan düzenleme `history`'de `by: user`; Ctrl+Z yapay zekanın adımını da geri alıyor.
+- [ ] Fareyi oynatırken gelen sanal girdi `busy` alıyor; pencere simge durumundayken `unavailable`.
+- [ ] Gerçek pencerede `screenshot(target: dialog)` ve sağ tık menüsü.
+- [ ] Ekran ölçeği %100'den farklıyken `page_area` kırpması ve `page_pt` tıklaması.
+- [ ] Canlı kipte dosya kökü `USERPROFILE` (geniş): daraltılsın mı? — kullanıcı kararı.
+- [ ] `Derle.bat` bir kez çift tıklanıp temiz bittiği görülsün (ajan ortamında `.bat` çalışmadı; adımlar `cargo` ile tek tek koşuldu).
+
+## 10. Bilinen sapmalar
+
+- `add_text` konumu taban çizgisi başlangıcı (uygulama: kutunun sol üst köşesi).
+- `ui_state`'te `menu_open` yok (Slint bildirmiyor); yerine `minimized`.
+- `key` kendi 64 tuşluk `KeyName` enum'unu kullanır (app'in `Key`'i yalnızca kısayol tuşları).
+- `new_document` belgeyi dirty açar (`Document::new_with` gibi); kapatmak `discard:true` ister.
+- Renk ayrıştırma ve yazı boyutu sınırı app'ten kopyalandı (pdftouch-mcp app'e bağlanamaz).
