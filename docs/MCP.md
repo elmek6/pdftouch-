@@ -266,10 +266,12 @@ claude mcp add pdftouch-live -- "<proje>\target\release\pdftouch-mcp.exe" --live
 
 ## 9. Elle denenecekler (pencerede; testlerde geçti, gerçek pencerede denenmedi)
 
-- [ ] Canlı kipte `save_as` → Allow: dosya yazılıyor; Deny: `denied_by_user`. (Ajan Allow'a basamaz — bilerek.)
-- [ ] Pencerede elle yapılan düzenleme `history`'de `by: user`; Ctrl+Z yapay zekanın adımını da geri alıyor.
+- [x] Canlı kipte `save_as` → Allow: dosya yazılıyor; Deny: `denied_by_user` (2026-11-18, kullanıcı bastı). Ajan Allow'a basamaz; izin sistemi de engelliyor.
+- [x] Pencerede elle yapılan düzenleme `history`'de `by: user` (2026-11-18).
+- [ ] Ctrl+Z gerçek pencerede yapay zekanın adımını da geri alıyor (testte geçiyor).
 - [ ] Fareyi oynatırken gelen sanal girdi `busy` alıyor; pencere simge durumundayken `unavailable`.
-- [ ] Gerçek pencerede `screenshot(target: dialog)` ve sağ tık menüsü.
+- [x] Gerçek pencerede `screenshot(target: dialog)` onay penceresini doğru kırpıyor (2026-11-18).
+- [ ] Sağ tık menüsü sanal fareyle.
 - [ ] Ekran ölçeği %100'den farklıyken `page_area` kırpması ve `page_pt` tıklaması.
 - [x] Canlı kipte dosya kökü proje klasörüyle sınırlandı (2026-11-18, kullanıcı kararı).
 - [x] `Derle.bat` ajan ortamında da temiz (2026-11-18): sorun `NoDefaultCurrentDirectoryInExePath`, çağrı `.\Derle.bat`.
@@ -281,5 +283,4 @@ claude mcp add pdftouch-live -- "<proje>\target\release\pdftouch-mcp.exe" --live
 - `key` kendi 64 tuşluk `KeyName` enum'unu kullanır (app'in `Key`'i yalnızca kısayol tuşları).
 - `new_document` belgeyi dirty açar (`Document::new_with` gibi); kapatmak `discard:true` ister.
 - Renk ayrıştırma ve yazı boyutu sınırı app'ten kopyalandı (pdftouch-mcp app'e bağlanamaz).
-
 - `list_documents` canlı kipte yolu `\?\C:\...` (Windows uzun yol öneki) ile gösteriyor; işlevsel değil, görünüm.
