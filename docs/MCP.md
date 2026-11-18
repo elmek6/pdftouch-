@@ -281,3 +281,5 @@ claude mcp add pdftouch-live -- "<proje>\target\release\pdftouch-mcp.exe" --live
 - `key` kendi 64 tuşluk `KeyName` enum'unu kullanır (app'in `Key`'i yalnızca kısayol tuşları).
 - `new_document` belgeyi dirty açar (`Document::new_with` gibi); kapatmak `discard:true` ister.
 - Renk ayrıştırma ve yazı boyutu sınırı app'ten kopyalandı (pdftouch-mcp app'e bağlanamaz).
+
+- `list_documents` canlı kipte yolu `\?\C:\...` (Windows uzun yol öneki) ile gösteriyor; işlevsel değil, görünüm.
