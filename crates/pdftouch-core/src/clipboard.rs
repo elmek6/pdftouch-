@@ -173,7 +173,10 @@ fn snippet_keeping<M: PageModel>(
                 op("Tr", &[Object::Int(state.render_mode)]),
                 matrix_op(text.tm, "Tm"),
             ]);
-            let show = &editor.instructions()[object.first];
+            let show = editor
+                .instructions()
+                .get(object.first)
+                .ok_or(EditError::UnreadableText)?;
             if show.op == "'" || show.op == "\"" {
                 // the line move is already in the text matrix, so only the string is kept
                 let string = show
@@ -189,9 +192,13 @@ fn snippet_keeping<M: PageModel>(
         }
         ObjectData::Path(_) if object.has_clip() => {
             // copy the visible painting only, not the clipping effect
+            let painted = editor
+                .instructions()
+                .get(object.first..=object.last)
+                .ok_or(EditError::UnreadableText)?;
             parts.push(without_clip_operators(
                 &editor.bytes(object.first, object.last),
-                &editor.instructions()[object.first..=object.last],
+                painted,
             ));
         }
         _ => parts.push(editor.bytes(object.first, object.last)),
@@ -202,11 +209,15 @@ fn snippet_keeping<M: PageModel>(
 
 /// The same bytes with every `W` and `W*` instruction cut out.
 fn without_clip_operators(body: &[u8], instructions: &[Instruction]) -> Vec<u8> {
-    let base = instructions[0].start;
+    let base = instructions.first().map_or(0, |first| first.start);
     let mut out = body.to_vec();
     for instruction in instructions.iter().rev() {
         if matches!(Operator::parse(&instruction.op), Some(Operator::Clip(_))) {
-            out.drain(instruction.start - base..instruction.end - base);
+            let from = instruction.start.saturating_sub(base);
+            let to = instruction.end.saturating_sub(base);
+            if from <= to && to <= out.len() {
+                out.drain(from..to);
+            }
         }
     }
     out
@@ -227,7 +238,7 @@ fn reference(instruction: &Instruction) -> Option<(usize, ResourceCategory, &str
         // a pattern is the last operand, after the colour components
         "scn" | "SCN" => {
             let last = operands.len().checked_sub(1)?;
-            let name = operands[last].as_name()?;
+            let name = operands.get(last)?.as_name()?;
             return Some((last, ResourceCategory::Pattern, name));
         }
         _ => return None,
@@ -292,13 +303,16 @@ pub fn free_clip_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
 pub fn rewrite(body: &[u8], renames: &[Rename]) -> Result<Vec<u8>> {
     let mut out: Vec<Vec<u8>> = Vec::new();
     for instruction in tokenize(body)? {
-        let raw = body[instruction.start..instruction.end].to_vec();
+        let raw = body
+            .get(instruction.start..instruction.end)
+            .ok_or(EditError::UnreadableText)?
+            .to_vec();
         let renamed = reference(&instruction).and_then(|(at, category, name)| {
             let rename = renames
                 .iter()
                 .find(|rename| rename.category == category && rename.from == name)?;
             let mut operands = instruction.operands.clone();
-            operands[at] = Object::Name(Name::new(rename.to.clone()));
+            *operands.get_mut(at)? = Object::Name(Name::new(rename.to.clone()));
             Some(op(&instruction.op, &operands))
         });
         out.push(renamed.unwrap_or(raw));
