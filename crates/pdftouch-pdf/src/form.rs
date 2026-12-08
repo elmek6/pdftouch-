@@ -654,8 +654,28 @@ fn set_list(
         }
     }
     let options = options.to_vec();
-    install_appearance(file, terminal, |width, height, da, _| {
-        list_appearance(&options, &indices, width, height, &da)
+    let da = inherited(file, terminal.id, b"DA")
+        .and_then(|da| da.as_str().ok())
+        .map(parse_da)
+        .unwrap_or_default();
+    let first_height = terminal
+        .widgets
+        .iter()
+        .find_map(|widget| rect_of(file, *widget))
+        .map_or(0.0, |[_, bottom, _, top]| top - bottom);
+    let top = list_top(&indices, first_height, list_size(&da));
+    if let Ok(dict) = file.get_dictionary_mut(terminal.id) {
+        if top > 0 {
+            dict.set(
+                "TI",
+                lopdf::Object::Integer(i64::try_from(top).unwrap_or(0)),
+            );
+        } else {
+            dict.remove(b"TI");
+        }
+    }
+    install_appearance(file, terminal, |width, height, da, quadding| {
+        list_appearance(&options, &indices, width, height, &da, quadding)
     });
 }
 
@@ -807,6 +827,38 @@ const EXTRA_GLYPHS: [(char, u8, &str, u16); 6] = [
     ('\u{130}', 6, "Idotaccent", 278),
 ];
 
+/// WinAnsi codes 128..=159 that Unicode spells with other code points: (character, code, advance
+/// width in 1/1000 em).
+const WINANSI_HIGH: [(char, u8, u16); 27] = [
+    ('\u{20AC}', 0x80, 556),
+    ('\u{201A}', 0x82, 222),
+    ('\u{192}', 0x83, 556),
+    ('\u{201E}', 0x84, 333),
+    ('\u{2026}', 0x85, 1000),
+    ('\u{2020}', 0x86, 556),
+    ('\u{2021}', 0x87, 556),
+    ('\u{2C6}', 0x88, 333),
+    ('\u{2030}', 0x89, 1000),
+    ('\u{160}', 0x8A, 667),
+    ('\u{2039}', 0x8B, 333),
+    ('\u{152}', 0x8C, 1000),
+    ('\u{17D}', 0x8E, 611),
+    ('\u{2018}', 0x91, 222),
+    ('\u{2019}', 0x92, 222),
+    ('\u{201C}', 0x93, 333),
+    ('\u{201D}', 0x94, 333),
+    ('\u{2022}', 0x95, 350),
+    ('\u{2013}', 0x96, 556),
+    ('\u{2014}', 0x97, 1000),
+    ('\u{2DC}', 0x98, 333),
+    ('\u{2122}', 0x99, 1000),
+    ('\u{161}', 0x9A, 500),
+    ('\u{203A}', 0x9B, 333),
+    ('\u{153}', 0x9C, 944),
+    ('\u{17E}', 0x9E, 500),
+    ('\u{178}', 0x9F, 667),
+];
+
 /// The width of a line in Helvetica at `size`, in points. Other characters count as 556
 /// (an average lower-case letter).
 fn text_width(line: &str, size: f64) -> f64 {
@@ -815,6 +867,9 @@ fn text_width(line: &str, size: f64) -> f64 {
         .take(MAX_VALUE)
         .map(|ch| {
             if let Some((_, _, _, width)) = EXTRA_GLYPHS.iter().find(|glyph| glyph.0 == ch) {
+                return u64::from(*width);
+            }
+            if let Some((_, _, width)) = WINANSI_HIGH.iter().find(|entry| entry.0 == ch) {
                 return u64::from(*width);
             }
             u32::from(ch)
@@ -833,12 +888,23 @@ fn hex_string(line: &str) -> String {
     for ch in line.chars() {
         let byte = match EXTRA_GLYPHS.iter().find(|glyph| glyph.0 == ch) {
             Some(glyph) => glyph.1,
-            None => u8::try_from(u32::from(ch)).unwrap_or(b'?'),
+            None => winansi_code(ch),
         };
         out.push_str(&format!("{byte:02X}"));
     }
     out.push('>');
     out
+}
+
+/// The WinAnsi code of a character, `?` when the encoding has none.
+fn winansi_code(ch: char) -> u8 {
+    if let Some(entry) = WINANSI_HIGH.iter().find(|entry| entry.0 == ch) {
+        return entry.1;
+    }
+    match u8::try_from(u32::from(ch)) {
+        Ok(code) if !(0x80..0xA0).contains(&code) => code,
+        _ => b'?',
+    }
 }
 
 fn helvetica_resources() -> lopdf::Dictionary {
@@ -926,23 +992,45 @@ fn text_appearance(
 /// How many option lines of a list box are drawn.
 const MAX_LIST_LINES: usize = 500;
 
-/// A list box: every option on its own line, the chosen ones on a highlight.
+/// The font size of a list box line.
+fn list_size(da: &DefaultAppearance) -> f64 {
+    if da.size > 0.0 { da.size } else { 12.0 }
+}
+
+/// The first option shown: 0 while the first chosen one fits in the box, else the chosen
+/// one itself (at the top), so a selection is always visible.
+fn list_top(chosen: &[usize], height: f64, size: f64) -> usize {
+    let visible = ((height - 4.0) / (size * 1.15)).floor().max(1.0) as usize;
+    match chosen.first() {
+        Some(first) if *first >= visible => *first,
+        _ => 0,
+    }
+}
+
+/// A list box: the options from `/TI` on, each on its own line (aligned by `/Q`), the chosen
+/// ones on a highlight.
 fn list_appearance(
     options: &[String],
     chosen: &[usize],
     width: f64,
     height: f64,
     da: &DefaultAppearance,
+    quadding: i64,
 ) -> lopdf::Stream {
-    let size = if da.size > 0.0 { da.size } else { 12.0 };
+    let size = list_size(da);
     let step = size * 1.15;
+    let top_index = list_top(chosen, height, size);
     let mut body = format!(
         "/Tx BMC q 1 1 {} {} re W n\n",
         fmt(width - 2.0),
         fmt(height - 2.0)
     );
-    for at in chosen.iter().take(MAX_LIST_LINES) {
-        let top = height - 2.0 - step * *at as f64;
+    for at in chosen
+        .iter()
+        .filter(|at| **at >= top_index)
+        .take(MAX_LIST_LINES)
+    {
+        let top = height - 2.0 - step * (*at - top_index) as f64;
         body.push_str(&format!(
             "0.6 0.75 0.85 rg 2 {} {} {} re f\n",
             fmt(top - step),
@@ -956,18 +1044,31 @@ fn list_appearance(
         da.color.operator()
     ));
     let mut previous = (0.0, 0.0);
-    for (at, option) in options.iter().enumerate().take(MAX_LIST_LINES) {
-        let y = height - 2.0 - step * at as f64 - size;
+    for (at, option) in options
+        .iter()
+        .enumerate()
+        .skip(top_index)
+        .take(MAX_LIST_LINES)
+    {
+        let y = height - 2.0 - step * (at - top_index) as f64 - size;
         if y < -step {
             break;
         }
+        let free = (width - 8.0) - text_width(option, size);
+        let shift = match quadding {
+            1 => free / 2.0,
+            2 => free,
+            _ => 0.0,
+        }
+        .max(0.0);
+        let x = 4.0 + shift;
         body.push_str(&format!(
             "{} {} Td {} Tj\n",
-            fmt(4.0 - previous.0),
+            fmt(x - previous.0),
             fmt(y - previous.1),
             hex_string(option)
         ));
-        previous = (4.0, y);
+        previous = (x, y);
     }
     body.push_str("ET Q EMC");
     form_xobject(width, height, helvetica_resources(), body)

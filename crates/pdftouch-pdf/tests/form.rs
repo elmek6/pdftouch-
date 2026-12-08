@@ -617,10 +617,10 @@ fn a_single_select_list_box_refuses_several_and_unknown_choices() {
 #[test]
 fn turkish_letters_are_drawn_with_their_own_glyphs_not_question_marks() {
     let mut file = one_field(vec![("FT", name("Tx")), ("DA", string("/Helv 12 Tf 0 g"))]);
-    file.fill_form(&[("f".to_owned(), text("ğĞşŞıİ€"))])
+    file.fill_form(&[("f".to_owned(), text("ğĞşŞıİ\u{FFFD}"))])
         .expect("fills");
     let appearance = appearance_text(&mut file);
-    // Codes 1..=6 for the six Turkish letters, `?` (3F) for the euro sign.
+    // Codes 1..=6 for the six Turkish letters, `?` (3F) for what WinAnsi lacks.
     assert!(appearance.contains("<0102030405063F>"), "{appearance}");
     let bytes = file.to_bytes().expect("saves");
     let doc = lopdf::Document::load_mem(&bytes).expect("loads");
@@ -678,4 +678,77 @@ fn turkish_letters_count_with_their_glyph_widths() {
         .expect("fills");
     let x = first_x(&appearance_text(&mut file));
     assert!((x - (2.0 + 96.0 - 15.01)).abs() < 0.05, "x {x}");
+}
+
+#[test]
+fn winansi_high_characters_get_their_own_codes_and_widths() {
+    let mut file = one_field(vec![("FT", name("Tx")), ("DA", string("/Helv 12 Tf 0 g"))]);
+    file.fill_form(&[("f".to_owned(), text("€…™–Ÿž"))])
+        .expect("fills");
+    let appearance = appearance_text(&mut file);
+    assert!(appearance.contains("<808599969F9E>"), "{appearance}");
+    // Right-aligned width: € 556 + … 1000 + ™ 1000 = 2.556 em at 10 pt.
+    let mut file = one_field(vec![
+        ("FT", name("Tx")),
+        ("DA", string("/Helv 10 Tf 0 g")),
+        ("Q", Object::Integer(2)),
+    ]);
+    file.fill_form(&[("f".to_owned(), text("€…™"))])
+        .expect("fills");
+    let x = first_x(&appearance_text(&mut file));
+    assert!((x - (2.0 + 96.0 - 25.56)).abs() < 0.05, "x {x}");
+}
+
+fn tall_list(q: i64, count: usize) -> PdfFile {
+    let options: Vec<Object> = (0..count).map(|n| string(&format!("o{n}"))).collect();
+    one_field(vec![
+        ("FT", name("Ch")),
+        ("Q", Object::Integer(q)),
+        ("DA", string("/Helv 10 Tf 0 g")),
+        ("Opt", Object::Array(options)),
+    ])
+}
+
+fn has_ti(file: &mut PdfFile) -> Option<i64> {
+    let bytes = file.to_bytes().expect("saves");
+    let doc = lopdf::Document::load_mem(&bytes).expect("loads");
+    doc.objects
+        .values()
+        .filter_map(|object| object.as_dict().ok())
+        .find_map(|dict| dict.get(b"TI").ok().and_then(|ti| ti.as_i64().ok()))
+}
+
+#[test]
+fn a_list_box_scrolls_to_the_chosen_option_and_writes_ti() {
+    // 20 pt high, 10 pt font: one line is visible (floor(16 / 11.5) = 1).
+    let mut file = tall_list(0, 10);
+    file.fill_form(&[("f".to_owned(), list_of(&["o7"]))])
+        .expect("fills");
+    let appearance = appearance_text(&mut file);
+    assert!(appearance.contains("<6F37>"), "{appearance}");
+    assert!(!appearance.contains("<6F30>"), "{appearance}");
+    assert!(appearance.contains("0.6 0.75 0.85 rg"), "{appearance}");
+    assert_eq!(has_ti(&mut file), Some(7));
+    // A chosen first option needs no scrolling and clears /TI.
+    file.fill_form(&[("f".to_owned(), list_of(&["o0"]))])
+        .expect("fills");
+    assert_eq!(has_ti(&mut file), None);
+}
+
+#[test]
+fn a_list_box_aligns_its_lines_by_q() {
+    let mut xs = Vec::new();
+    for q in 0..=2 {
+        let mut file = tall_list(q, 3);
+        file.fill_form(&[("f".to_owned(), list_of(&["o0"]))])
+            .expect("fills");
+        xs.push(first_x(&appearance_text(&mut file)));
+    }
+    // "o0" at 10 pt: (556 + 556) / 100 = 11.12; the usable width is 92.
+    assert!((xs[0] - 4.0).abs() < 0.01, "{xs:?}");
+    assert!(
+        (xs[1] - (4.0 + (92.0 - 11.12) / 2.0)).abs() < 0.05,
+        "{xs:?}"
+    );
+    assert!((xs[2] - (4.0 + 92.0 - 11.12)).abs() < 0.05, "{xs:?}");
 }
