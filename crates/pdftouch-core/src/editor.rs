@@ -482,7 +482,11 @@ impl<M: PageModel> PageEditor<M> {
 
     /// The bytes of a run of instructions.
     pub(crate) fn bytes(&self, first: usize, last: usize) -> Vec<u8> {
-        self.data[self.instructions[first].start..self.instructions[last].end].to_vec()
+        let range = match (self.instructions.get(first), self.instructions.get(last)) {
+            (Some(first), Some(last)) => self.data.get(first.start..last.end),
+            _ => None,
+        };
+        range.map(<[u8]>::to_vec).unwrap_or_default()
     }
 
     // ------------------------------------------------------------------ index
@@ -566,21 +570,24 @@ impl<M: PageModel> PageEditor<M> {
         let mut new = new.to_vec();
         // streams may omit spaces next to delimiters ("TD[(a)]TJ"): keep the new tokens apart
         if let Some(&byte) = new.first()
-            && start > 0
-            && glues(self.data[start - 1], byte)
+            && let Some(&before) = start.checked_sub(1).and_then(|i| self.data.get(i))
+            && glues(before, byte)
         {
             new.insert(0, b' ');
         }
         if let Some(&byte) = new.last()
-            && end < self.data.len()
-            && glues(byte, self.data[end])
+            && let Some(&after) = self.data.get(end)
+            && glues(byte, after)
         {
             new.push(b' ');
         }
+        let (Some(head), Some(tail)) = (self.data.get(..start), self.data.get(end..)) else {
+            return Err(EditError::BatchOverlap);
+        };
         let mut data = Vec::with_capacity(self.data.len() + new.len());
-        data.extend_from_slice(&self.data[..start]);
+        data.extend_from_slice(head);
         data.extend_from_slice(&new);
-        data.extend_from_slice(&self.data[end..]);
+        data.extend_from_slice(tail);
         self.data = data;
         self.history.push(Splice { start, end, new });
         Ok(())
@@ -666,7 +673,9 @@ impl<M: PageModel> PageEditor<M> {
             });
         };
         let state = &object.state;
-        let instruction = self.instructions[object.first].clone();
+        let Some(instruction) = self.instructions.get(object.first).cloned() else {
+            return Err(EditError::NoSuchObject(index));
+        };
         let current_font = self.font_of(state)?;
         if current_font.vertical {
             return Err(EditError::VerticalText);
@@ -882,7 +891,9 @@ impl<M: PageModel> PageEditor<M> {
         let object = self.object(index)?.clone();
         match &object.data {
             ObjectData::Text(text) => {
-                let instruction = self.instructions[object.first].clone();
+                let Some(instruction) = self.instructions.get(object.first).cloned() else {
+                    return Err(EditError::NoSuchObject(index));
+                };
                 let mut parts: Vec<Vec<u8>> = Vec::new();
                 if instruction.op == "'" {
                     parts.push(b"T*".to_vec());
@@ -908,9 +919,16 @@ impl<M: PageModel> PageEditor<M> {
             }
             _ if object.has_clip() => {
                 // keep the clip, drop the visible painting
-                let paint_start = self.instructions[object.last].start;
-                let body_start = self.instructions[object.first].start;
-                let mut body = self.data[body_start..paint_start].to_vec();
+                let (Some(paint), Some(body_first)) = (
+                    self.instructions.get(object.last),
+                    self.instructions.get(object.first),
+                ) else {
+                    return Err(EditError::NoSuchObject(index));
+                };
+                let Some(kept) = self.data.get(body_first.start..paint.start) else {
+                    return Err(EditError::NoSuchObject(index));
+                };
+                let mut body = kept.to_vec();
                 body.push(b'n');
                 self.splice(object.first, object.last, &body)
             }
