@@ -613,3 +613,69 @@ fn a_single_select_list_box_refuses_several_and_unknown_choices() {
             .is_err()
     );
 }
+
+#[test]
+fn turkish_letters_are_drawn_with_their_own_glyphs_not_question_marks() {
+    let mut file = one_field(vec![("FT", name("Tx")), ("DA", string("/Helv 12 Tf 0 g"))]);
+    file.fill_form(&[("f".to_owned(), text("ğĞşŞıİ€"))])
+        .expect("fills");
+    let appearance = appearance_text(&mut file);
+    // Codes 1..=6 for the six Turkish letters, `?` (3F) for the euro sign.
+    assert!(appearance.contains("<0102030405063F>"), "{appearance}");
+    let bytes = file.to_bytes().expect("saves");
+    let doc = lopdf::Document::load_mem(&bytes).expect("loads");
+    let glyphs: Vec<String> = doc
+        .objects
+        .values()
+        .filter_map(|object| {
+            let Object::Stream(stream) = object else {
+                return None;
+            };
+            let Ok(Object::Dictionary(resources)) = stream.dict.get(b"Resources") else {
+                return None;
+            };
+            let Ok(Object::Dictionary(fonts)) = resources.get(b"Font") else {
+                return None;
+            };
+            let Ok(Object::Dictionary(font)) = fonts.get(b"Helv") else {
+                return None;
+            };
+            let Ok(Object::Dictionary(encoding)) = font.get(b"Encoding") else {
+                return None;
+            };
+            let Ok(Object::Array(items)) = encoding.get(b"Differences") else {
+                return None;
+            };
+            Some(
+                items
+                    .iter()
+                    .filter_map(|item| match item {
+                        Object::Name(glyph) => String::from_utf8(glyph.clone()).ok(),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            )
+        })
+        .collect();
+    assert!(
+        glyphs
+            .iter()
+            .any(|g| g == "gbreve Gbreve scedilla Scedilla dotlessi Idotaccent"),
+        "{glyphs:?}"
+    );
+}
+
+#[test]
+fn turkish_letters_count_with_their_glyph_widths() {
+    let mut file = one_field(vec![
+        ("FT", name("Tx")),
+        ("DA", string("/Helv 10 Tf 0 g")),
+        ("Q", Object::Integer(2)),
+    ]);
+    // Right-aligned: x = 2 + 96 - width; ı is 278, ğ 556, Ş 667 -> 1.501 em at 10 pt.
+    file.fill_form(&[("f".to_owned(), text("ığŞ"))])
+        .expect("fills");
+    let x = first_x(&appearance_text(&mut file));
+    assert!((x - (2.0 + 96.0 - 15.01)).abs() < 0.05, "x {x}");
+}

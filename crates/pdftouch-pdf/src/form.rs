@@ -4,7 +4,7 @@
 //! only draws it. So filling a form is two writes: the value, and an appearance stream
 //! (`/AP`) for the widget, so a viewer that does not rebuild appearances still shows the
 //! answer. `/NeedAppearances` is set as well, for the characters the simple appearance
-//! cannot draw (it is Latin-1 Helvetica).
+//! cannot draw (Latin-1 plus the Turkish letters, in Helvetica).
 //!
 //! The file is hostile input: the field tree is walked with a depth limit, a visited set
 //! and a count limit, and every lookup goes through `get()` and `Option`.
@@ -795,13 +795,28 @@ const HELVETICA: [u16; 95] = [
     222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
 ];
 
-/// The width of a line in Helvetica at `size`, in points. Characters outside ASCII count
-/// as 556 (an average lower-case letter).
+/// Turkish letters Helvetica has glyphs for but WinAnsi has no code for: (character, code in
+/// the appearance font, glyph name, advance width in 1/1000 em). The codes are WinAnsi control
+/// codes nobody uses; the font's `/Differences` binds them to the glyphs.
+const EXTRA_GLYPHS: [(char, u8, &str, u16); 6] = [
+    ('\u{11F}', 1, "gbreve", 556),
+    ('\u{11E}', 2, "Gbreve", 778),
+    ('\u{15F}', 3, "scedilla", 500),
+    ('\u{15E}', 4, "Scedilla", 667),
+    ('\u{131}', 5, "dotlessi", 278),
+    ('\u{130}', 6, "Idotaccent", 278),
+];
+
+/// The width of a line in Helvetica at `size`, in points. Other characters count as 556
+/// (an average lower-case letter).
 fn text_width(line: &str, size: f64) -> f64 {
     let thousandths: u64 = line
         .chars()
         .take(MAX_VALUE)
         .map(|ch| {
+            if let Some((_, _, _, width)) = EXTRA_GLYPHS.iter().find(|glyph| glyph.0 == ch) {
+                return u64::from(*width);
+            }
             u32::from(ch)
                 .checked_sub(32)
                 .and_then(|at| HELVETICA.get(usize::try_from(at).ok()?))
@@ -811,11 +826,15 @@ fn text_width(line: &str, size: f64) -> f64 {
     thousandths as f64 * size / 1000.0
 }
 
-/// A text string as a PDF hex string in WinAnsi (`?` for what it cannot hold).
+/// A text string as a PDF hex string in the appearance font's encoding (WinAnsi plus
+/// [`EXTRA_GLYPHS`]; `?` for what it cannot hold).
 fn hex_string(line: &str) -> String {
     let mut out = String::from("<");
     for ch in line.chars() {
-        let byte = u8::try_from(u32::from(ch)).unwrap_or(b'?');
+        let byte = match EXTRA_GLYPHS.iter().find(|glyph| glyph.0 == ch) {
+            Some(glyph) => glyph.1,
+            None => u8::try_from(u32::from(ch)).unwrap_or(b'?'),
+        };
         out.push_str(&format!("{byte:02X}"));
     }
     out.push('>');
@@ -823,11 +842,23 @@ fn hex_string(line: &str) -> String {
 }
 
 fn helvetica_resources() -> lopdf::Dictionary {
+    let mut encoding = lopdf::Dictionary::new();
+    encoding.set("Type", lopdf::Object::Name(b"Encoding".to_vec()));
+    encoding.set(
+        "BaseEncoding",
+        lopdf::Object::Name(b"WinAnsiEncoding".to_vec()),
+    );
+    let mut differences = Vec::new();
+    for (_, code, glyph, _) in EXTRA_GLYPHS {
+        differences.push(lopdf::Object::Integer(i64::from(code)));
+        differences.push(lopdf::Object::Name(glyph.as_bytes().to_vec()));
+    }
+    encoding.set("Differences", lopdf::Object::Array(differences));
     let mut font = lopdf::Dictionary::new();
     font.set("Type", lopdf::Object::Name(b"Font".to_vec()));
     font.set("Subtype", lopdf::Object::Name(b"Type1".to_vec()));
     font.set("BaseFont", lopdf::Object::Name(b"Helvetica".to_vec()));
-    font.set("Encoding", lopdf::Object::Name(b"WinAnsiEncoding".to_vec()));
+    font.set("Encoding", lopdf::Object::Dictionary(encoding));
     let mut fonts = lopdf::Dictionary::new();
     fonts.set("Helv", lopdf::Object::Dictionary(font));
     let mut resources = lopdf::Dictionary::new();
