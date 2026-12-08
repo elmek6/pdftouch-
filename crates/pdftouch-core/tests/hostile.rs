@@ -235,3 +235,33 @@ fn page_ranges_never_panic() {
         }
     }
 }
+
+#[test]
+fn truncated_lexer_and_jpeg_headers_never_panic() {
+    // kesik ad kacisi, kesik hex dizgi/sozluk, EI'siz satir ici resim, kesik sayilar
+    let streams: [&[u8]; 9] = [
+        b"/A#",
+        b"/A#4",
+        b"/A#41",
+        b"<",
+        b"<41",
+        b"<<",
+        b"<</A",
+        b"BI /W 1 ID ",
+        b"+",
+    ];
+    for s in streams {
+        let _ = tokenize(s);
+    }
+    // kesik JFIF / Exif / SOF bolumleri
+    let jpegs: [&[u8]; 5] = [
+        b"\xFF\xD8\xFF\xC0\x00\x02",
+        b"\xFF\xD8\xFF\xC0\x00\x08\x08\x00\x01\x00\x01",
+        b"\xFF\xD8\xFF\xE0\x00\x07JFIF\0",
+        b"\xFF\xD8\xFF\xE1\x00\x08Exif\0\0",
+        b"\xFF\xD8\xFF\xE1\x00\x0AExif\0\0MM",
+    ];
+    for j in jpegs {
+        let _ = parse_jpeg(j);
+    }
+}

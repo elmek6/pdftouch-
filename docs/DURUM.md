@@ -106,7 +106,7 @@ Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
   taştı; büyütünce düzeldi. Gerçek OS ölçek değişiminde görülmedi (denenmedi).
 - **Çökmeme:** `clippy::indexing_slicing` ile elle yazılı kodda ~85 nokta sayıldı (2026-11-14);
   `pdftouch-pdf`, `-doc` ve `-app`'taki 27'si aynı gün `get()`/desenle çevrildi (kalan: 0).
-  Kalanlar `pdftouch-core`'da (~70: lexer, imagefile, editor, fonts, clipboard…); bunların
+  Kalanlar `pdftouch-core`'da (2026-12-08: 37; lexer ve imagefile çevrildi, kalan: editor 12, fonts 7, clipboard 6, interpreter 4, pagerange 3, encodings 3, objinfo 1, truetype 1); bunların
   çoğu `tests/hostile.rs` ile bozuk girdiyle zorlandı, çökme yok. Sonraki adım: core'dakileri
   `get()`'e çevirmek ya da `hostile.rs`'e lopdf'lu bozuk PDF vakası eklemek. `Derle.bat` yalnızca
   `unwrap/expect/panic/unreachable` yakalar.

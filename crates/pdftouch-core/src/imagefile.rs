@@ -116,8 +116,10 @@ fn bytes(data: &[u8], at: usize, len: usize) -> Result<&[u8], ImageError> {
 }
 
 fn be16(data: &[u8], at: usize) -> Result<u16, ImageError> {
-    let two = bytes(data, at, 2)?;
-    Ok(u16::from_be_bytes([two[0], two[1]]))
+    let &[a, b] = bytes(data, at, 2)? else {
+        return Err(ImageError::Damaged("the header ends too soon"));
+    };
+    Ok(u16::from_be_bytes([a, b]))
 }
 
 /// Read a JPEG's header. Stops at the start of the scan; pixels are not touched.
@@ -153,9 +155,9 @@ pub fn parse_jpeg(data: &[u8]) -> Result<JpegInfo, ImageError> {
         let body = bytes(data, at + 2, length - 2)?;
         match code {
             0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => {
-                if body.len() < 6 {
+                let (Some(&precision), Some(&components)) = (body.get(5), body.first()) else {
                     return Err(ImageError::Damaged("the frame header is short"));
-                }
+                };
                 if !matches!(code, 0xC0..=0xC2) {
                     return Err(ImageError::Unsupported(
                         "this kind of JPEG (lossless or arithmetic coding)",
@@ -163,18 +165,18 @@ pub fn parse_jpeg(data: &[u8]) -> Result<JpegInfo, ImageError> {
                 }
                 let height = u32::from(be16(body, 1)?);
                 let width = u32::from(be16(body, 3)?);
-                info = Some((width, height, body[5], body[0], code == 0xC2));
+                info = Some((width, height, precision, components, code == 0xC2));
             }
             0xE0 if body.starts_with(b"JFIF\0") && body.len() >= 12 => {
                 let (x, y) = (f64::from(be16(body, 8)?), f64::from(be16(body, 10)?));
-                dpi = match body[7] {
-                    1 => Some((x, y)),
-                    2 => Some((x * 2.54, y * 2.54)),
+                dpi = match body.get(7).copied() {
+                    Some(1) => Some((x, y)),
+                    Some(2) => Some((x * 2.54, y * 2.54)),
                     _ => None, // only the shape of a pixel
                 };
             }
             0xE1 if body.starts_with(b"Exif\0\0") => {
-                let (turned, resolution) = parse_exif(&body[6..]);
+                let (turned, resolution) = parse_exif(body.get(6..).unwrap_or_default());
                 if let Some(turned) = turned {
                     orientation = turned;
                 }
@@ -215,16 +217,15 @@ fn parse_exif(tiff: &[u8]) -> (Option<Orientation>, Option<(f64, f64)>) {
         _ => return (None, None),
     };
     let u16_at = |at: usize| -> Option<u16> {
-        let two = tiff.get(at..at.checked_add(2)?)?;
+        let two: [u8; 2] = tiff.get(at..at.checked_add(2)?)?.try_into().ok()?;
         Some(if little {
-            u16::from_le_bytes([two[0], two[1]])
+            u16::from_le_bytes(two)
         } else {
-            u16::from_be_bytes([two[0], two[1]])
+            u16::from_be_bytes(two)
         })
     };
     let u32_at = |at: usize| -> Option<u32> {
-        let four = tiff.get(at..at.checked_add(4)?)?;
-        let array = [four[0], four[1], four[2], four[3]];
+        let array: [u8; 4] = tiff.get(at..at.checked_add(4)?)?.try_into().ok()?;
         Some(if little {
             u32::from_le_bytes(array)
         } else {

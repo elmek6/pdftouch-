@@ -302,6 +302,11 @@ impl<'a> Lexer<'a> {
 
     // ------------------------------------------------------------------ helpers
 
+    /// The bytes from the cursor on (empty when the cursor is past the end).
+    fn rest(&self) -> &'a [u8] {
+        self.d.get(self.p..).unwrap_or_default()
+    }
+
     /// Skip whitespace and `%` comments.
     pub fn skip_ws(&mut self) {
         while let Some(&c) = self.d.get(self.p) {
@@ -330,7 +335,7 @@ impl<'a> Lexer<'a> {
             }
             self.p += 1;
         }
-        &self.d[start..self.p]
+        self.d.get(start..self.p).unwrap_or_default()
     }
 
     // ------------------------------------------------------------------ objects
@@ -352,7 +357,7 @@ impl<'a> Lexer<'a> {
             }
             0x3C => {
                 // <
-                if self.d[self.p..].starts_with(b"<<") {
+                if self.rest().starts_with(b"<<") {
                     Ok(Token::Object(Object::Dict(self.dictionary()?)))
                 } else {
                     let data = self.hex_string()?;
@@ -467,12 +472,16 @@ impl<'a> Lexer<'a> {
 
     /// Read a hexadecimal string, ignoring anything that is not a hex digit.
     fn hex_string(&mut self) -> Result<Vec<u8>> {
-        let end = self.d[self.p..]
+        let end = self
+            .rest()
             .iter()
             .position(|&c| c == b'>')
             .ok_or(ContentError::UnterminatedHexString)?
             + self.p;
-        let mut digits: Vec<u8> = self.d[self.p + 1..end]
+        let mut digits: Vec<u8> = self
+            .d
+            .get(self.p + 1..end)
+            .unwrap_or_default()
             .iter()
             .copied()
             .filter(|c| c.is_ascii_hexdigit())
@@ -484,9 +493,12 @@ impl<'a> Lexer<'a> {
         Ok(digits
             .chunks(2)
             .map(|pair| {
-                let hi = (pair[0] as char).to_digit(16).unwrap_or(0) as u8;
-                let lo = (pair[1] as char).to_digit(16).unwrap_or(0) as u8;
-                hi << 4 | lo
+                let digit = |i: usize| {
+                    pair.get(i)
+                        .and_then(|&c| (c as char).to_digit(16))
+                        .unwrap_or(0) as u8
+                };
+                digit(0) << 4 | digit(1)
             })
             .collect())
     }
@@ -500,7 +512,7 @@ impl<'a> Lexer<'a> {
             if self.p >= self.d.len() {
                 return Err(ContentError::UnterminatedDict);
             }
-            if self.d[self.p..].starts_with(b">>") {
+            if self.rest().starts_with(b">>") {
                 self.p += 2;
                 return Ok(out);
             }
@@ -605,7 +617,11 @@ impl<'a> Lexer<'a> {
             end: self.p,
             inline: Some(InlineImage {
                 params,
-                data: self.d[data_start..data_end].to_vec(),
+                data: self
+                    .d
+                    .get(data_start..data_end)
+                    .unwrap_or_default()
+                    .to_vec(),
             }),
         })
     }
@@ -644,7 +660,7 @@ fn is_ei_whitespace(c: u8) -> bool {
 /// whitespace or the end of the stream.
 fn ei_follows(d: &[u8], pos: usize) -> bool {
     let mut i = pos;
-    while i < d.len() && is_ei_whitespace(d[i]) {
+    while d.get(i).is_some_and(|&c| is_ei_whitespace(c)) {
         i += 1;
     }
     if d.get(i..i + 2) != Some(b"EI".as_slice()) {
@@ -669,17 +685,15 @@ fn scan_for_ei(d: &[u8], from: usize, strict: bool) -> Option<usize> {
             }
     };
     if strict {
-        (from..d.len()).find(|&i| is_ei_whitespace(d[i]) && ei_at(i + 1))
+        (from..d.len()).find(|&i| d.get(i).is_some_and(|&c| is_ei_whitespace(c)) && ei_at(i + 1))
     } else {
         (from..d.len()).find(|&i| ei_at(i))
     }
 }
 
 fn find(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
-    if from > haystack.len() {
-        return None;
-    }
-    haystack[from..]
+    haystack
+        .get(from..)?
         .windows(needle.len())
         .position(|w| w == needle)
         .map(|i| i + from)
@@ -738,23 +752,23 @@ fn latin1(raw: &[u8]) -> String {
 /// Resolve `#xx` escapes in a raw name and decode it as latin-1.
 fn unescape_name(raw: &[u8]) -> String {
     let mut out = String::with_capacity(raw.len());
-    let mut i = 0;
-    while i < raw.len() {
-        let escaped = (raw[i] == b'#' && i + 2 < raw.len())
-            .then(|| {
-                let hi = (raw[i + 1] as char).to_digit(16)?;
-                let lo = (raw[i + 2] as char).to_digit(16)?;
-                Some((hi * 16 + lo) as u8)
-            })
-            .flatten();
+    let mut rest = raw;
+    while let Some((&first, tail)) = rest.split_first() {
+        let escaped = match (first, tail) {
+            (b'#', &[hi, lo, ..]) => (hi as char)
+                .to_digit(16)
+                .zip((lo as char).to_digit(16))
+                .map(|(hi, lo)| (hi * 16 + lo) as u8),
+            _ => None,
+        };
         match escaped {
             Some(byte) => {
                 out.push(byte as char);
-                i += 3;
+                rest = tail.get(2..).unwrap_or_default();
             }
             None => {
-                out.push(raw[i] as char);
-                i += 1;
+                out.push(first as char);
+                rest = tail;
             }
         }
     }
@@ -766,15 +780,18 @@ fn unescape_name(raw: &[u8]) -> String {
 /// A token with a dot becomes [`Object::Real`], everything else [`Object::Int`], because
 /// serialization must not turn `1` into `1.0`.
 fn parse_number(raw: &[u8]) -> Option<Object> {
-    let body = match raw.first()? {
-        b'+' | b'-' => &raw[1..],
+    let body = match raw.split_first()? {
+        (b'+' | b'-', tail) => tail,
         _ => raw,
     };
     let digits = |s: &[u8]| s.iter().take_while(|c| c.is_ascii_digit()).count();
     let leading = digits(body);
     let (consumed, has_dot) = if leading > 0 {
         if body.get(leading) == Some(&b'.') {
-            (leading + 1 + digits(&body[leading + 1..]), true)
+            (
+                leading + 1 + digits(body.get(leading + 1..).unwrap_or_default()),
+                true,
+            )
         } else {
             (leading, false)
         }
@@ -782,7 +799,7 @@ fn parse_number(raw: &[u8]) -> Option<Object> {
         if body.first() != Some(&b'.') {
             return None;
         }
-        let trailing = digits(&body[1..]);
+        let trailing = digits(body.get(1..).unwrap_or_default());
         if trailing == 0 {
             return None;
         }
