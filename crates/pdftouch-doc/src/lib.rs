@@ -798,6 +798,22 @@ impl<V: Viewer> Document<V> {
         Ok(self.version != before)
     }
 
+    /// Every form field of the document (empty without a form).
+    pub fn form_fields(&self) -> Vec<pdftouch_pdf::FormField> {
+        self.file.form_fields()
+    }
+
+    /// Fill in form fields by name, as one undo step; all or none.
+    pub fn fill_form(&mut self, values: &[(String, pdftouch_pdf::FormValue)]) -> Result<bool> {
+        let chosen = values.to_vec();
+        let before = self.version;
+        self.page_op(0, move |file| {
+            file.fill_form(&chosen)?;
+            Ok(0)
+        })?;
+        Ok(self.version != before)
+    }
+
     /// Write the given pages to a new file. The open document is not changed.
     pub fn extract_pages(&mut self, pages: &[usize], path: impl AsRef<Path>) -> Result<()> {
         self.commit();

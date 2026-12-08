@@ -42,6 +42,8 @@ pub enum FileError {
     Image(ImageError),
     /// The file is password protected and no password (or a wrong one) was given.
     Locked,
+    /// A form could not be filled in.
+    Form(crate::form::FormError),
 }
 
 impl std::fmt::Display for FileError {
@@ -56,6 +58,7 @@ impl std::fmt::Display for FileError {
             Self::NoPath => f.write_str("A new document needs a file name"),
             Self::Image(error) => write!(f, "{error}"),
             Self::Locked => f.write_str("The file is password protected."),
+            Self::Form(error) => write!(f, "{error}"),
             Self::NotAClip(what) => write!(f, "These are not copied objects: {what}"),
             Self::Rotation(degrees) => {
                 write!(

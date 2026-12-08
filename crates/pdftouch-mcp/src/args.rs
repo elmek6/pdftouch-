@@ -690,6 +690,26 @@ pub struct InfoArgs {
     pub creator: Option<String>,
 }
 
+/// Arguments of `fill_form`: field name to answer.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FillFormArgs {
+    /// The document id.
+    pub doc: u64,
+    /// Field name (as `list_form_fields` gives it) to answer.
+    pub values: std::collections::BTreeMap<String, FieldAnswer>,
+}
+
+/// An answer on the wire: `true`/`false` for a check box, text for the rest.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum FieldAnswer {
+    /// On or off.
+    Checked(bool),
+    /// Text, a choice, or the on-state of a radio button.
+    Text(String),
+}
+
 /// Arguments of `save_as`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -808,6 +828,7 @@ pub const BATCH_TOOLS: &[Tool] = &[
     Tool::PageSetup,
     Tool::Layout,
     Tool::SetInfo,
+    Tool::FillForm,
 ];
 
 impl BatchCall {
@@ -961,6 +982,10 @@ pub enum ToolCall {
     Layout(LayoutArgs),
     /// `set_info`.
     SetInfo(SetInfoArgs),
+    /// `list_form_fields`.
+    ListFormFields(DocArgs),
+    /// `fill_form`.
+    FillForm(FillFormArgs),
     /// `undo`.
     Undo(DocArgs),
     /// `redo`.
@@ -1047,6 +1072,8 @@ impl ToolCall {
             Tool::PageSetup => ToolCall::PageSetup(args(tool, arguments)?),
             Tool::Layout => ToolCall::Layout(args(tool, arguments)?),
             Tool::SetInfo => ToolCall::SetInfo(args(tool, arguments)?),
+            Tool::ListFormFields => ToolCall::ListFormFields(args(tool, arguments)?),
+            Tool::FillForm => ToolCall::FillForm(args(tool, arguments)?),
             Tool::Undo => ToolCall::Undo(args(tool, arguments)?),
             Tool::Redo => ToolCall::Redo(args(tool, arguments)?),
             Tool::History => ToolCall::History(args(tool, arguments)?),
@@ -1133,6 +1160,7 @@ impl ToolCall {
             Self::PageSetup(a) => a.doc,
             Self::Layout(a) => a.doc,
             Self::SetInfo(a) => a.doc,
+            Self::FillForm(a) => a.doc,
             Self::Undo(a) | Self::Redo(a) | Self::Save(a) => a.doc,
             Self::SaveAs(a) => a.doc,
             Self::CloseDocument(a) => a.doc,

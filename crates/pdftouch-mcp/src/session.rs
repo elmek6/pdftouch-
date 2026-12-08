@@ -20,8 +20,8 @@ use pdftouch_core::kinds::Kind;
 use pdftouch_core::objinfo::{base_size, image_info};
 use pdftouch_core::pagerange::InfoField;
 use pdftouch_doc::{Author, Document, PageVersion};
-use pdftouch_pdf::FileError;
 use pdftouch_pdf::pages::BlankPage;
+use pdftouch_pdf::{FileError, FormFieldKind};
 use pdftouch_pdfium::{FindOptions, FindPattern, PageLayout};
 use serde::Serialize;
 use serde_json::Value;
@@ -33,8 +33,9 @@ use crate::args::{
 };
 use crate::image::{self, Pixel};
 use crate::out::{
-    Colour, DocumentDetail, DocumentList, DocumentRow, FontDetail, FontView, Hit, Hits, ImageView,
-    InfoFields, ObjectDetail, ObjectList, ObjectView, Opened, PageRow, PictureMeta, Shown,
+    Colour, DocumentDetail, DocumentList, DocumentRow, FontDetail, FontView, FormFieldList,
+    FormFieldView, FormKindName, Hit, Hits, ImageView, InfoFields, ObjectDetail, ObjectList,
+    ObjectView, Opened, PageRow, PictureMeta, Shown,
 };
 use crate::render::Render;
 use crate::store::{DocStore, OwnedDocs};
@@ -180,13 +181,15 @@ fn file_error(error: &FileError) -> ToolError {
             "pages count from 1",
         ),
         FileError::Content(edit) => edit::edit_error(edit),
-        FileError::LastPage | FileError::Rotation(_) | FileError::Font(_) | FileError::Image(_) => {
-            ToolError::new(
-                ErrorCode::InvalidArgument,
-                error.to_string(),
-                "change the arguments and try again",
-            )
-        }
+        FileError::LastPage
+        | FileError::Rotation(_)
+        | FileError::Font(_)
+        | FileError::Image(_)
+        | FileError::Form(_) => ToolError::new(
+            ErrorCode::InvalidArgument,
+            error.to_string(),
+            "change the arguments and try again",
+        ),
         other if other.needs_password() => ToolError::new(
             ErrorCode::PdfError,
             "the file is password protected, or the password is wrong",
@@ -609,6 +612,35 @@ impl Session {
     }
 
     // ------------------------------------------------------------------ reading pages
+
+    /// `list_form_fields`.
+    pub fn list_form_fields(&mut self, args: DocArgs) -> Result<ToolOutput, ToolError> {
+        let doc = self.doc_mut(args.doc)?;
+        let fields = doc
+            .form_fields()
+            .into_iter()
+            .map(|field| FormFieldView {
+                name: field.name,
+                kind: match field.kind {
+                    FormFieldKind::Text => FormKindName::Text,
+                    FormFieldKind::CheckBox => FormKindName::CheckBox,
+                    FormFieldKind::RadioButton => FormKindName::RadioButton,
+                    FormFieldKind::ComboBox => FormKindName::ComboBox,
+                    FormFieldKind::ListBox => FormKindName::ListBox,
+                    FormFieldKind::PushButton => FormKindName::PushButton,
+                    FormFieldKind::Signature => FormKindName::Signature,
+                },
+                value: field.value,
+                options: field.options,
+                read_only: field.read_only,
+                max_len: field.max_len,
+                multiline: field.multiline,
+                page: field.page.map(page_number),
+                rect: field.rect.map(RectPt::of),
+            })
+            .collect();
+        data(&FormFieldList { fields })
+    }
 
     /// `list_objects`.
     pub fn list_objects(&mut self, args: ListObjectsArgs) -> Result<ToolOutput, ToolError> {

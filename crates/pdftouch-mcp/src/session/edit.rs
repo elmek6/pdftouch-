@@ -14,14 +14,18 @@ use pdftouch_core::matrix::Matrix;
 use pdftouch_core::pagerange::InfoField;
 use pdftouch_core::truetype::{self, TrueTypeFont};
 use pdftouch_pdf::pages::{BlankPage, PageSetup};
-use pdftouch_pdf::{FileError, PageSurface, load_image};
+use pdftouch_pdf::{FileError, FormValue, PageSurface, load_image};
+
+/// How many fields one `fill_form` call may name.
+const MAX_FORM_VALUES: usize = 500;
 
 use super::*;
 use crate::Tool;
 use crate::args::{
     AddImageArgs, AddLineArgs, AddRectangleArgs, AddTextArgs, ColourArg, DeleteObjectArgs,
-    EditTextArgs, ImportPagesArgs, InsertPagesArgs, LayoutArgs, MoveArgs, MovePageArgs,
-    OpacityArgs, PageArgs, PageSetupArgs, PagesArgs, RotateArgs, SetInfoArgs, StyleArgs, TryOut,
+    EditTextArgs, FieldAnswer, FillFormArgs, ImportPagesArgs, InsertPagesArgs, LayoutArgs,
+    MoveArgs, MovePageArgs, OpacityArgs, PageArgs, PageSetupArgs, PagesArgs, RotateArgs,
+    SetInfoArgs, StyleArgs, TryOut,
 };
 use crate::out::{Author, Edited, EditedPicture, Epoch, History, HistoryStep, Undone};
 
@@ -892,6 +896,40 @@ impl Session {
         }
         self.run_page_op(Tool::SetInfo, args.doc, |doc| {
             doc.set_info(&values).map(|_| 0)
+        })
+    }
+
+    /// `fill_form`.
+    pub fn fill_form(&mut self, args: FillFormArgs) -> Result<ToolOutput, ToolError> {
+        if args.values.is_empty() {
+            return Err(invalid(
+                "values is empty",
+                "give field names from list_form_fields and their answers",
+            ));
+        }
+        if args.values.len() > MAX_FORM_VALUES {
+            return Err(ToolError::new(
+                ErrorCode::LimitExceeded,
+                format!(
+                    "{} values; at most {MAX_FORM_VALUES} per call",
+                    args.values.len()
+                ),
+                "split the work into several calls",
+            ));
+        }
+        let mut values = Vec::new();
+        for (name, answer) in args.values {
+            let value = match answer {
+                FieldAnswer::Checked(on) => FormValue::Checked(on),
+                FieldAnswer::Text(text) => {
+                    check_text(&text)?;
+                    FormValue::Text(text)
+                }
+            };
+            values.push((name, value));
+        }
+        self.run_page_op(Tool::FillForm, args.doc, |doc| {
+            doc.fill_form(&values).map(|_| 0)
         })
     }
 

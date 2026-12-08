@@ -400,3 +400,56 @@ pub struct BatchDone {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dry_run: bool,
 }
+
+/// One form field, as `list_form_fields` shows it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FormFieldView {
+    /// The name `fill_form` takes.
+    pub name: String,
+    /// What the field holds.
+    pub kind: FormKindName,
+    /// The value; empty when unset (or a button that is off).
+    pub value: String,
+    /// The choices of a list, the on-states of a button.
+    pub options: Vec<String>,
+    /// The user cannot change it, so `fill_form` refuses it.
+    pub read_only: bool,
+    /// The most characters a text box takes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_len: Option<usize>,
+    /// A text box of several lines.
+    pub multiline: bool,
+    /// The page of the first widget, from 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<usize>,
+    /// The first widget on that page, in pt, origin bottom-left.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rect: Option<crate::args::RectPt>,
+}
+
+/// The kinds of form field on the wire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FormKindName {
+    /// A text box.
+    Text,
+    /// A check box.
+    CheckBox,
+    /// A radio button group.
+    RadioButton,
+    /// A drop-down list.
+    ComboBox,
+    /// A list box.
+    ListBox,
+    /// A push button.
+    PushButton,
+    /// A signature field.
+    Signature,
+}
+
+/// The reply of `list_form_fields`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FormFieldList {
+    /// The fields, in file order.
+    pub fields: Vec<FormFieldView>,
+}

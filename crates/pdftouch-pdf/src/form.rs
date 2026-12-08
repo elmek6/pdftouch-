@@ -1,0 +1,756 @@
+//! Interactive form fields (`/AcroForm`): listing them and filling them in.
+//!
+//! A field's value lives in the field (`/V`), not on the page; the widget annotation
+//! only draws it. So filling a form is two writes: the value, and an appearance stream
+//! (`/AP`) for the widget, so a viewer that does not rebuild appearances still shows the
+//! answer. `/NeedAppearances` is set as well, for the characters the simple appearance
+//! cannot draw (it is Latin-1 Helvetica).
+//!
+//! The file is hostile input: the field tree is walked with a depth limit, a visited set
+//! and a count limit, and every lookup goes through `get()` and `Option`.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::convert::{number, resolved};
+use crate::file::{FileError, PdfFile, Result};
+use crate::pages::{text_of, text_string};
+
+/// How deep the field tree is followed.
+const MAX_DEPTH: usize = 32;
+
+/// How many fields are read; more are ignored.
+const MAX_FIELDS: usize = 10_000;
+
+/// How many characters one text value may have.
+const MAX_VALUE: usize = 32_768;
+
+/// `/Ff` bit 1: the user cannot change the field.
+const FF_READ_ONLY: i64 = 1;
+/// `/Ff` bit 13 (text): several lines.
+const FF_MULTILINE: i64 = 1 << 12;
+/// `/Ff` bit 16 (button): radio button.
+const FF_RADIO: i64 = 1 << 15;
+/// `/Ff` bit 17 (button): push button.
+const FF_PUSH: i64 = 1 << 16;
+/// `/Ff` bit 18 (choice): drop-down list, not a list box.
+const FF_COMBO: i64 = 1 << 17;
+/// `/Ff` bit 19 (choice): the user may type a value that is not in the list.
+const FF_EDIT: i64 = 1 << 18;
+
+/// What a field holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FormFieldKind {
+    /// A text box.
+    Text,
+    /// A check box: on or off.
+    CheckBox,
+    /// One choice among several widgets of a field.
+    RadioButton,
+    /// A drop-down list.
+    ComboBox,
+    /// A list box.
+    ListBox,
+    /// A button that does something; it holds no value.
+    PushButton,
+    /// A signature field; it cannot be filled in here.
+    Signature,
+}
+
+/// One field of the form, as a reader sees it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FormField {
+    /// The fully qualified name: the partial names (`/T`) from the top, joined by dots.
+    pub name: String,
+    /// What the field holds.
+    pub kind: FormFieldKind,
+    /// The value: the text, the chosen option, the on-state of a button that is on, or
+    /// empty (a button that is off).
+    pub value: String,
+    /// The choices: the options of a list, the on-states of a button.
+    pub options: Vec<String>,
+    /// The user cannot change it.
+    pub read_only: bool,
+    /// `/MaxLen` of a text box.
+    pub max_len: Option<usize>,
+    /// A text box of several lines.
+    pub multiline: bool,
+    /// The first page the field is on, counted from 0.
+    pub page: Option<usize>,
+    /// Where the first widget is on that page, as (left, bottom, right, top) in points.
+    pub rect: Option<[f64; 4]>,
+}
+
+/// An answer for a field.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FormValue {
+    /// Text for a text box or a list, the on-state for a radio button.
+    Text(String),
+    /// On or off for a check box.
+    Checked(bool),
+}
+
+/// Why a form could not be filled in.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FormError {
+    /// The form has no field with this name.
+    NoSuchField(String),
+    /// The field is read-only.
+    ReadOnly(String),
+    /// A push button or a signature holds no value.
+    NotFillable(String),
+    /// A check box wants `true`/`false`, the others want text.
+    WrongType {
+        /// The field.
+        field: String,
+        /// What it wants.
+        wants: &'static str,
+    },
+    /// The text is not one of the field's options; the options are named.
+    NotAnOption {
+        /// The field.
+        field: String,
+        /// What it accepts.
+        options: Vec<String>,
+    },
+    /// The text is longer than the field takes.
+    TooLong {
+        /// The field.
+        field: String,
+        /// The most characters it takes.
+        max: usize,
+    },
+}
+
+impl std::fmt::Display for FormError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoSuchField(name) => write!(f, "the form has no field named {name:?}"),
+            Self::ReadOnly(name) => write!(f, "the field {name:?} is read-only"),
+            Self::NotFillable(name) => {
+                write!(
+                    f,
+                    "the field {name:?} is a button or signature; it holds no value"
+                )
+            }
+            Self::WrongType { field, wants } => {
+                write!(f, "the field {field:?} takes {wants}")
+            }
+            Self::NotAnOption { field, options } => {
+                write!(f, "the field {field:?} accepts only one of {options:?}")
+            }
+            Self::TooLong { field, max } => {
+                write!(f, "the field {field:?} takes at most {max} characters")
+            }
+        }
+    }
+}
+
+/// A terminal field: the object that holds the value, and the widgets that draw it.
+struct Terminal {
+    id: lopdf::ObjectId,
+    name: String,
+    widgets: Vec<lopdf::ObjectId>,
+}
+
+impl PdfFile {
+    /// Every field of the form, in file order. A file without a form has none.
+    pub fn form_fields(&self) -> Vec<FormField> {
+        let file = self.shared();
+        let file = file.borrow();
+        let pages = widget_pages(&file, &self.page_ids());
+        terminals(&file)
+            .iter()
+            .map(|terminal| describe(&file, terminal, &pages))
+            .collect()
+    }
+
+    /// Fill in fields by name. Nothing is written for a name that fails; the caller
+    /// (the document layer) puts the file back when this returns an error.
+    pub fn fill_form(&self, values: &[(String, FormValue)]) -> Result<()> {
+        let file = self.shared();
+        let mut file = file.borrow_mut();
+        let all = terminals(&file);
+        for (name, value) in values {
+            let terminal = all
+                .iter()
+                .find(|terminal| terminal.name == *name)
+                .ok_or_else(|| form_error(FormError::NoSuchField(name.clone())))?;
+            fill_one(&mut file, terminal, value)?;
+        }
+        if !values.is_empty() {
+            need_appearances(&mut file);
+        }
+        Ok(())
+    }
+}
+
+fn form_error(error: FormError) -> FileError {
+    FileError::Form(error)
+}
+
+// ---------------------------------------------------------------------- reading
+
+fn terminals(file: &lopdf::Document) -> Vec<Terminal> {
+    let mut out = Vec::new();
+    let Some(roots) = acro_form(file)
+        .and_then(|form| form.get(b"Fields").ok())
+        .and_then(|fields| resolved(file, fields))
+        .and_then(|fields| fields.as_array().ok())
+    else {
+        return out;
+    };
+    let mut seen = BTreeSet::new();
+    for root in roots {
+        if let lopdf::Object::Reference(id) = root {
+            walk(file, *id, "", 0, &mut out, &mut seen);
+        }
+    }
+    out
+}
+
+fn acro_form(file: &lopdf::Document) -> Option<&lopdf::Dictionary> {
+    let root = file.trailer.get(b"Root").ok()?;
+    let catalog = resolved(file, root)?.as_dict().ok()?;
+    let form = resolved(file, catalog.get(b"AcroForm").ok()?)?;
+    form.as_dict().ok()
+}
+
+fn walk(
+    file: &lopdf::Document,
+    id: lopdf::ObjectId,
+    prefix: &str,
+    depth: usize,
+    out: &mut Vec<Terminal>,
+    seen: &mut BTreeSet<lopdf::ObjectId>,
+) {
+    if depth > MAX_DEPTH || out.len() >= MAX_FIELDS || !seen.insert(id) {
+        return;
+    }
+    let Ok(dict) = file.get_dictionary(id) else {
+        return;
+    };
+    let partial = dict
+        .get(b"T")
+        .ok()
+        .and_then(|object| resolved(file, object))
+        .and_then(|object| object.as_str().ok())
+        .map(text_of);
+    let name = match (prefix.is_empty(), partial) {
+        (_, None) => prefix.to_owned(),
+        (true, Some(partial)) => partial,
+        (false, Some(partial)) => format!("{prefix}.{partial}"),
+    };
+    let kids: Vec<lopdf::ObjectId> = dict
+        .get(b"Kids")
+        .ok()
+        .and_then(|kids| resolved(file, kids))
+        .and_then(|kids| kids.as_array().ok())
+        .map(|kids| {
+            kids.iter()
+                .filter_map(|kid| match kid {
+                    lopdf::Object::Reference(id) => Some(*id),
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let named_kids: Vec<lopdf::ObjectId> = kids
+        .iter()
+        .copied()
+        .filter(|kid| {
+            file.get_dictionary(*kid)
+                .is_ok_and(|kid| kid.get(b"T").is_ok())
+        })
+        .collect();
+    if !named_kids.is_empty() {
+        for kid in named_kids {
+            walk(file, kid, &name, depth + 1, out, seen);
+        }
+        return;
+    }
+    if name.is_empty() {
+        return;
+    }
+    let widgets = if kids.is_empty() { vec![id] } else { kids };
+    out.push(Terminal { id, name, widgets });
+}
+
+/// A field attribute, from the field or the nearest parent that has it.
+fn inherited<'a>(
+    file: &'a lopdf::Document,
+    id: lopdf::ObjectId,
+    key: &[u8],
+) -> Option<&'a lopdf::Object> {
+    let mut at = id;
+    for _ in 0..MAX_DEPTH {
+        let dict = file.get_dictionary(at).ok()?;
+        if let Ok(value) = dict.get(key) {
+            return resolved(file, value);
+        }
+        at = match dict.get(b"Parent").ok()? {
+            lopdf::Object::Reference(parent) => *parent,
+            _ => return None,
+        };
+    }
+    None
+}
+
+fn flags(file: &lopdf::Document, id: lopdf::ObjectId) -> i64 {
+    inherited(file, id, b"Ff")
+        .and_then(|object| object.as_i64().ok())
+        .unwrap_or(0)
+}
+
+fn kind_of(file: &lopdf::Document, id: lopdf::ObjectId) -> FormFieldKind {
+    let ff = flags(file, id);
+    let field_type = inherited(file, id, b"FT").and_then(|object| object.as_name().ok());
+    match field_type {
+        Some(b"Btn") if ff & FF_PUSH != 0 => FormFieldKind::PushButton,
+        Some(b"Btn") if ff & FF_RADIO != 0 => FormFieldKind::RadioButton,
+        Some(b"Btn") => FormFieldKind::CheckBox,
+        Some(b"Ch") if ff & FF_COMBO != 0 => FormFieldKind::ComboBox,
+        Some(b"Ch") => FormFieldKind::ListBox,
+        Some(b"Sig") => FormFieldKind::Signature,
+        _ => FormFieldKind::Text,
+    }
+}
+
+/// A name or text object as text.
+fn text_value(file: &lopdf::Document, object: &lopdf::Object) -> Option<String> {
+    match resolved(file, object)? {
+        lopdf::Object::Name(name) => Some(text_of(name)),
+        lopdf::Object::String(bytes, _) => Some(text_of(bytes)),
+        _ => None,
+    }
+}
+
+fn current_value(file: &lopdf::Document, id: lopdf::ObjectId) -> String {
+    match inherited(file, id, b"V") {
+        Some(lopdf::Object::Array(items)) => items
+            .iter()
+            .filter_map(|item| text_value(file, item))
+            .collect::<Vec<_>>()
+            .join(", "),
+        Some(object) => text_value(file, object).unwrap_or_default(),
+        None => String::new(),
+    }
+}
+
+/// The on-states a widget can show: the names in `/AP /N` other than `Off`.
+fn on_states(file: &lopdf::Document, widget: lopdf::ObjectId) -> Vec<String> {
+    let normal = file
+        .get_dictionary(widget)
+        .ok()
+        .and_then(|dict| dict.get(b"AP").ok())
+        .and_then(|ap| resolved(file, ap))
+        .and_then(|ap| ap.as_dict().ok())
+        .and_then(|ap| ap.get(b"N").ok())
+        .and_then(|normal| resolved(file, normal))
+        .and_then(|normal| normal.as_dict().ok());
+    normal
+        .map(|normal| {
+            normal
+                .iter()
+                .map(|(key, _)| text_of(key))
+                .filter(|key| key != "Off")
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn choices(file: &lopdf::Document, id: lopdf::ObjectId) -> Vec<String> {
+    let Some(items) = inherited(file, id, b"Opt").and_then(|opt| opt.as_array().ok()) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| match resolved(file, item)? {
+            lopdf::Object::Array(pair) => text_value(file, pair.first()?),
+            other => text_value(file, other),
+        })
+        .collect()
+}
+
+fn rect_of(file: &lopdf::Document, widget: lopdf::ObjectId) -> Option<[f64; 4]> {
+    let rect = file
+        .get_dictionary(widget)
+        .ok()?
+        .get(b"Rect")
+        .ok()
+        .and_then(|rect| resolved(file, rect))?
+        .as_array()
+        .ok()?;
+    let mut values = [0.0; 4];
+    for (slot, item) in values.iter_mut().zip(rect) {
+        *slot = match resolved(file, item)? {
+            lopdf::Object::Integer(n) => *n as f64,
+            lopdf::Object::Real(r) => f64::from(*r),
+            _ => return None,
+        };
+    }
+    if rect.len() != 4 || values.iter().any(|v| !v.is_finite()) {
+        return None;
+    }
+    Some([
+        values[0].min(values[2]),
+        values[1].min(values[3]),
+        values[0].max(values[2]),
+        values[1].max(values[3]),
+    ])
+}
+
+/// Which page each widget annotation is on.
+fn widget_pages(
+    file: &lopdf::Document,
+    pages: &[lopdf::ObjectId],
+) -> BTreeMap<lopdf::ObjectId, usize> {
+    let mut map = BTreeMap::new();
+    for (index, page) in pages.iter().enumerate() {
+        let annots = file
+            .get_dictionary(*page)
+            .ok()
+            .and_then(|dict| dict.get(b"Annots").ok())
+            .and_then(|annots| resolved(file, annots))
+            .and_then(|annots| annots.as_array().ok());
+        for annot in annots.into_iter().flatten() {
+            if let lopdf::Object::Reference(id) = annot {
+                map.entry(*id).or_insert(index);
+            }
+        }
+    }
+    map
+}
+
+fn describe(
+    file: &lopdf::Document,
+    terminal: &Terminal,
+    pages: &BTreeMap<lopdf::ObjectId, usize>,
+) -> FormField {
+    let kind = kind_of(file, terminal.id);
+    let ff = flags(file, terminal.id);
+    let first = terminal.widgets.first().copied();
+    let is_button = matches!(kind, FormFieldKind::CheckBox | FormFieldKind::RadioButton);
+    let value = current_value(file, terminal.id);
+    let options = if is_button {
+        let mut states = Vec::new();
+        for widget in &terminal.widgets {
+            for state in on_states(file, *widget) {
+                if !states.contains(&state) {
+                    states.push(state);
+                }
+            }
+        }
+        states
+    } else {
+        choices(file, terminal.id)
+    };
+    FormField {
+        name: terminal.name.clone(),
+        kind,
+        value: if value == "Off" { String::new() } else { value },
+        options,
+        read_only: ff & FF_READ_ONLY != 0,
+        max_len: inherited(file, terminal.id, b"MaxLen")
+            .and_then(|len| len.as_i64().ok())
+            .and_then(|len| usize::try_from(len).ok())
+            .filter(|len| *len > 0),
+        multiline: kind == FormFieldKind::Text && ff & FF_MULTILINE != 0,
+        page: terminal
+            .widgets
+            .iter()
+            .find_map(|widget| pages.get(widget).copied()),
+        rect: first.and_then(|widget| rect_of(file, widget)),
+    }
+}
+
+// ---------------------------------------------------------------------- writing
+
+fn fill_one(file: &mut lopdf::Document, terminal: &Terminal, value: &FormValue) -> Result<()> {
+    let name = &terminal.name;
+    let kind = kind_of(file, terminal.id);
+    if flags(file, terminal.id) & FF_READ_ONLY != 0 {
+        return Err(form_error(FormError::ReadOnly(name.clone())));
+    }
+    match (kind, value) {
+        (FormFieldKind::PushButton | FormFieldKind::Signature, _) => {
+            Err(form_error(FormError::NotFillable(name.clone())))
+        }
+        (FormFieldKind::CheckBox, FormValue::Checked(on)) => {
+            let state = terminal
+                .widgets
+                .iter()
+                .find_map(|widget| on_states(file, *widget).into_iter().next())
+                .unwrap_or_else(|| String::from("Yes"));
+            let chosen = if *on { state } else { String::from("Off") };
+            set_button(file, terminal, &chosen);
+            Ok(())
+        }
+        (FormFieldKind::CheckBox, FormValue::Text(_)) => Err(form_error(FormError::WrongType {
+            field: name.clone(),
+            wants: "true or false",
+        })),
+        (_, FormValue::Checked(_)) => Err(form_error(FormError::WrongType {
+            field: name.clone(),
+            wants: "text",
+        })),
+        (FormFieldKind::RadioButton, FormValue::Text(text)) => {
+            let mut states = Vec::new();
+            for widget in &terminal.widgets {
+                states.extend(on_states(file, *widget));
+            }
+            if text != "Off" && !states.contains(text) {
+                return Err(form_error(FormError::NotAnOption {
+                    field: name.clone(),
+                    options: states,
+                }));
+            }
+            set_button(file, terminal, text);
+            Ok(())
+        }
+        (FormFieldKind::ComboBox | FormFieldKind::ListBox, FormValue::Text(text)) => {
+            let options = choices(file, terminal.id);
+            let editable = flags(file, terminal.id) & FF_EDIT != 0;
+            if !text.is_empty() && !editable && !options.contains(text) {
+                return Err(form_error(FormError::NotAnOption {
+                    field: name.clone(),
+                    options,
+                }));
+            }
+            set_text(file, terminal, text, kind);
+            Ok(())
+        }
+        (FormFieldKind::Text, FormValue::Text(text)) => {
+            let max = inherited(file, terminal.id, b"MaxLen")
+                .and_then(|len| len.as_i64().ok())
+                .and_then(|len| usize::try_from(len).ok())
+                .filter(|len| *len > 0)
+                .unwrap_or(MAX_VALUE)
+                .min(MAX_VALUE);
+            if text.chars().count() > max {
+                return Err(form_error(FormError::TooLong {
+                    field: name.clone(),
+                    max,
+                }));
+            }
+            set_text(file, terminal, text, kind);
+            Ok(())
+        }
+    }
+}
+
+fn set_button(file: &mut lopdf::Document, terminal: &Terminal, state: &str) {
+    if let Ok(dict) = file.get_dictionary_mut(terminal.id) {
+        dict.set("V", lopdf::Object::Name(state.as_bytes().to_vec()));
+    }
+    for widget in &terminal.widgets {
+        let mine = on_states(file, *widget);
+        let shown = if mine.iter().any(|own| own == state) {
+            state
+        } else {
+            "Off"
+        };
+        let missing = mine.is_empty() && shown == state && state != "Off";
+        if missing {
+            give_check_appearance(file, *widget, state);
+        }
+        if let Ok(dict) = file.get_dictionary_mut(*widget) {
+            dict.set("AS", lopdf::Object::Name(shown.as_bytes().to_vec()));
+        }
+    }
+}
+
+fn set_text(file: &mut lopdf::Document, terminal: &Terminal, text: &str, kind: FormFieldKind) {
+    if let Ok(dict) = file.get_dictionary_mut(terminal.id) {
+        if text.is_empty() {
+            dict.remove(b"V");
+        } else {
+            dict.set("V", text_string(text));
+        }
+        dict.remove(b"I");
+    }
+    if kind == FormFieldKind::ListBox {
+        return;
+    }
+    let quadding = inherited(file, terminal.id, b"Q")
+        .and_then(|q| q.as_i64().ok())
+        .unwrap_or(0);
+    let default_size = inherited(file, terminal.id, b"DA")
+        .and_then(|da| da.as_str().ok())
+        .and_then(font_size_of)
+        .unwrap_or(0.0);
+    for widget in terminal.widgets.clone() {
+        let Some([left, bottom, right, top]) = rect_of(file, widget) else {
+            continue;
+        };
+        let (width, height) = (right - left, top - bottom);
+        let stream = text_appearance(text, width, height, default_size, quadding);
+        let id = file.add_object(lopdf::Object::Stream(stream));
+        if let Ok(dict) = file.get_dictionary_mut(widget) {
+            let mut ap = lopdf::Dictionary::new();
+            ap.set("N", lopdf::Object::Reference(id));
+            dict.set("AP", lopdf::Object::Dictionary(ap));
+        }
+    }
+}
+
+/// The size in a `/DA` string (`/Helv 12 Tf 0 g`); 0 means "fit the box".
+fn font_size_of(da: &[u8]) -> Option<f64> {
+    let text = String::from_utf8_lossy(da);
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let at = words.iter().position(|word| *word == "Tf")?;
+    words.get(at.checked_sub(1)?)?.parse().ok()
+}
+
+fn text_appearance(
+    text: &str,
+    width: f64,
+    height: f64,
+    wanted: f64,
+    quadding: i64,
+) -> lopdf::Stream {
+    let size = if wanted.is_finite() && wanted > 0.0 {
+        wanted
+    } else {
+        (height - 4.0).clamp(4.0, 12.0)
+    };
+    let mut body = format!(
+        "/Tx BMC q 1 1 {} {} re W n BT /Helv {} Tf 0 g\n",
+        fmt(width - 2.0),
+        fmt(height - 2.0),
+        fmt(size)
+    );
+    let lines: Vec<&str> = text.lines().collect();
+    let single = lines.len() <= 1;
+    let mut y = (height - size) / 2.0 + 0.2 * size;
+    if !single {
+        y = height - 2.0 - size;
+    }
+    let mut previous = (0.0, 0.0);
+    for line in lines.iter().take(200) {
+        let shift = match quadding {
+            1 => ((width - 4.0) - line.chars().count() as f64 * size * 0.5) / 2.0,
+            2 => (width - 4.0) - line.chars().count() as f64 * size * 0.5,
+            _ => 0.0,
+        }
+        .max(0.0);
+        let x = 2.0 + shift;
+        body.push_str(&format!(
+            "{} {} Td <",
+            fmt(x - previous.0),
+            fmt(y - previous.1)
+        ));
+        for ch in line.chars() {
+            let byte = u8::try_from(u32::from(ch)).unwrap_or(b'?');
+            body.push_str(&format!("{byte:02X}"));
+        }
+        body.push_str("> Tj\n");
+        previous = (x, y);
+        y -= size * 1.15;
+    }
+    body.push_str("ET Q EMC");
+    let mut font = lopdf::Dictionary::new();
+    font.set("Type", lopdf::Object::Name(b"Font".to_vec()));
+    font.set("Subtype", lopdf::Object::Name(b"Type1".to_vec()));
+    font.set("BaseFont", lopdf::Object::Name(b"Helvetica".to_vec()));
+    font.set("Encoding", lopdf::Object::Name(b"WinAnsiEncoding".to_vec()));
+    let mut fonts = lopdf::Dictionary::new();
+    fonts.set("Helv", lopdf::Object::Dictionary(font));
+    let mut resources = lopdf::Dictionary::new();
+    resources.set("Font", lopdf::Object::Dictionary(fonts));
+    form_xobject(width, height, resources, body)
+}
+
+/// A check mark for a box that has no appearance of its own.
+fn give_check_appearance(file: &mut lopdf::Document, widget: lopdf::ObjectId, state: &str) {
+    let Some([left, bottom, right, top]) = rect_of(file, widget) else {
+        return;
+    };
+    let (width, height) = (right - left, top - bottom);
+    let margin = (width.min(height) * 0.2).max(1.0);
+    let on = format!(
+        "q 0 G 1.5 w {m} {m} m {w} {h} l S {m} {h} m {w} {m} l S Q",
+        m = fmt(margin),
+        w = fmt(width - margin),
+        h = fmt(height - margin)
+    );
+    let on = file.add_object(lopdf::Object::Stream(form_xobject(
+        width,
+        height,
+        lopdf::Dictionary::new(),
+        on,
+    )));
+    let off = file.add_object(lopdf::Object::Stream(form_xobject(
+        width,
+        height,
+        lopdf::Dictionary::new(),
+        String::new(),
+    )));
+    if let Ok(dict) = file.get_dictionary_mut(widget) {
+        let mut states = lopdf::Dictionary::new();
+        states.set(state.as_bytes().to_vec(), lopdf::Object::Reference(on));
+        states.set("Off", lopdf::Object::Reference(off));
+        let mut ap = lopdf::Dictionary::new();
+        ap.set("N", lopdf::Object::Dictionary(states));
+        dict.set("AP", lopdf::Object::Dictionary(ap));
+    }
+}
+
+fn form_xobject(
+    width: f64,
+    height: f64,
+    resources: lopdf::Dictionary,
+    body: String,
+) -> lopdf::Stream {
+    let mut dict = lopdf::Dictionary::new();
+    dict.set("Type", lopdf::Object::Name(b"XObject".to_vec()));
+    dict.set("Subtype", lopdf::Object::Name(b"Form".to_vec()));
+    dict.set(
+        "BBox",
+        lopdf::Object::Array(vec![
+            number(0.0),
+            number(0.0),
+            number(width.max(0.0)),
+            number(height.max(0.0)),
+        ]),
+    );
+    dict.set("Resources", lopdf::Object::Dictionary(resources));
+    lopdf::Stream::new(dict, body.into_bytes())
+}
+
+/// A number for a content stream: short, never in exponent form.
+fn fmt(value: f64) -> String {
+    if !value.is_finite() {
+        return String::from("0");
+    }
+    let text = format!("{value:.3}");
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
+/// Tell viewers to rebuild appearances, for what the simple appearance cannot draw.
+fn need_appearances(file: &mut lopdf::Document) {
+    let Ok(lopdf::Object::Reference(root)) = file.trailer.get(b"Root").cloned() else {
+        return;
+    };
+    let target = match file
+        .get_dictionary(root)
+        .ok()
+        .and_then(|catalog| catalog.get(b"AcroForm").ok())
+    {
+        Some(lopdf::Object::Reference(id)) => Some(*id),
+        _ => None,
+    };
+    match target {
+        Some(id) => {
+            if let Ok(form) = file.get_dictionary_mut(id) {
+                form.set("NeedAppearances", lopdf::Object::Boolean(true));
+            }
+        }
+        None => {
+            if let Ok(catalog) = file.get_dictionary_mut(root)
+                && let Ok(lopdf::Object::Dictionary(form)) = catalog.get_mut(b"AcroForm")
+            {
+                form.set("NeedAppearances", lopdf::Object::Boolean(true));
+            }
+        }
+    }
+}

@@ -150,6 +150,7 @@ impl Session {
             ToolCall::PageSetup(args) => self.page_setup(args),
             ToolCall::Layout(args) => self.layout(args),
             ToolCall::SetInfo(args) => self.set_info(args),
+            ToolCall::FillForm(args) => self.fill_form(args),
             _ => Err(ToolError::new(
                 ErrorCode::InvalidArgument,
                 "this tool cannot be a step of a batch",

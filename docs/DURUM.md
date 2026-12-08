@@ -58,6 +58,7 @@ durumda teslim et"); `slint-gecis` = Slint + egui yan yana, `slint-yakinlik` —
 | Kullanıcı turu: tek arama kutusu (alt bul çubuğu kalktı, `.*`/`Aa`/`ab` düğmeleri), View > Theme yok, Settings açılır liste + ayırıcı, `reg.exe`/`cmd` konsolsuz, View kipinde yapıştırma kapalı, hayalet yalnızca seçili nesneyi gösterir | 2026-10-26 | `Derle.bat` + pencerede |
 | Avare AV-9, 10, 11, 13–17: yazdırma, ayar, tek sayfa, piksel, görünüm, şerit betikleri; 3 küçük uyum düzeltmesi (dizi olmayan `/Annots`, küçük resimde yarım piksel, tutamaç arama sırası) | 2026-10-26 | 19 betiğin hepsi `exit=0` (`tools/README.md`) |
 | Print önizlemesi Foxit'e yakın: büyük alan, ölçü okları + 210/297 yazıları, gölge + noktalı basılabilir alan, ikonlu `1 of 2` gezinme, `Units: mm`; formda grup kutuları (`Frame`, `frame_groups`) | 2026-10-27 | `Derle.bat` + pencerede |
+| Form doldurma (MCP): `list_form_fields`, `fill_form`; AcroForm okuma/yazma `pdftouch-pdf/src/form.rs` | 2026-12-08 | `pdf/tests/form.rs` (6), `mcp/tests/form.rs` (3), clippy temiz; gerçek formla elle denenmedi |
 | Düşman girdi: `tests/hostile.rs` (sabit tohumlu bozma, 6 okuyucu); iki gerçek hata: `bfrange` ve `/W` aralığı milyarlarca kayıt üretiyordu, `/W` ve `/Differences` taşıyordu | 2026-11-14 | `Derle.bat`; 200 bin tur de temiz |
 | Görünüm uyumu (Python'a): pencere açmadan PNG üretimi (`screens.rs`, `Headless`), ana pencere (özellik başlığı, Filter düğmesi, zoom kutusu), Print penceresi, sayfa diyalogları/Import/About/Unsaved/Shift+Tab | `e382ca5`…`9004461`, `b1ba14d`, `d8d8bbf`, `f90f8a9`, `5a5dffe` | `Derle.bat --qe` temiz; pencerede denendi (2026-11-17): ana pencere, Filter menüsü, Print, Delete Pages, Unsaved, Shift+Tab |
 
@@ -84,6 +85,8 @@ Eskiden kalan, bekleyen:
 - "Gözle denenmedi" listesindeki parçalar kullanıcı kullandıkça kapanır.
 - Eski yedek dallar (`slint-gecis`, `slint-yakinlik`, `s7-egui-sil`) silinmesi kullanıcı kararı.
 6. **MCP sunucusu — bitti (2026-11-18, M1 `45391a7` … M6b `c357207`, M7 bu commit):** kurallar, araçlar, bağlanma ve elle denenecekler `docs/MCP.md`'de; ayrıntı commit'lerde. Açık: `docs/MCP.md > Elle denenecekler`.
+
+7. **Form doldurma (F1, kullanıcı isteği 2026-12-08) — kod bitti, elle denenmedi:** MCP'ye `list_form_fields` + `fill_form` (AcroForm: metin, onay kutusu, radyo, açılır liste/liste kutusu; değer `/V` + basit `/AP` + `/NeedAppearances`). Katmanlar: `pdftouch-pdf/src/form.rs` (L1), `Document::form_fields/fill_form` (L2, tek geri alma adımı), `pdftouch-mcp` (araçlar + batch adımı). Testler: `pdf/tests/form.rs`, `mcp/tests/form.rs`. **Kalan:** (a) gerçek bir form PDF'inde pencerede + başka okuyucuda denemek (`docs/MCP.md > Elle denenecekler`); (b) Türkçe/Latin-1 dışı karakter: `/V` tam yazılır, görünen `/AP` yalnızca Latin-1 (`?`), gerisini `NeedAppearances` okuyucuya bırakır; (c) hizalama (`/Q`) yaklaşık, çok seçimli liste kutusu ve `/DA` rengi yok; (d) arayüzde (Slint) form doldurma yok, yalnızca MCP; (e) Python karşılığı yok, karşılaştırma betiği yok.
 
 ## Açık kalemler
 

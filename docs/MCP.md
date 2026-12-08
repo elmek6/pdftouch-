@@ -92,6 +92,8 @@ alone or together with the user in the open PDF Touch+ window.
 | `list_documents` | — | `[{doc, name, path, pages, dirty}]` |
 | `document_info` | `doc` | info fields, page sizes, `epoch`, `dirty` |
 | `set_info` | `doc, fields` | — |
+| `list_form_fields` | `doc` | `{fields[{name, kind, value, options, read_only, max_len?, multiline, page?, rect?}]}` (AcroForm; boş liste = formsuz dosya) |
+| `fill_form` | `doc, values` | `{epoch}`; `values`: alan adı → metin / `true`/`false` (onay kutusu); hepsi ya da hiçbiri, tek geri alma adımı, batch adımı olabilir |
 | `close_document` | `doc, discard?` | — (error `unsaved` if dirty and not discard) |
 | `save` | `doc` | — |
 | `save_as` | `doc, path, overwrite?` | — |
@@ -266,6 +268,7 @@ claude mcp add pdftouch-live -- "<proje>\target\release\pdftouch-mcp.exe" --live
 
 ## 9. Elle denenecekler (pencerede; testlerde geçti, gerçek pencerede denenmedi)
 
+- [ ] Form doldurma (`fill_form`): gerçek bir form PDF'inde doldur, `save_as` ile kaydet, PDFium'un (pencere) ve başka bir okuyucunun (tarayıcı/Acrobat) değeri gösterdiğine bak; Türkçe karakterli metin (`NeedAppearances` yolu), radyo düğmesi ve açılır liste.
 - [x] Canlı kipte `save_as` → Allow: dosya yazılıyor; Deny: `denied_by_user` (2026-11-18, kullanıcı bastı). Ajan Allow'a basamaz; izin sistemi de engelliyor.
 - [x] Pencerede elle yapılan düzenleme `history`'de `by: user` (2026-11-18).
 - [ ] Ctrl+Z gerçek pencerede yapay zekanın adımını da geri alıyor (testte geçiyor).

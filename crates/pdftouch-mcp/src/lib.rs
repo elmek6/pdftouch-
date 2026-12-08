@@ -284,6 +284,10 @@ pub enum Tool {
     Layout,
     /// `set_info(doc, fields)`.
     SetInfo,
+    /// `list_form_fields(doc)`.
+    ListFormFields,
+    /// `fill_form(doc, values)`.
+    FillForm,
     /// `undo(doc)`.
     Undo,
     /// `redo(doc)`.
@@ -352,6 +356,8 @@ impl Tool {
         Tool::PageSetup,
         Tool::Layout,
         Tool::SetInfo,
+        Tool::ListFormFields,
+        Tool::FillForm,
         Tool::Undo,
         Tool::Redo,
         Tool::History,
@@ -405,6 +411,8 @@ impl Tool {
             Self::PageSetup => "page_setup",
             Self::Layout => "layout",
             Self::SetInfo => "set_info",
+            Self::ListFormFields => "list_form_fields",
+            Self::FillForm => "fill_form",
             Self::Undo => "undo",
             Self::Redo => "redo",
             Self::History => "history",
@@ -522,6 +530,12 @@ impl Tool {
             }
             Self::SetInfo => {
                 "Set document information fields (title, author, subject, keywords, producer, creator); an empty text removes a field. Page operation: returns {epoch}."
+            }
+            Self::ListFormFields => {
+                "List the form fields (AcroForm) of the document: name (the one fill_form takes), kind (text, check_box, radio_button, combo_box, list_box, push_button, signature), value (empty when unset or off), options (choices of a list, on-states of a button), read_only, max_len, multiline, page (from 1) and rect (pt, origin bottom-left) of the first widget. Empty list when the file has no form."
+            }
+            Self::FillForm => {
+                "Fill in form fields: values maps a field name (from list_form_fields) to a string (text box, list, or the chosen on-state of a radio button) or true/false (check box). All or none: one bad value changes nothing and says which. Page operation: returns {epoch}. Save with save or save_as."
             }
             Self::Undo => {
                 "Undo the last step of the document (yours or the user's). Returns {page, page_version, epoch} of the page the step touched. Without a step: invalid_argument. Addresses may be stale afterwards."
@@ -829,6 +843,21 @@ impl Tool {
                     ),
                 ],
                 &["doc", "fields"],
+            ),
+            Self::ListFormFields => schema(vec![("doc", doc.clone())], &["doc"]),
+            Self::FillForm => schema(
+                vec![
+                    ("doc", doc.clone()),
+                    (
+                        "values",
+                        json!({
+                            "type": "object",
+                            "description": "field name -> text, or true/false for a check box",
+                            "additionalProperties": {"type": ["string", "boolean"]}
+                        }),
+                    ),
+                ],
+                &["doc", "values"],
             ),
             Self::Undo | Self::Redo | Self::History | Self::Save => {
                 schema(vec![("doc", doc.clone())], &["doc"])
@@ -1399,6 +1428,8 @@ impl Server {
             ToolCall::PageSetup(args) => self.session.page_setup(args),
             ToolCall::Layout(args) => self.session.layout(args),
             ToolCall::SetInfo(args) => self.session.set_info(args),
+            ToolCall::ListFormFields(args) => self.session.list_form_fields(args),
+            ToolCall::FillForm(args) => self.session.fill_form(args),
             ToolCall::Undo(args) => self.session.undo(args),
             ToolCall::Redo(args) => self.session.redo(args),
             ToolCall::History(args) => self.session.history(args),

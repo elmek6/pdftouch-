@@ -690,7 +690,7 @@ fn key_of(field: InfoField) -> &'static [u8] {
 
 /// A PDF text string's text: UTF-16 when it carries the byte order mark, else Latin-1,
 /// which is what PDFDocEncoding is for every byte a viewer shows.
-fn text_of(bytes: &[u8]) -> String {
+pub(crate) fn text_of(bytes: &[u8]) -> String {
     if let [0xFE, 0xFF, rest @ ..] = bytes {
         let units: Vec<u16> = rest
             .as_chunks::<2>()
@@ -704,7 +704,7 @@ fn text_of(bytes: &[u8]) -> String {
 }
 
 /// Text as a PDF string: plain bytes while every character fits in one, else UTF-16.
-fn text_string(text: &str) -> lopdf::Object {
+pub(crate) fn text_string(text: &str) -> lopdf::Object {
     if text.len() == text.chars().count() && text.chars().all(|c| (c as u32) < 0x100) {
         return lopdf::Object::string_literal(text.as_bytes().to_vec());
     }
