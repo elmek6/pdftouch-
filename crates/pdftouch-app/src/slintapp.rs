@@ -779,6 +779,23 @@ fn wire(window: &MainWindow, state: &Rc<RefCell<State>>) {
     window.on_form_text(move |index, text| {
         on_form(&|form| Some(FormEvent::Text(field_of(form, index)?, text.to_string())));
     });
+    let (state_for, weak) = (Rc::clone(state), window.as_weak());
+    window.on_form_stepped(move |index, delta, current| {
+        let (Some(window), Ok(mut state)) = (weak.upgrade(), state_for.try_borrow_mut()) else {
+            return current;
+        };
+        let stepped = state.form.as_ref().and_then(|form| {
+            let field = form.field_at(usize::try_from(index).ok()?)?;
+            Some((field.id, field.spin?.stepped(current.as_str(), delta)))
+        });
+        let Some((id, text)) = stepped else {
+            return current;
+        };
+        state.form_remake = FormEvent::Text(id, text.clone()).remakes();
+        dialogform::handle(&mut state.ctl, FormEvent::Text(id, text.clone()));
+        sync(&window, &mut state);
+        text.into()
+    });
     let on_form = form_event(window);
     window.on_form_selected(move |index, at| {
         let at = usize::try_from(at).ok();
@@ -1282,6 +1299,7 @@ fn form_field(field: &dialogform::Field) -> FormField {
         enabled: field.enabled,
         focus: field.focus,
         narrow: field.narrow,
+        spin: field.spin.is_some(),
         beside: field.beside,
         has_pick: field.pick.is_some(),
         picked: field.pick == Some(true),

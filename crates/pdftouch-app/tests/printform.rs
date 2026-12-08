@@ -106,6 +106,28 @@ fn a_group_box_runs_from_its_title_to_the_next_title() {
 }
 
 #[test]
+fn the_number_boxes_of_print_have_arrows_that_stay_in_range() {
+    let (mut ctl, mut previews) = print_window();
+    let Some(form) = form_of(&mut ctl, &mut previews) else {
+        return;
+    };
+    let copies = field(&form, Id::Copies).spin.expect("copies has arrows");
+    assert_eq!(copies.stepped("1", 1), "2");
+    assert_eq!(copies.stepped("1", -1), "1", "not below 1");
+    assert_eq!(copies.stepped("999", 1), "999", "not above 999");
+    assert_eq!(
+        copies.stepped("", 1),
+        "2",
+        "an empty box counts as the lowest"
+    );
+    assert_eq!(copies.stepped("many", -1), "1");
+    let first = field(&form, Id::First).spin.expect("page range has arrows");
+    assert_eq!(first.max, 1.0, "a one page document");
+    assert!(field(&form, Id::Last).spin.is_some());
+    assert!(field(&form, Id::Subset).spin.is_none());
+}
+
+#[test]
 fn what_is_chosen_is_kept_and_a_bad_number_is_ignored() {
     let (mut ctl, mut previews) = print_window();
     if form_of(&mut ctl, &mut previews).is_none() {

@@ -105,6 +105,7 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
     let frame = dialog.begin_frame();
     let current = dialog.source.current + 1;
     let free = dialog.page_is_free();
+    let count = dialog.source.sizes.len().max(1);
     let values = dialog.form.clone();
 
     let printers: Vec<String> = if dialog.printers.is_empty() {
@@ -138,8 +139,11 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
             },
         ),
         Field::number(Id::First, "Pages from", values.first as f64, "")
+            .spin(1.0, count as f64, 1.0)
             .pick(values.range_mode == RangeMode::Range),
-        Field::number(Id::Last, "to:", values.last as f64, "").beside(),
+        Field::number(Id::Last, "to:", values.last as f64, "")
+            .spin(1.0, count as f64, 1.0)
+            .beside(),
         Field {
             narrow: true,
             ..Field::choice(
@@ -159,7 +163,7 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
         },
         Field::check(Id::Reverse, "Reverse pages", values.reverse).beside(),
         Field::group("Print Handling"),
-        Field::number(Id::Copies, "Copies:", f64::from(values.copies), ""),
+        Field::number(Id::Copies, "Copies:", f64::from(values.copies), "").spin(1.0, 999.0, 1.0),
         Field {
             enabled: values.copies > 1,
             ..Field::check(Id::Collate, "Collate", values.collate).beside()
@@ -175,7 +179,7 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
         },
     ];
     if let Scaling::Percent(percent) = values.scaling {
-        fields.push(Field::number(Id::Percent, "Percentage:", percent, "%"));
+        fields.push(Field::number(Id::Percent, "Percentage:", percent, "%").spin(1.0, 1000.0, 1.0));
     }
     if let Some(file_dpi) = values.file_dpi {
         let own = format!("As in the file ({} dpi)", (file_dpi * 10.0).round() / 10.0);
@@ -223,10 +227,13 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
         Field {
             enabled: free,
             ..Field::number(Id::PositionX, "Position X:", values.position_mm.0, "mm")
+                .spin(0.0, 2000.0, 1.0)
         },
         Field {
             enabled: free,
-            ..Field::number(Id::PositionY, "Y:", values.position_mm.1, "mm").beside()
+            ..Field::number(Id::PositionY, "Y:", values.position_mm.1, "mm")
+                .spin(0.0, 2000.0, 1.0)
+                .beside()
         },
     ]);
 

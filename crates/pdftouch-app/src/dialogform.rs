@@ -242,6 +242,32 @@ pub struct Mark {
     pub text: String,
 }
 
+/// The range and step of a number box's arrows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spin {
+    /// The lowest value.
+    pub min: f64,
+    /// The highest value.
+    pub max: f64,
+    /// How much one press adds or takes.
+    pub step: f64,
+}
+
+impl Spin {
+    /// The text a box holds after an arrow press: `delta` steps from what it says (or from
+    /// the lowest value when it says no number), kept between the limits.
+    pub fn stepped(self, text: &str, delta: i32) -> String {
+        let (low, high) = if self.min <= self.max {
+            (self.min, self.max)
+        } else {
+            (self.max, self.min)
+        };
+        let now = number_of(text).unwrap_or(low);
+        let next = (now + f64::from(delta) * self.step).clamp(low, high);
+        format_number(next)
+    }
+}
+
 /// One field of a form.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Field {
@@ -271,6 +297,8 @@ pub struct Field {
     pub focus: bool,
     /// A short box, for a number.
     pub narrow: bool,
+    /// A number box with the little up and down arrows (like Python's spin boxes).
+    pub spin: Option<Spin>,
     /// The field stands on the same line as the one before it (two to a line at most).
     pub beside: bool,
     /// A radio dot before the label (on or off); pressing it selects the field.
@@ -305,6 +333,7 @@ impl Field {
             enabled: true,
             focus: false,
             narrow: false,
+            spin: None,
             beside: false,
             pick: None,
             picture: None,
@@ -414,6 +443,12 @@ impl Field {
     /// The field on the same line as the one before it.
     pub(crate) fn pick(mut self, on: bool) -> Self {
         self.pick = Some(on);
+        self
+    }
+
+    /// The number box gets arrows that step it by `step` between `min` and `max`.
+    pub(crate) fn spin(mut self, min: f64, max: f64, step: f64) -> Self {
+        self.spin = Some(Spin { min, max, step });
         self
     }
 

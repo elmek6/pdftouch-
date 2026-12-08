@@ -1035,6 +1035,8 @@ export struct FormField {
     enabled: bool,
     focus: bool,
     narrow: bool,
+    // a number box with up and down arrows
+    spin: bool,
     // on the same line as the field before it
     beside: bool,
     // a radio dot before the label
@@ -1094,8 +1096,12 @@ component CompactEdit inherits Rectangle {
     in property <string> placeholder-text;
     in property <InputType> input-type: InputType.text;
     in property <bool> enabled: true;
+    // little up and down arrows at the right end, like a Windows spin box
+    in property <bool> spin;
     callback edited(string);
     callback accepted();
+    // an arrow was pressed (+1 up, -1 down, with what the box says); gives the new text
+    callback stepped(int, string) -> string;
     public function take-focus() {
         input.focus();
     }
@@ -1116,7 +1122,7 @@ component CompactEdit inherits Rectangle {
     }
     input := TextInput {
         x: 5px;
-        width: parent.width - 10px;
+        width: parent.width - (root.spin ? 23px : 10px);
         height: parent.height;
         vertical-alignment: center;
         single-line: true;
@@ -1131,6 +1137,38 @@ component CompactEdit inherits Rectangle {
         }
         accepted => {
             root.accepted();
+        }
+    }
+    if root.spin: VerticalLayout {
+        x: parent.width - 16px - 1px;
+        y: 1px;
+        width: 16px;
+        height: parent.height - 2px;
+        for up[at] in 2: Rectangle {
+            background: root.enabled ? (arrow-touch.pressed ? Colors.hover-edge : (arrow-touch.has-hover ? Colors.hover : Colors.window)) : Colors.window;
+            border-width: 1px;
+            border-color: Colors.button-edge;
+            Path {
+                width: 7px;
+                height: 4px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                commands: at == 0 ? "M 0 4 L 7 4 L 3.5 0 Z" : "M 0 0 L 7 0 L 3.5 4 Z";
+                fill: root.enabled ? Colors.text : Colors.text-disabled;
+            }
+
+            arrow-touch := TouchArea {
+                enabled: root.enabled;
+                clicked => {
+                    root.text = root.stepped(at == 0 ? 1 : -1, root.text);
+                }
+            }
+
+            accessible-role: button;
+            accessible-label: at == 0 ? "Increase" : "Decrease";
+            accessible-action-default => {
+                root.text = root.stepped(at == 0 ? 1 : -1, root.text);
+            }
         }
     }
 }
@@ -1315,6 +1353,7 @@ component FieldBody inherits VerticalLayout {
     in property <FormField> field;
     in property <[color]> presets;
     callback text-edited(string);
+    callback stepped(int, string) -> string;
     callback selected(int);
     callback toggled(bool);
     callback color-picked(color);
@@ -1396,10 +1435,14 @@ component FieldBody inherits VerticalLayout {
             placeholder-text: field.hint;
             accessible-label: field.label != "" ? field.label : field.hint;
             enabled: field.enabled;
+            spin: field.spin;
             y: (parent.height - self.height) / 2;
             horizontal-stretch: field.narrow ? 0 : 1;
             min-width: field.narrow ? 80px : 200px;
             max-width: field.narrow ? 80px : 10000px;
+            stepped(delta, current) => {
+                return root.stepped(delta, current);
+            }
             edited(value) => {
                 root.text-edited(value);
             }
@@ -1688,6 +1731,7 @@ component FieldView inherits Rectangle {
     // the gap the column leaves between two fields, which the side lines cover
     in property <length> gap: 4px;
     callback text-edited <=> body.text-edited;
+    callback stepped <=> body.stepped;
     callback selected <=> body.selected;
     callback toggled <=> body.toggled;
     callback color-picked <=> body.color-picked;
@@ -1761,6 +1805,7 @@ component FormDialog inherits Rectangle {
     in property <bool> has-focus-field;
     // the fields and then the side fields are counted as one list
     callback text-edited(int, string);
+    callback stepped(int, int, string) -> string;
     callback selected(int, int);
     callback toggled(int, bool);
     callback color-picked(int, color);
@@ -1830,6 +1875,9 @@ component FormDialog inherits Rectangle {
                                     text-edited(value) => {
                                         root.text-edited(index, value);
                                     }
+                                    stepped(delta, current) => {
+                                        return root.stepped(index, delta, current);
+                                    }
                                     selected(at) => {
                                         root.selected(index, at);
                                     }
@@ -1853,6 +1901,9 @@ component FormDialog inherits Rectangle {
                                     has-partner: false;
                                     text-edited(value) => {
                                         root.text-edited(index + 1, value);
+                                    }
+                                    stepped(delta, current) => {
+                                        return root.stepped(index + 1, delta, current);
                                     }
                                     selected(at) => {
                                         root.selected(index + 1, at);
@@ -2119,6 +2170,7 @@ export component MainWindow inherits Window {
     in property <[color]> form-presets;
     in property <bool> form-has-focus-field;
     callback form-text(int, string);
+    callback form-stepped(int, int, string) -> string;
     callback form-selected(int, int);
     callback form-toggled(int, bool);
     callback form-color(int, color);
@@ -3678,6 +3730,9 @@ export component MainWindow inherits Window {
         }
         text-edited(index, value) => {
             root.form-text(index, value);
+        }
+        stepped(index, delta, current) => {
+            return root.form-stepped(index, delta, current);
         }
         selected(index, at) => {
             root.form-selected(index, at);
