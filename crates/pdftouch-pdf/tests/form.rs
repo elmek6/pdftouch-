@@ -387,3 +387,229 @@ fn a_field_tree_that_loops_does_not_hang() {
     doc.save_to(&mut bytes).expect("saves");
     let _ = open(&bytes).form_fields();
 }
+
+/// A one-page file with one widget field made from `entries` (the widget's own
+/// dictionary), 100 x 20 pt at (10, 10).
+fn one_field(entries: Vec<(&str, Object)>) -> PdfFile {
+    let mut doc = lopdf::Document::with_version("1.7");
+    let pages_id = doc.new_object_id();
+    let page_id = doc.new_object_id();
+    let mut widget = dict(vec![
+        ("Type", name("Annot")),
+        ("Subtype", name("Widget")),
+        ("T", string("f")),
+        ("Rect", rect(10, 10, 110, 30)),
+    ]);
+    for (key, value) in entries {
+        widget.set(key, value);
+    }
+    let widget = doc.add_object(Object::Dictionary(widget));
+    doc.objects.insert(
+        page_id,
+        Object::Dictionary(dict(vec![
+            ("Type", name("Page")),
+            ("Parent", Object::Reference(pages_id)),
+            ("MediaBox", rect(0, 0, 200, 100)),
+            ("Annots", Object::Array(vec![Object::Reference(widget)])),
+        ])),
+    );
+    doc.objects.insert(
+        pages_id,
+        Object::Dictionary(dict(vec![
+            ("Type", name("Pages")),
+            ("Kids", Object::Array(vec![Object::Reference(page_id)])),
+            ("Count", Object::Integer(1)),
+        ])),
+    );
+    let catalog = doc.add_object(Object::Dictionary(dict(vec![
+        ("Type", name("Catalog")),
+        ("Pages", Object::Reference(pages_id)),
+        (
+            "AcroForm",
+            Object::Dictionary(dict(vec![(
+                "Fields",
+                Object::Array(vec![Object::Reference(widget)]),
+            )])),
+        ),
+    ])));
+    doc.trailer.set("Root", Object::Reference(catalog));
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).expect("saves");
+    open(&bytes)
+}
+
+/// The text of the first widget's normal appearance, after a save and reopen.
+fn appearance_text(file: &mut PdfFile) -> String {
+    let bytes = file.to_bytes().expect("saves");
+    let doc = lopdf::Document::load_mem(&bytes).expect("loads");
+    for object in doc.objects.values() {
+        if let Object::Stream(stream) = object
+            && let Ok(text) = std::str::from_utf8(&stream.content)
+            && text.starts_with("/Tx BMC")
+        {
+            return text.to_owned();
+        }
+    }
+    String::new()
+}
+
+/// The x of the first `Td` in an appearance.
+fn first_x(appearance: &str) -> f64 {
+    let line = appearance
+        .lines()
+        .find(|line| line.contains(" Td"))
+        .expect("a Td line");
+    line.split_whitespace()
+        .next()
+        .and_then(|x| x.parse().ok())
+        .expect("a number")
+}
+
+#[test]
+fn quadding_moves_the_text_by_its_real_width() {
+    let mut xs = Vec::new();
+    for q in 0..=2 {
+        let mut file = one_field(vec![
+            ("FT", name("Tx")),
+            ("Q", Object::Integer(q)),
+            ("DA", string("/Helv 10 Tf 0 g")),
+        ]);
+        file.fill_form(&[("f".to_owned(), text("iiii"))])
+            .expect("fills");
+        xs.push(first_x(&appearance_text(&mut file)));
+    }
+    // Width of "iiii" at 10 pt in Helvetica: 4 * 0.222 * 10 = 8.88; the box is 100 wide.
+    assert!((xs[0] - 2.0).abs() < 0.01, "left {xs:?}");
+    assert!(
+        (xs[1] - (2.0 + (96.0 - 8.88) / 2.0)).abs() < 0.05,
+        "centre {xs:?}"
+    );
+    assert!((xs[2] - (2.0 + 96.0 - 8.88)).abs() < 0.05, "right {xs:?}");
+    // Wide letters start further left than narrow ones.
+    let mut file = one_field(vec![
+        ("FT", name("Tx")),
+        ("Q", Object::Integer(2)),
+        ("DA", string("/Helv 10 Tf 0 g")),
+    ]);
+    file.fill_form(&[("f".to_owned(), text("WWWW"))])
+        .expect("fills");
+    assert!(first_x(&appearance_text(&mut file)) < xs[2]);
+}
+
+#[test]
+fn da_colour_and_size_reach_the_appearance() {
+    let cases = [
+        ("/Helv 14 Tf 1 0 0 rg", "14 Tf 1 0 0 rg"),
+        ("/Helv 9 Tf 0.5 g", "9 Tf 0.5 g"),
+        ("/Helv 11 Tf 0 1 1 0 k", "11 Tf 0 1 1 0 k"),
+    ];
+    for (da, expected) in cases {
+        let mut file = one_field(vec![("FT", name("Tx")), ("DA", string(da))]);
+        file.fill_form(&[("f".to_owned(), text("x"))])
+            .expect("fills");
+        let appearance = appearance_text(&mut file);
+        assert!(appearance.contains(expected), "{da}: {appearance}");
+    }
+    // A broken /DA falls back to black and a fitted size.
+    let mut file = one_field(vec![("FT", name("Tx")), ("DA", string("/Helv x Tf nan g"))]);
+    file.fill_form(&[("f".to_owned(), text("x"))])
+        .expect("fills");
+    assert!(appearance_text(&mut file).contains(" Tf 0 g"));
+}
+
+#[test]
+fn size_zero_shrinks_a_long_line_to_fit_the_width() {
+    let mut file = one_field(vec![("FT", name("Tx")), ("DA", string("/Helv 0 Tf 0 g"))]);
+    let long = "W".repeat(40);
+    file.fill_form(&[("f".to_owned(), text(&long))])
+        .expect("fills");
+    let appearance = appearance_text(&mut file);
+    let size: f64 = appearance
+        .split("/Helv ")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|size| size.parse().ok())
+        .expect("a size");
+    // 40 * 0.944 em in 96 pt is about 2.5 pt, held at the 4 pt floor.
+    assert!((size - 4.0).abs() < 0.01, "size {size}");
+    let mut file = one_field(vec![("FT", name("Tx")), ("DA", string("/Helv 0 Tf 0 g"))]);
+    file.fill_form(&[("f".to_owned(), text("hi"))])
+        .expect("fills");
+    assert!(appearance_text(&mut file).contains("/Helv 12 Tf"));
+}
+
+fn list_box(flags: i64) -> PdfFile {
+    one_field(vec![
+        ("FT", name("Ch")),
+        ("Ff", Object::Integer(flags)),
+        (
+            "Opt",
+            Object::Array(vec![string("red"), string("green"), string("blue")]),
+        ),
+    ])
+}
+
+fn list_of(items: &[&str]) -> FormValue {
+    FormValue::List(items.iter().map(|item| (*item).to_owned()).collect())
+}
+
+#[test]
+fn a_multi_select_list_box_takes_several_choices() {
+    let mut file = list_box(1 << 21);
+    file.fill_form(&[("f".to_owned(), list_of(&["blue", "red"]))])
+        .expect("fills");
+    let bytes = file.to_bytes().expect("saves");
+    let field = open(&bytes).form_fields().remove(0);
+    assert!(field.multi_select);
+    assert_eq!(field.kind, FormFieldKind::ListBox);
+    assert_eq!(field.value, "red, blue");
+    let doc = lopdf::Document::load_mem(&bytes).expect("loads");
+    let widget = doc
+        .objects
+        .values()
+        .filter_map(|object| object.as_dict().ok())
+        .find(|dict| dict.get(b"I").is_ok())
+        .expect("the field has /I");
+    let indices: Vec<i64> = widget
+        .get(b"I")
+        .and_then(Object::as_array)
+        .expect("array")
+        .iter()
+        .filter_map(|item| item.as_i64().ok())
+        .collect();
+    assert_eq!(indices, [0, 2]);
+    assert!(appearance_text(&mut file).contains("0.6 0.75 0.85 rg"));
+    // Empty clears it.
+    file.fill_form(&[("f".to_owned(), list_of(&[]))])
+        .expect("fills");
+    assert_eq!(file.form_fields()[0].value, "");
+}
+
+#[test]
+fn a_single_select_list_box_refuses_several_and_unknown_choices() {
+    let single = list_box(0);
+    assert!(!single.form_fields()[0].multi_select);
+    let error = single.fill_form(&[("f".to_owned(), list_of(&["red", "blue"]))]);
+    assert!(matches!(
+        error,
+        Err(pdftouch_pdf::FileError::Form(FormError::WrongType { .. }))
+    ));
+    single
+        .fill_form(&[("f".to_owned(), list_of(&["green"]))])
+        .expect("one is fine");
+    assert_eq!(single.form_fields()[0].value, "green");
+    let multi = list_box(1 << 21);
+    let error = multi.fill_form(&[("f".to_owned(), list_of(&["red", "pink"]))]);
+    assert!(matches!(
+        error,
+        Err(pdftouch_pdf::FileError::Form(FormError::NotAnOption { .. }))
+    ));
+    assert_eq!(multi.form_fields()[0].value, "", "nothing was kept");
+    // A list is not text for a text box.
+    let text_box = one_field(vec![("FT", name("Tx"))]);
+    assert!(
+        text_box
+            .fill_form(&[("f".to_owned(), list_of(&["a"]))])
+            .is_err()
+    );
+}

@@ -635,6 +635,7 @@ impl Session {
                 read_only: field.read_only,
                 max_len: field.max_len,
                 multiline: field.multiline,
+                multi_select: field.multi_select,
                 page: field.page.map(page_number),
                 rect: field.rect.map(RectPt::of),
             })

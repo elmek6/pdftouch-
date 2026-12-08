@@ -700,7 +700,8 @@ pub struct FillFormArgs {
     pub values: std::collections::BTreeMap<String, FieldAnswer>,
 }
 
-/// An answer on the wire: `true`/`false` for a check box, text for the rest.
+/// An answer on the wire: `true`/`false` for a check box, text for the rest, an array of
+/// texts for a multi-select list box.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(untagged)]
 pub enum FieldAnswer {
@@ -708,6 +709,8 @@ pub enum FieldAnswer {
     Checked(bool),
     /// Text, a choice, or the on-state of a radio button.
     Text(String),
+    /// Several choices of a multi-select list box.
+    List(Vec<String>),
 }
 
 /// Arguments of `save_as`.

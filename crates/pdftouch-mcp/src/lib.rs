@@ -532,7 +532,7 @@ impl Tool {
                 "Set document information fields (title, author, subject, keywords, producer, creator); an empty text removes a field. Page operation: returns {epoch}."
             }
             Self::ListFormFields => {
-                "List the form fields (AcroForm) of the document: name (the one fill_form takes), kind (text, check_box, radio_button, combo_box, list_box, push_button, signature), value (empty when unset or off), options (choices of a list, on-states of a button), read_only, max_len, multiline, page (from 1) and rect (pt, origin bottom-left) of the first widget. Empty list when the file has no form."
+                "List the form fields (AcroForm) of the document: name (the one fill_form takes), kind (text, check_box, radio_button, combo_box, list_box, push_button, signature), value (empty when unset or off), options (choices of a list, on-states of a button), read_only, max_len, multiline, multi_select (list box taking several choices; fill_form then takes an array of options, value is them joined by \", \"), page (from 1) and rect (pt, origin bottom-left) of the first widget. Empty list when the file has no form."
             }
             Self::FillForm => {
                 "Fill in form fields: values maps a field name (from list_form_fields) to a string (text box, list, or the chosen on-state of a radio button) or true/false (check box). All or none: one bad value changes nothing and says which. Page operation: returns {epoch}. Save with save or save_as."
@@ -852,8 +852,11 @@ impl Tool {
                         "values",
                         json!({
                             "type": "object",
-                            "description": "field name -> text, or true/false for a check box",
-                            "additionalProperties": {"type": ["string", "boolean"]}
+                            "description": "field name -> text, or true/false for a check box, or an array of option texts for a multi-select list box (multi_select in list_form_fields)",
+                            "additionalProperties": {"oneOf": [
+                                {"type": "string"}, {"type": "boolean"},
+                                {"type": "array", "items": {"type": "string"}}
+                            ]}
                         }),
                     ),
                 ],

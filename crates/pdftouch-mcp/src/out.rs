@@ -419,6 +419,9 @@ pub struct FormFieldView {
     pub max_len: Option<usize>,
     /// A text box of several lines.
     pub multiline: bool,
+    /// A list box that takes several choices: `fill_form` then accepts an array.
+    #[serde(default)]
+    pub multi_select: bool,
     /// The page of the first widget, from 1.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<usize>,

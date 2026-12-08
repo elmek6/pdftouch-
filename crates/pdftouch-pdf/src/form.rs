@@ -36,6 +36,8 @@ const FF_PUSH: i64 = 1 << 16;
 const FF_COMBO: i64 = 1 << 17;
 /// `/Ff` bit 19 (choice): the user may type a value that is not in the list.
 const FF_EDIT: i64 = 1 << 18;
+/// `/Ff` bit 22 (choice): several options of a list box may be chosen.
+const FF_MULTI_SELECT: i64 = 1 << 21;
 
 /// What a field holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +76,8 @@ pub struct FormField {
     pub max_len: Option<usize>,
     /// A text box of several lines.
     pub multiline: bool,
+    /// A list box that takes several choices (`value` then holds them joined by ", ").
+    pub multi_select: bool,
     /// The first page the field is on, counted from 0.
     pub page: Option<usize>,
     /// Where the first widget is on that page, as (left, bottom, right, top) in points.
@@ -87,6 +91,8 @@ pub enum FormValue {
     Text(String),
     /// On or off for a check box.
     Checked(bool),
+    /// Several choices of a multi-select list box (one is fine too).
+    List(Vec<String>),
 }
 
 /// Why a form could not be filled in.
@@ -455,6 +461,7 @@ fn describe(
             .and_then(|len| usize::try_from(len).ok())
             .filter(|len| *len > 0),
         multiline: kind == FormFieldKind::Text && ff & FF_MULTILINE != 0,
+        multi_select: kind == FormFieldKind::ListBox && ff & FF_MULTI_SELECT != 0,
         page: terminal
             .widgets
             .iter()
@@ -489,6 +496,32 @@ fn fill_one(file: &mut lopdf::Document, terminal: &Terminal, value: &FormValue) 
             field: name.clone(),
             wants: "true or false",
         })),
+        (FormFieldKind::ListBox, FormValue::List(items)) => {
+            let options = choices(file, terminal.id);
+            let multi = flags(file, terminal.id) & FF_MULTI_SELECT != 0;
+            if items.len() > 1 && !multi {
+                return Err(form_error(FormError::WrongType {
+                    field: name.clone(),
+                    wants: "one choice (it is not a multi-select list)",
+                }));
+            }
+            if items.iter().any(|item| !options.contains(item)) {
+                return Err(form_error(FormError::NotAnOption {
+                    field: name.clone(),
+                    options,
+                }));
+            }
+            set_list(file, terminal, items, &options, multi);
+            Ok(())
+        }
+        (FormFieldKind::ComboBox, FormValue::List(items)) if items.len() <= 1 => {
+            let text = items.first().cloned().unwrap_or_default();
+            fill_one(file, terminal, &FormValue::Text(text))
+        }
+        (_, FormValue::List(_)) => Err(form_error(FormError::WrongType {
+            field: name.clone(),
+            wants: "text",
+        })),
         (_, FormValue::Checked(_)) => Err(form_error(FormError::WrongType {
             field: name.clone(),
             wants: "text",
@@ -516,7 +549,17 @@ fn fill_one(file: &mut lopdf::Document, terminal: &Terminal, value: &FormValue) 
                     options,
                 }));
             }
-            set_text(file, terminal, text, kind);
+            if kind == FormFieldKind::ListBox {
+                let multi = flags(file, terminal.id) & FF_MULTI_SELECT != 0;
+                let items: Vec<String> = if text.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![text.clone()]
+                };
+                set_list(file, terminal, &items, &options, multi);
+            } else {
+                set_text(file, terminal, text, kind);
+            }
             Ok(())
         }
         (FormFieldKind::Text, FormValue::Text(text)) => {
@@ -559,7 +602,7 @@ fn set_button(file: &mut lopdf::Document, terminal: &Terminal, state: &str) {
     }
 }
 
-fn set_text(file: &mut lopdf::Document, terminal: &Terminal, text: &str, kind: FormFieldKind) {
+fn set_text(file: &mut lopdf::Document, terminal: &Terminal, text: &str, _kind: FormFieldKind) {
     if let Ok(dict) = file.get_dictionary_mut(terminal.id) {
         if text.is_empty() {
             dict.remove(b"V");
@@ -568,22 +611,82 @@ fn set_text(file: &mut lopdf::Document, terminal: &Terminal, text: &str, kind: F
         }
         dict.remove(b"I");
     }
-    if kind == FormFieldKind::ListBox {
-        return;
+    let lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    install_appearance(file, terminal, |width, height, da, quadding| {
+        text_appearance(&lines, width, height, &da, quadding)
+    });
+}
+
+/// Choose options of a list box: `/V` (a string for one, an array for several), `/I` (the
+/// indices, ascending) and an appearance that highlights them.
+fn set_list(
+    file: &mut lopdf::Document,
+    terminal: &Terminal,
+    items: &[String],
+    options: &[String],
+    multi: bool,
+) {
+    let mut indices: Vec<usize> = items
+        .iter()
+        .filter_map(|item| options.iter().position(|option| option == item))
+        .collect();
+    indices.sort_unstable();
+    indices.dedup();
+    if let Ok(dict) = file.get_dictionary_mut(terminal.id) {
+        match items {
+            [] => {
+                dict.remove(b"V");
+                dict.remove(b"I");
+            }
+            [one] if !multi => {
+                dict.set("V", text_string(one));
+                dict.set("I", index_array(&indices));
+            }
+            _ => {
+                let values = indices
+                    .iter()
+                    .filter_map(|at| options.get(*at))
+                    .map(|item| text_string(item))
+                    .collect();
+                dict.set("V", lopdf::Object::Array(values));
+                dict.set("I", index_array(&indices));
+            }
+        }
     }
+    let options = options.to_vec();
+    install_appearance(file, terminal, |width, height, da, _| {
+        list_appearance(&options, &indices, width, height, &da)
+    });
+}
+
+fn index_array(indices: &[usize]) -> lopdf::Object {
+    lopdf::Object::Array(
+        indices
+            .iter()
+            .map(|at| lopdf::Object::Integer(i64::try_from(*at).unwrap_or(0)))
+            .collect(),
+    )
+}
+
+/// Give every widget of the field a new normal appearance made by `make`.
+fn install_appearance(
+    file: &mut lopdf::Document,
+    terminal: &Terminal,
+    make: impl Fn(f64, f64, DefaultAppearance, i64) -> lopdf::Stream,
+) {
     let quadding = inherited(file, terminal.id, b"Q")
         .and_then(|q| q.as_i64().ok())
         .unwrap_or(0);
-    let default_size = inherited(file, terminal.id, b"DA")
+    let da = inherited(file, terminal.id, b"DA")
         .and_then(|da| da.as_str().ok())
-        .and_then(font_size_of)
-        .unwrap_or(0.0);
+        .map(parse_da)
+        .unwrap_or_default();
     for widget in terminal.widgets.clone() {
         let Some([left, bottom, right, top]) = rect_of(file, widget) else {
             continue;
         };
         let (width, height) = (right - left, top - bottom);
-        let stream = text_appearance(text, width, height, default_size, quadding);
+        let stream = make(width, height, da, quadding);
         let id = file.add_object(lopdf::Object::Stream(stream));
         if let Ok(dict) = file.get_dictionary_mut(widget) {
             let mut ap = lopdf::Dictionary::new();
@@ -593,61 +696,133 @@ fn set_text(file: &mut lopdf::Document, terminal: &Terminal, text: &str, kind: F
     }
 }
 
-/// The size in a `/DA` string (`/Helv 12 Tf 0 g`); 0 means "fit the box".
-fn font_size_of(da: &[u8]) -> Option<f64> {
-    let text = String::from_utf8_lossy(da);
-    let words: Vec<&str> = text.split_whitespace().collect();
-    let at = words.iter().position(|word| *word == "Tf")?;
-    words.get(at.checked_sub(1)?)?.parse().ok()
+/// The colour of a `/DA` string.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum DaColor {
+    Gray(f64),
+    Rgb([f64; 3]),
+    Cmyk([f64; 4]),
 }
 
-fn text_appearance(
-    text: &str,
-    width: f64,
-    height: f64,
-    wanted: f64,
-    quadding: i64,
-) -> lopdf::Stream {
-    let size = if wanted.is_finite() && wanted > 0.0 {
-        wanted
-    } else {
-        (height - 4.0).clamp(4.0, 12.0)
+impl DaColor {
+    /// The operator line that sets it as the fill colour.
+    fn operator(self) -> String {
+        match self {
+            Self::Gray(g) => format!("{} g", fmt(g)),
+            Self::Rgb([r, g, b]) => format!("{} {} {} rg", fmt(r), fmt(g), fmt(b)),
+            Self::Cmyk([c, m, y, k]) => format!("{} {} {} {} k", fmt(c), fmt(m), fmt(y), fmt(k)),
+        }
+    }
+}
+
+/// What a `/DA` string says that the appearance uses: size (0 = fit the box) and colour.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct DefaultAppearance {
+    size: f64,
+    color: DaColor,
+}
+
+impl Default for DefaultAppearance {
+    fn default() -> Self {
+        Self {
+            size: 0.0,
+            color: DaColor::Gray(0.0),
+        }
+    }
+}
+
+/// Read `/Helv 12 Tf 1 0 0 rg`. The last colour operator wins; a malformed number
+/// leaves the default.
+fn parse_da(da: &[u8]) -> DefaultAppearance {
+    let text = String::from_utf8_lossy(da);
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let mut out = DefaultAppearance::default();
+    let numbers = |end: usize, count: usize| -> Option<Vec<f64>> {
+        let start = end.checked_sub(count)?;
+        words
+            .get(start..end)?
+            .iter()
+            .map(|word| {
+                word.parse::<f64>()
+                    .ok()
+                    .filter(|value| value.is_finite())
+                    .map(|value| value.clamp(0.0, 1.0))
+            })
+            .collect()
     };
-    let mut body = format!(
-        "/Tx BMC q 1 1 {} {} re W n BT /Helv {} Tf 0 g\n",
-        fmt(width - 2.0),
-        fmt(height - 2.0),
-        fmt(size)
-    );
-    let lines: Vec<&str> = text.lines().collect();
-    let single = lines.len() <= 1;
-    let mut y = (height - size) / 2.0 + 0.2 * size;
-    if !single {
-        y = height - 2.0 - size;
-    }
-    let mut previous = (0.0, 0.0);
-    for line in lines.iter().take(200) {
-        let shift = match quadding {
-            1 => ((width - 4.0) - line.chars().count() as f64 * size * 0.5) / 2.0,
-            2 => (width - 4.0) - line.chars().count() as f64 * size * 0.5,
-            _ => 0.0,
+    for (at, word) in words.iter().enumerate() {
+        match *word {
+            "Tf" => {
+                if let Some(size) = at
+                    .checked_sub(1)
+                    .and_then(|before| words.get(before))
+                    .and_then(|size| size.parse::<f64>().ok())
+                    .filter(|size| size.is_finite() && *size >= 0.0)
+                {
+                    out.size = size.min(MAX_FONT_SIZE);
+                }
+            }
+            "g" => {
+                if let Some([g]) = numbers(at, 1).as_deref() {
+                    out.color = DaColor::Gray(*g);
+                }
+            }
+            "rg" => {
+                if let Some([r, g, b]) = numbers(at, 3).as_deref() {
+                    out.color = DaColor::Rgb([*r, *g, *b]);
+                }
+            }
+            "k" => {
+                if let Some([c, m, y, k]) = numbers(at, 4).as_deref() {
+                    out.color = DaColor::Cmyk([*c, *m, *y, *k]);
+                }
+            }
+            _ => {}
         }
-        .max(0.0);
-        let x = 2.0 + shift;
-        body.push_str(&format!(
-            "{} {} Td <",
-            fmt(x - previous.0),
-            fmt(y - previous.1)
-        ));
-        for ch in line.chars() {
-            let byte = u8::try_from(u32::from(ch)).unwrap_or(b'?');
-            body.push_str(&format!("{byte:02X}"));
-        }
-        body.push_str("> Tj\n");
-        previous = (x, y);
-        y -= size * 1.15;
     }
-    body.push_str("ET Q EMC");
+    out
+}
+
+/// The largest font size an appearance uses.
+const MAX_FONT_SIZE: f64 = 200.0;
+
+/// Helvetica advance widths of ASCII 32..=126, in 1/1000 em.
+const HELVETICA: [u16; 95] = [
+    278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,
+    556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667,
+    611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667,
+    667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500,
+    222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
+];
+
+/// The width of a line in Helvetica at `size`, in points. Characters outside ASCII count
+/// as 556 (an average lower-case letter).
+fn text_width(line: &str, size: f64) -> f64 {
+    let thousandths: u64 = line
+        .chars()
+        .take(MAX_VALUE)
+        .map(|ch| {
+            u32::from(ch)
+                .checked_sub(32)
+                .and_then(|at| HELVETICA.get(usize::try_from(at).ok()?))
+                .map_or(556, |width| u64::from(*width))
+        })
+        .sum();
+    thousandths as f64 * size / 1000.0
+}
+
+/// A text string as a PDF hex string in WinAnsi (`?` for what it cannot hold).
+fn hex_string(line: &str) -> String {
+    let mut out = String::from("<");
+    for ch in line.chars() {
+        let byte = u8::try_from(u32::from(ch)).unwrap_or(b'?');
+        out.push_str(&format!("{byte:02X}"));
+    }
+    out.push('>');
+    out
+}
+
+fn helvetica_resources() -> lopdf::Dictionary {
     let mut font = lopdf::Dictionary::new();
     font.set("Type", lopdf::Object::Name(b"Font".to_vec()));
     font.set("Subtype", lopdf::Object::Name(b"Type1".to_vec()));
@@ -657,7 +832,114 @@ fn text_appearance(
     fonts.set("Helv", lopdf::Object::Dictionary(font));
     let mut resources = lopdf::Dictionary::new();
     resources.set("Font", lopdf::Object::Dictionary(fonts));
-    form_xobject(width, height, resources, body)
+    resources
+}
+
+fn text_appearance(
+    lines: &[String],
+    width: f64,
+    height: f64,
+    da: &DefaultAppearance,
+    quadding: i64,
+) -> lopdf::Stream {
+    let single = lines.len() <= 1;
+    let size = if da.size > 0.0 {
+        da.size
+    } else if single {
+        // Fit the box: by height, then shrink until the line fits the width.
+        let by_height = (height - 4.0).clamp(4.0, 12.0);
+        let wide = lines.first().map_or(0.0, |line| text_width(line, 1.0));
+        if wide > 0.0 {
+            by_height.min(((width - 4.0) / wide).max(4.0))
+        } else {
+            by_height
+        }
+    } else {
+        12.0
+    };
+    let mut body = format!(
+        "/Tx BMC q 1 1 {} {} re W n BT /Helv {} Tf {}\n",
+        fmt(width - 2.0),
+        fmt(height - 2.0),
+        fmt(size),
+        da.color.operator()
+    );
+    let mut y = if single {
+        (height - size) / 2.0 + 0.2 * size
+    } else {
+        height - 2.0 - size
+    };
+    let mut previous = (0.0, 0.0);
+    for line in lines.iter().take(200) {
+        let free = (width - 4.0) - text_width(line, size);
+        let shift = match quadding {
+            1 => free / 2.0,
+            2 => free,
+            _ => 0.0,
+        }
+        .max(0.0);
+        let x = 2.0 + shift;
+        body.push_str(&format!(
+            "{} {} Td {} Tj\n",
+            fmt(x - previous.0),
+            fmt(y - previous.1),
+            hex_string(line)
+        ));
+        previous = (x, y);
+        y -= size * 1.15;
+    }
+    body.push_str("ET Q EMC");
+    form_xobject(width, height, helvetica_resources(), body)
+}
+
+/// How many option lines of a list box are drawn.
+const MAX_LIST_LINES: usize = 500;
+
+/// A list box: every option on its own line, the chosen ones on a highlight.
+fn list_appearance(
+    options: &[String],
+    chosen: &[usize],
+    width: f64,
+    height: f64,
+    da: &DefaultAppearance,
+) -> lopdf::Stream {
+    let size = if da.size > 0.0 { da.size } else { 12.0 };
+    let step = size * 1.15;
+    let mut body = format!(
+        "/Tx BMC q 1 1 {} {} re W n\n",
+        fmt(width - 2.0),
+        fmt(height - 2.0)
+    );
+    for at in chosen.iter().take(MAX_LIST_LINES) {
+        let top = height - 2.0 - step * *at as f64;
+        body.push_str(&format!(
+            "0.6 0.75 0.85 rg 2 {} {} {} re f\n",
+            fmt(top - step),
+            fmt(width - 4.0),
+            fmt(step)
+        ));
+    }
+    body.push_str(&format!(
+        "BT /Helv {} Tf {}\n",
+        fmt(size),
+        da.color.operator()
+    ));
+    let mut previous = (0.0, 0.0);
+    for (at, option) in options.iter().enumerate().take(MAX_LIST_LINES) {
+        let y = height - 2.0 - step * at as f64 - size;
+        if y < -step {
+            break;
+        }
+        body.push_str(&format!(
+            "{} {} Td {} Tj\n",
+            fmt(4.0 - previous.0),
+            fmt(y - previous.1),
+            hex_string(option)
+        ));
+        previous = (4.0, y);
+    }
+    body.push_str("ET Q EMC");
+    form_xobject(width, height, helvetica_resources(), body)
 }
 
 /// A check mark for a box that has no appearance of its own.

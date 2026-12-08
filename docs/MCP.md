@@ -93,7 +93,7 @@ alone or together with the user in the open PDF Touch+ window.
 | `document_info` | `doc` | info fields, page sizes, `epoch`, `dirty` |
 | `set_info` | `doc, fields` | — |
 | `list_form_fields` | `doc` | `{fields[{name, kind, value, options, read_only, max_len?, multiline, page?, rect?}]}` (AcroForm; boş liste = formsuz dosya) |
-| `fill_form` | `doc, values` | `{epoch}`; `values`: alan adı → metin / `true`/`false` (onay kutusu); hepsi ya da hiçbiri, tek geri alma adımı, batch adımı olabilir |
+| `fill_form` | `doc, values` | `{epoch}`; `values`: alan adı → metin / `true`/`false` (onay kutusu) / metin dizisi (çok seçimli liste kutusu, `list_form_fields > multi_select`); hepsi ya da hiçbiri, tek geri alma adımı, batch adımı olabilir |
 | `close_document` | `doc, discard?` | — (error `unsaved` if dirty and not discard) |
 | `save` | `doc` | — |
 | `save_as` | `doc, path, overwrite?` | — |

@@ -223,3 +223,101 @@ fn fill_form_is_a_step_of_a_batch() {
     assert_eq!(fields[0]["value"], "Batch");
     assert_eq!(fields[1]["value"], "Yes");
 }
+
+/// A page with a multi-select list box `colors` and a single-select one `size`.
+fn list_form() -> Vec<u8> {
+    let mut doc = lopdf::Document::with_version("1.7");
+    let pages_id = doc.new_object_id();
+    let page_id = doc.new_object_id();
+    let options = |items: &[&str]| {
+        Object::Array(
+            items
+                .iter()
+                .map(|item| Object::string_literal(*item))
+                .collect(),
+        )
+    };
+    let mut ids = Vec::new();
+    for (row, (field, flags, items)) in [
+        ("colors", 1_i64 << 21, ["red", "green", "blue"]),
+        ("size", 0, ["s", "m", "l"]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let low = 20 + 40 * i64::try_from(row).expect("small");
+        let mut widget = Dictionary::new();
+        widget.set("Type", name("Annot"));
+        widget.set("Subtype", name("Widget"));
+        widget.set("FT", name("Ch"));
+        widget.set("Ff", Object::Integer(flags));
+        widget.set("T", Object::string_literal(field));
+        widget.set("Opt", options(&items));
+        widget.set("Rect", rect([20, low, 120, low + 30]));
+        ids.push(doc.add_object(Object::Dictionary(widget)));
+    }
+    let refs: Vec<Object> = ids.iter().map(|id| Object::Reference(*id)).collect();
+    let mut page = Dictionary::new();
+    page.set("Type", name("Page"));
+    page.set("Parent", Object::Reference(pages_id));
+    page.set("MediaBox", rect([0, 0, 200, 150]));
+    page.set("Annots", Object::Array(refs.clone()));
+    doc.objects.insert(page_id, Object::Dictionary(page));
+    let mut tree = Dictionary::new();
+    tree.set("Type", name("Pages"));
+    tree.set("Kids", Object::Array(vec![Object::Reference(page_id)]));
+    tree.set("Count", Object::Integer(1));
+    doc.objects.insert(pages_id, Object::Dictionary(tree));
+    let mut form = Dictionary::new();
+    form.set("Fields", Object::Array(refs));
+    let mut catalog = Dictionary::new();
+    catalog.set("Type", name("Catalog"));
+    catalog.set("Pages", Object::Reference(pages_id));
+    catalog.set("AcroForm", Object::Dictionary(form));
+    let catalog = doc.add_object(Object::Dictionary(catalog));
+    doc.trailer.set("Root", Object::Reference(catalog));
+    let mut data = Vec::new();
+    doc.save_to(&mut data).expect("the file is written");
+    data
+}
+
+#[test]
+fn a_multi_select_list_box_takes_an_array() {
+    pdfium!();
+    let mut h = Harness::new("multi");
+    std::fs::write(h.root.join("list.pdf"), list_form()).expect("written");
+    let doc = h.ok("open_document", json!({"path": "list.pdf"}))["doc"]
+        .as_u64()
+        .expect("doc");
+    let fields = h.fields(doc);
+    assert_eq!(fields[0]["multi_select"], true);
+    assert_eq!(fields[1]["multi_select"], false);
+    h.ok(
+        "fill_form",
+        json!({"doc": doc, "values": {"colors": ["green", "blue"], "size": "m"}}),
+    );
+    let fields = h.fields(doc);
+    assert_eq!(fields[0]["value"], "green, blue");
+    assert_eq!(fields[1]["value"], "m");
+    // Several answers for a single-select box, or an unknown option, change nothing.
+    let error = h.err(
+        "fill_form",
+        json!({"doc": doc, "values": {"size": ["s", "l"]}}),
+    );
+    assert_eq!(error["code"], "invalid_argument");
+    let error = h.err(
+        "fill_form",
+        json!({"doc": doc, "values": {"colors": ["pink"]}}),
+    );
+    assert_eq!(error["code"], "invalid_argument");
+    assert_eq!(h.fields(doc)[0]["value"], "green, blue");
+    // The tool schema advertises the array form.
+    let request = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
+    let reply = handle_line(&mut h.server, &request.to_string()).expect("a reply");
+    let list: Value = serde_json::from_str(&reply).expect("JSON");
+    let tool = list["result"]["tools"]
+        .as_array()
+        .and_then(|tools| tools.iter().find(|tool| tool["name"] == "fill_form"))
+        .expect("fill_form is listed");
+    assert!(tool["inputSchema"].to_string().contains("array"));
+}

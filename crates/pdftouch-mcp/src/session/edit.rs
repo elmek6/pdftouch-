@@ -921,6 +921,12 @@ impl Session {
         for (name, answer) in args.values {
             let value = match answer {
                 FieldAnswer::Checked(on) => FormValue::Checked(on),
+                FieldAnswer::List(items) => {
+                    for item in &items {
+                        check_text(item)?;
+                    }
+                    FormValue::List(items)
+                }
                 FieldAnswer::Text(text) => {
                     check_text(&text)?;
                     FormValue::Text(text)
