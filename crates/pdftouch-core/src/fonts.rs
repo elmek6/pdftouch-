@@ -195,7 +195,9 @@ impl FontInfo {
         }
         let mut out = Vec::with_capacity(text.chars().count() * self.code_bytes.bytes());
         for ch in text.chars() {
-            let code = reverse[&ch];
+            let Some(&code) = reverse.get(&ch) else {
+                return Err(MissingGlyphs::new(&self.base_font, [ch]));
+            };
             match self.code_bytes {
                 CodeBytes::One => out.push(code as u8),
                 CodeBytes::Two => out.extend_from_slice(&(code as u16).to_be_bytes()),
@@ -368,7 +370,10 @@ fn blocks<'a>(data: &'a [u8], start: &[u8], end: &[u8]) -> Vec<&'a [u8]> {
         let Some(close) = find(data, end, body) else {
             break; // an unterminated block matches nothing at all
         };
-        out.push(&data[body..close]);
+        let Some(text) = data.get(body..close) else {
+            break;
+        };
+        out.push(text);
         at = close + end.len();
     }
     out
@@ -398,7 +403,7 @@ fn hex_string(data: &[u8], at: usize, least: usize) -> Option<(&[u8], usize)> {
     if end - start < least || data.get(end) != Some(&b'>') {
         return None;
     }
-    Some((&data[start..end], end + 1))
+    Some((data.get(start..end)?, end + 1))
 }
 
 /// Every `<hex>` in a stretch of CMap text, as `re.findall(r'<([0-9A-Fa-f]*)>')`.
@@ -437,7 +442,7 @@ fn hex_range(data: &[u8], at: usize) -> Option<(&[u8], &[u8], RangeTarget<'_>, u
         return Some((
             lo,
             hi,
-            RangeTarget::List(&data[third + 1..close]),
+            RangeTarget::List(data.get(third + 1..close)?),
             close + 1,
         ));
     }
@@ -667,7 +672,8 @@ fn load_cid_widths(descendant: &Dict, widths: &mut BTreeMap<u32, f64>) -> LoadRe
     };
     let mut i = 0;
     while i < array.len() {
-        let first = integer("W", &array[i])?;
+        let first_item = array.get(i).ok_or(FontError::TruncatedWidths)?;
+        let first = integer("W", first_item)?;
         let second = array.get(i + 1).ok_or(FontError::TruncatedWidths)?;
         match second {
             Object::Array(items) => {
@@ -740,7 +746,10 @@ fn load_simple_encoding(
 /// Whether a base font name carries a subset prefix, `^[A-Z]{6}\+`.
 fn has_subset_prefix(base_font: &str) -> bool {
     let bytes = base_font.as_bytes();
-    bytes.len() > 6 && bytes[6] == b'+' && bytes[..6].iter().all(u8::is_ascii_uppercase)
+    match (bytes.get(..6), bytes.get(6)) {
+        (Some(prefix), Some(b'+')) => prefix.iter().all(u8::is_ascii_uppercase),
+        _ => false,
+    }
 }
 
 /// Record a width, skipping a code that no show operation could ever produce.

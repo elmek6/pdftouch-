@@ -200,12 +200,9 @@ fn page_count_as_i128(page_count: usize) -> i128 {
 
 fn parse_python_integer(text: &str) -> Option<i128> {
     let bytes = text.as_bytes();
-    if bytes.is_empty() {
-        return None;
-    }
-    let (negative, digits) = match bytes[0] {
-        b'+' => (false, &bytes[1..]),
-        b'-' => (true, &bytes[1..]),
+    let (negative, digits) = match bytes.split_first()? {
+        (b'+', tail) => (false, tail),
+        (b'-', tail) => (true, tail),
         _ => (false, bytes),
     };
     if digits.is_empty() {

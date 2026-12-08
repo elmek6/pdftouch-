@@ -265,3 +265,19 @@ fn truncated_lexer_and_jpeg_headers_never_panic() {
         let _ = parse_jpeg(j);
     }
 }
+
+#[test]
+fn truncated_cmaps_and_page_ranges_never_panic() {
+    let cmaps: [&[u8]; 4] = [
+        b"beginbfrange <0001> <0002> [<00",
+        b"beginbfrange <0001> <0002> [",
+        b"beginbfchar <0001> <00endbfchar",
+        b"beginbfrange <0001> <0002> endbfrange",
+    ];
+    for c in cmaps {
+        let _ = parse_to_unicode(c);
+    }
+    for r in ["+", "-", "", "+-", "1-", "-1", "+1_"] {
+        let _ = parse_page_range(r, 5);
+    }
+}
