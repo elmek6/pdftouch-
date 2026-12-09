@@ -648,8 +648,10 @@ impl<'a, R: Resources + ?Sized> Interpreter<'a, R> {
 
     /// The bytes of one instruction.
     fn raw(&self, i: usize) -> &'a [u8] {
-        let ins = &self.instructions[i];
-        &self.data[ins.start..ins.end]
+        self.instructions
+            .get(i)
+            .and_then(|ins| self.data.get(ins.start..ins.end))
+            .unwrap_or_default()
     }
 
     /// Walk the stream and collect the visible objects.
@@ -698,7 +700,7 @@ impl<'a, R: Resources + ?Sized> Interpreter<'a, R> {
                     // ExtGStates set different keys, so keep several; other ops: only the last
                     let mut kept: Vec<StateOp> = if op == Operator::SetExtGState {
                         let from = gs.state_ops.len().saturating_sub(7);
-                        gs.state_ops[from..].to_vec()
+                        gs.state_ops.get(from..).unwrap_or_default().to_vec()
                     } else {
                         gs.state_ops
                             .iter()
@@ -967,7 +969,7 @@ impl<'a, R: Resources + ?Sized> Interpreter<'a, R> {
 /// Mark every text object collected so far as having dependants.
 fn mark_followers(objects: &mut [PageObject], text_objs: &[usize]) {
     for &index in text_objs {
-        if let ObjectData::Text(text) = &mut objects[index].data {
+        if let Some(ObjectData::Text(text)) = objects.get_mut(index).map(|o| &mut o.data) {
             text.followers = true;
         }
     }

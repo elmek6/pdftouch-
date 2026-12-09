@@ -57,8 +57,8 @@ impl BaseEncoding {
         }
         let high = usize::from(code - 0x80);
         match self {
-            Self::WinAnsi => WIN_ANSI_HIGH[high],
-            Self::MacRoman => MAC_ROMAN_HIGH[high],
+            Self::WinAnsi => WIN_ANSI_HIGH.get(high).copied().flatten(),
+            Self::MacRoman => MAC_ROMAN_HIGH.get(high).copied().flatten(),
             Self::Standard => Some(char::from(code)),
         }
     }
@@ -71,7 +71,8 @@ pub fn glyph(name: &str) -> Option<char> {
     GLYPHS
         .binary_search_by(|(known, _)| (*known).cmp(name))
         .ok()
-        .map(|i| GLYPHS[i].1)
+        .and_then(|i| GLYPHS.get(i))
+        .map(|entry| entry.1)
 }
 
 /// cp1252 above ASCII; five codes are undefined, as in the Python original.

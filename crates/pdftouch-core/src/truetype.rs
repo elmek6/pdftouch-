@@ -74,7 +74,7 @@ fn strict(data: &[u8], offset: usize, length: usize) -> Result<&[u8]> {
 fn clamped(data: &[u8], offset: usize, length: usize) -> &[u8] {
     let start = offset.min(data.len());
     let end = start.saturating_add(length).min(data.len());
-    &data[start..end]
+    data.get(start..end).unwrap_or_default()
 }
 
 fn u16(data: &[u8], at: usize) -> Result<u16> {

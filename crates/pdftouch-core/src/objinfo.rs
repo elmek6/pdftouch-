@@ -73,7 +73,7 @@ pub fn image_info<R: Resources + ?Sized>(resources: &R, object: &PageObject) -> 
     let mask = entry(MASK).is_some_and(truthy);
     let colorspace = match entry(COLORSPACE) {
         // `[/ICCBased ...]`, `[/Indexed ...]`: show the family
-        Some(Object::Array(items)) if !items.is_empty() => display_name(&items[0]),
+        Some(value @ Object::Array(items)) => display_name(items.first().unwrap_or(value)),
         Some(value) => display_name(value),
         None if mask => "Mask".to_owned(),
         None => "-".to_owned(),

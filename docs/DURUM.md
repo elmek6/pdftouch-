@@ -106,10 +106,8 @@ Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
   taştı; büyütünce düzeldi. Gerçek OS ölçek değişiminde görülmedi (denenmedi).
 - **Çökmeme:** `clippy::indexing_slicing` ile elle yazılı kodda ~85 nokta sayıldı (2026-11-14);
   `pdftouch-pdf`, `-doc` ve `-app`'taki 27'si aynı gün `get()`/desenle çevrildi (kalan: 0).
-  Kalanlar `pdftouch-core`'da (2026-12-08: 27; lexer, imagefile, fonts, pagerange, editor, clipboard çevrildi, kalan 9: interpreter 4, encodings 3, objinfo 1, truetype 1); bunların
-  çoğu `tests/hostile.rs` ile bozuk girdiyle zorlandı, çökme yok. Sonraki adım: core'dakileri
-  `get()`'e çevirmek ya da `hostile.rs`'e lopdf'lu bozuk PDF vakası eklemek. `Derle.bat` yalnızca
-  `unwrap/expect/panic/unreachable` yakalar.
+  `pdftouch-core`'daki 27'si de `get()`/desenle çevrildi (2026-12-09; kalan: 0). `Derle.bat` yalnızca
+  `unwrap/expect/panic/unreachable` yakalar; indeks için `cargo clippy -W clippy::indexing_slicing` elle koşulur.
 - **Tek örnek yok:** Explorer'da çok dosya seçilince her dosya ayrı süreç açar (pencereye
   sürüklenenler aynı pencerede açılır).
 - **Arama:** Regex / Match case / Whole words var (`pdftouch_pdfium::FindPattern`, Python
