@@ -108,6 +108,7 @@ Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
   `pdftouch-pdf`, `-doc` ve `-app`'taki 27'si aynı gün `get()`/desenle çevrildi (kalan: 0).
   `pdftouch-core`'daki 27'si de `get()`/desenle çevrildi (2026-12-09; kalan: 0). `Derle.bat` yalnızca
   `unwrap/expect/panic/unreachable` yakalar; indeks için `cargo clippy -W clippy::indexing_slicing` elle koşulur.
+  Bozuk PDF vakaları `pdftouch-doc/tests/hostile.rs`'te (2026-12-09); buradan 3 gerçek hata çıktı ve düzeltildi: lexer'da sınırsız dizi/sözlük özyinelemesi (yığın taşması), `rotate_pages` taşması, `convert` içinde döngülü/dallanan referanslarda üstel bellek.
 - **Tek örnek yok:** Explorer'da çok dosya seçilince her dosya ayrı süreç açar (pencereye
   sürüklenenler aynı pencerede açılır).
 - **Arama:** Regex / Match case / Whole words var (`pdftouch_pdfium::FindPattern`, Python

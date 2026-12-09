@@ -255,6 +255,8 @@ pub enum ContentError {
     InlineImageWithoutEi,
     /// A dictionary key that is neither a name nor a bare keyword.
     InvalidDictKey(usize),
+    /// Arrays and dictionaries are nested deeper than [`MAX_NESTING`].
+    TooDeep,
     /// The stream ended where a token was expected.
     UnexpectedEnd,
 }
@@ -263,6 +265,7 @@ impl fmt::Display for ContentError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnterminatedArray => f.write_str("unterminated array"),
+            Self::TooDeep => f.write_str("arrays and dictionaries nested too deep"),
             Self::OperatorInArray(op) => write!(f, "operator {op:?} inside array"),
             Self::UnexpectedByte { byte, at } => {
                 write!(f, "unexpected {:?} at {at}", *byte as char)
@@ -283,16 +286,24 @@ impl std::error::Error for ContentError {}
 /// Result of a tokenization step.
 pub type Result<T> = std::result::Result<T, ContentError>;
 
+/// How deep arrays and dictionaries may nest; hostile streams must not exhaust the stack.
+pub const MAX_NESTING: usize = 64;
+
 /// The tokenizer.
 pub struct Lexer<'a> {
     d: &'a [u8],
     p: usize,
+    level: usize,
 }
 
 impl<'a> Lexer<'a> {
     /// Start at the beginning of a content stream.
     pub fn new(data: &'a [u8]) -> Self {
-        Self { d: data, p: 0 }
+        Self {
+            d: data,
+            p: 0,
+            level: 0,
+        }
     }
 
     /// The current byte offset.
@@ -358,7 +369,8 @@ impl<'a> Lexer<'a> {
             0x3C => {
                 // <
                 if self.rest().starts_with(b"<<") {
-                    Ok(Token::Object(Object::Dict(self.dictionary()?)))
+                    let dict = self.nested(Self::dictionary)?;
+                    Ok(Token::Object(Object::Dict(dict)))
                 } else {
                     let data = self.hex_string()?;
                     Ok(Token::Object(Object::Str(PdfString::hex(data))))
@@ -366,25 +378,8 @@ impl<'a> Lexer<'a> {
             }
             0x5B => {
                 // [
-                self.p += 1;
-                let mut items = Vec::new();
-                loop {
-                    self.skip_ws();
-                    match self.d.get(self.p) {
-                        None => return Err(ContentError::UnterminatedArray),
-                        Some(&b']') => {
-                            self.p += 1;
-                            return Ok(Token::Object(Object::Array(items)));
-                        }
-                        Some(_) => {}
-                    }
-                    match self.read_object()? {
-                        Token::Object(value) => items.push(value),
-                        // stray keywords inside arrays are not tolerated: they would make
-                        // the operand list of the surrounding instruction a lie
-                        Token::Operator(op) => return Err(ContentError::OperatorInArray(op)),
-                    }
-                }
+                let items = self.nested(Self::array)?;
+                Ok(Token::Object(Object::Array(items)))
             }
             b')' | b'>' | b']' | b'}' => Err(ContentError::UnexpectedByte {
                 byte: c,
@@ -405,6 +400,40 @@ impl<'a> Lexer<'a> {
                     b"null" => Ok(Token::Object(Object::Null)),
                     _ => Ok(Token::Operator(latin1(raw))),
                 }
+            }
+        }
+    }
+
+    /// Run a reader one level deeper, refusing past [`MAX_NESTING`].
+    fn nested<T>(&mut self, read: fn(&mut Self) -> Result<T>) -> Result<T> {
+        if self.level >= MAX_NESTING {
+            return Err(ContentError::TooDeep);
+        }
+        self.level += 1;
+        let out = read(self);
+        self.level -= 1;
+        out
+    }
+
+    /// Read the items of an array; the `[` is the current byte.
+    fn array(&mut self) -> Result<Vec<Object>> {
+        self.p += 1;
+        let mut items = Vec::new();
+        loop {
+            self.skip_ws();
+            match self.d.get(self.p) {
+                None => return Err(ContentError::UnterminatedArray),
+                Some(&b']') => {
+                    self.p += 1;
+                    return Ok(items);
+                }
+                Some(_) => {}
+            }
+            match self.read_object()? {
+                Token::Object(value) => items.push(value),
+                // stray keywords inside arrays are not tolerated: they would make
+                // the operand list of the surrounding instruction a lie
+                Token::Operator(op) => return Err(ContentError::OperatorInArray(op)),
             }
         }
     }

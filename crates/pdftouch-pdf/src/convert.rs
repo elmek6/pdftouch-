@@ -50,7 +50,7 @@ impl Resolve for Unresolved {
 /// A reference that leads nowhere, or past [`MAX_DEPTH`], becomes [`Object::Null`] — which
 /// is what the PDF specification says a missing object is.
 pub fn to_core(doc: &impl Resolve, object: &lopdf::Object) -> Object {
-    convert(doc, object, 0)
+    convert(doc, object, 0, &mut Walk::default())
 }
 
 /// The dictionary of an object, for the resource buckets the core asks about.
@@ -76,10 +76,31 @@ pub fn resolved<'a>(doc: &'a impl Resolve, object: &'a lopdf::Object) -> Option<
     None
 }
 
-fn convert(doc: &impl Resolve, object: &lopdf::Object, depth: usize) -> Object {
-    if depth > MAX_DEPTH {
+/// How many objects one conversion may build; a file whose references fan out (each level
+/// holding three references to the next) would otherwise grow without limit.
+pub const MAX_NODES: usize = 100_000;
+
+/// The state of one conversion: the references being followed right now, and what is left
+/// of the object budget.
+struct Walk {
+    path: Vec<lopdf::ObjectId>,
+    nodes: usize,
+}
+
+impl Default for Walk {
+    fn default() -> Self {
+        Self {
+            path: Vec::new(),
+            nodes: MAX_NODES,
+        }
+    }
+}
+
+fn convert(doc: &impl Resolve, object: &lopdf::Object, depth: usize, walk: &mut Walk) -> Object {
+    if depth > MAX_DEPTH || walk.nodes == 0 {
         return Object::Null;
     }
+    walk.nodes -= 1;
     match object {
         lopdf::Object::Null => Object::Null,
         lopdf::Object::Boolean(value) => Object::Bool(*value),
@@ -93,22 +114,33 @@ fn convert(doc: &impl Resolve, object: &lopdf::Object, depth: usize) -> Object {
         lopdf::Object::Array(items) => Object::Array(
             items
                 .iter()
-                .map(|item| convert(doc, item, depth + 1))
+                .map(|item| convert(doc, item, depth + 1, walk))
                 .collect(),
         ),
-        lopdf::Object::Dictionary(dict) => Object::Dict(dictionary(doc, dict, depth)),
-        lopdf::Object::Stream(stream) => Object::Dict(dictionary(doc, &stream.dict, depth)),
-        lopdf::Object::Reference(id) => match doc.object(*id) {
-            Some(target) => convert(doc, target, depth + 1),
-            None => Object::Null,
-        },
+        lopdf::Object::Dictionary(dict) => Object::Dict(dictionary(doc, dict, depth, walk)),
+        lopdf::Object::Stream(stream) => Object::Dict(dictionary(doc, &stream.dict, depth, walk)),
+        lopdf::Object::Reference(id) => {
+            // a reference already being followed is a cycle: a missing object
+            if walk.path.contains(id) {
+                return Object::Null;
+            }
+            match doc.object(*id) {
+                Some(target) => {
+                    walk.path.push(*id);
+                    let out = convert(doc, target, depth + 1, walk);
+                    walk.path.pop();
+                    out
+                }
+                None => Object::Null,
+            }
+        }
     }
 }
 
-fn dictionary(doc: &impl Resolve, dict: &lopdf::Dictionary, depth: usize) -> Dict {
+fn dictionary(doc: &impl Resolve, dict: &lopdf::Dictionary, depth: usize, walk: &mut Walk) -> Dict {
     let mut out = Dict::new();
     for (key, value) in dict.iter() {
-        out.insert(Name::new(text(key)), convert(doc, value, depth + 1));
+        out.insert(Name::new(text(key)), convert(doc, value, depth + 1, walk));
     }
     out
 }

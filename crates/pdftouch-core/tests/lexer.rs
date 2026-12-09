@@ -408,3 +408,15 @@ fn a_keyword_that_lost_its_slash_is_read_as_a_name() {
     );
     assert_eq!(serialize(&operands[0]), b"<</CS /RGB>>");
 }
+
+#[test]
+fn arrays_and_dictionaries_nested_without_end_are_refused_not_recursed_into() {
+    // 20 000 open brackets once overflowed the stack; now they are an error.
+    for opener in [&b"["[..], b"<<"] {
+        let data = opener.repeat(20_000);
+        assert!(pdftouch_core::lexer::tokenize(&data).is_err());
+    }
+    let mut ok = b"[".repeat(10);
+    ok.extend_from_slice(&b"]".repeat(10));
+    assert!(pdftouch_core::lexer::tokenize(&ok).is_ok());
+}

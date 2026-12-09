@@ -208,7 +208,8 @@ impl PdfFile {
             let id = *ids.get(*page).ok_or(FileError::NoSuchPage(*page))?;
             let file = self.shared();
             let mut file = file.borrow_mut();
-            let turned = rotation(&file, id) + delta;
+            // both reduced first: a hostile /Rotate near i64::MAX must not overflow
+            let turned = turn(rotation(&file, id)) + turn(delta);
             if let Ok(dict) = file.get_dictionary_mut(id) {
                 dict.set("Rotate", lopdf::Object::Integer(turn(turned)));
             }
