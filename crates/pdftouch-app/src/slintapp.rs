@@ -1135,7 +1135,7 @@ fn sync(window: &MainWindow, state: &mut State) {
 
 /// A Fit command waits for the size of the page area, which is in the window.
 fn fit_page(window: &MainWindow, state: &mut State) {
-    // a document is as wide as the window when first shown, as in the Python version (also
+    // a document shows its whole page when first shown, as in the Python version (also
     // the ones opened together behind it); before the page area has a size this waits for
     // the first layout
     if window.get_area_width() > 0.0
@@ -1143,7 +1143,7 @@ fn fit_page(window: &MainWindow, state: &mut State) {
         && !std::mem::replace(&mut open.fitted, true)
         && state.fit.is_none()
     {
-        state.fit = Some(Fit::Width);
+        state.fit = Some(Fit::OPENING);
     }
     let Some(fit) = state.fit.take() else { return };
     let Some(facts) = state.ctl.shell.facts() else {

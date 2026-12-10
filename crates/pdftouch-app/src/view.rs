@@ -25,6 +25,9 @@ impl Fit {
     /// Both, in the order the zoom list shows them.
     pub const ALL: [Fit; 2] = [Fit::Width, Fit::Page];
 
+    /// What a document gets when first shown: the whole page, as in the Python version.
+    pub const OPENING: Fit = Fit::Page;
+
     /// The name in the zoom list (and what can be typed in the zoom box).
     pub fn label(self) -> &'static str {
         match self {

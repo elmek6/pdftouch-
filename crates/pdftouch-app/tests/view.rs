@@ -324,3 +324,12 @@ fn zoom_stays_in_range_and_fit_picks_the_smaller_ratio() {
     assert_eq!(view::zoom_fitting((600.0, 800.0), room, false), Some(1.0));
     assert_eq!(view::zoom_fitting((0.0, 800.0), room, true), None);
 }
+
+#[test]
+fn a_document_first_shown_fits_the_whole_page_as_in_python() {
+    assert_eq!(
+        pdftouch_app::view::Fit::OPENING,
+        pdftouch_app::view::Fit::Page
+    );
+    assert_eq!(pdftouch_app::view::Fit::OPENING.label(), "Fit Page");
+}
