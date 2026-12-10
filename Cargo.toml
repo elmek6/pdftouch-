@@ -31,3 +31,8 @@ print_stdout = "warn"
 opt-level = 3
 lto = "thin"
 strip = true
+
+# Derle.bat secenek 2: release, LTO kapali; ayri klasor (target/ltosuz), tam release onbellegi bozulmaz.
+[profile.ltosuz]
+inherits = "release"
+lto = false

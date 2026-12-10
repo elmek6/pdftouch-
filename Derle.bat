@@ -3,13 +3,26 @@ rem Konsolun QuickEdit kipi kapali yeni pencerede yeniden basla: QuickEdit acikk
 rem tiklamak onu "Select" kipine alir ve cikti yazan her sureci (cargo) bir tusa basilana kadar
 rem dondurur. Ayar pencere acilirken okunur, calisan pencerede degistirilemez; o yuzden bu
 rem pencerenin basligina ozel anahtar (HKCU\Console\<baslik>) yazilir, genel ayara dokunulmaz.
-rem --hizli: release derlemesi ve dagitim klasoru atlanir, testlerin derledigi debug exe acilir.
-set "HIZLI="
-if "%~1"=="--hizli" set "HIZLI=1"
-if "%~2"=="--hizli" set "HIZLI=1"
+rem Kipler: --hizli = release yok, debug exe acilir; --ltosuz = LTO'suz release (target\ltosuz);
+rem arguman yoksa tam derleme (LTO + dagitim klasoru). Cift tiklaninca 15 sn'lik secim sorulur,
+rem yanit gelmezse tam derleme secilir (tus beklemede takilmaz). Ajan --qe ile cagirir, soru cikmaz.
+set "KIP="
+if "%~1"=="--hizli" set "KIP=hizli"
+if "%~2"=="--hizli" set "KIP=hizli"
+if "%~1"=="--ltosuz" set "KIP=ltosuz"
+if "%~2"=="--ltosuz" set "KIP=ltosuz"
 if not "%~1"=="--qe" (
+    set "SECIM=%*"
+    if "%~1"=="" (
+        echo PDF Touch+ derleme:
+        echo   1 = Gunluk     ^(testler + debug exe, en hizli^)
+        echo   2 = Release, LTO kapali ^(daha kisa, exe biraz yavas/buyuk^)
+        echo   3 = Tam        ^(LTO + dagitim klasoru; asama bitince bu^)
+        choice /C 123 /T 15 /D 3 /N /M "Seciminiz [1/2/3, 15 sn sonra 3]: "
+        if errorlevel 3 (set "SECIM=") else if errorlevel 2 (set "SECIM=--ltosuz") else set "SECIM=--hizli"
+    )
     reg add "HKCU\Console\PDF Touch+ Derle" /v QuickEdit /t REG_DWORD /d 0 /f >nul 2>&1
-    start "PDF Touch+ Derle" cmd /c ""%~f0" --qe %*"
+    call start "PDF Touch+ Derle" cmd /c ""%~f0" --qe %%SECIM%%"
     exit /b 0
 )
 rem Bicim denetimi + clippy + testler; gecerse release derlemesi, dagitim klasoru,
@@ -25,7 +38,8 @@ if not exist "%USERPROFILE%\.cargo\bin\cargo.exe" (
 set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
 set "EXE=%~dp0target\release\pdftouch.exe"
 
-if defined HIZLI set "EXE=%~dp0target\debug\pdftouch.exe"
+if "%KIP%"=="hizli" set "EXE=%~dp0target\debug\pdftouch.exe"
+if "%KIP%"=="ltosuz" set "EXE=%~dp0target\ltosuz\pdftouch.exe"
 
 rem Acik PDFTouch'u duzgunce kapat (kaydedilmemis belge varsa program sorar), 60 sn bekle.
 if exist "%EXE%" (
@@ -76,7 +90,8 @@ if errorlevel 1 (
     goto :dur
 )
 
-if defined HIZLI goto :hizli
+if "%KIP%"=="hizli" goto :hizli
+if "%KIP%"=="ltosuz" goto :ltosuz
 
 echo.
 echo === Release derlemesi ===
@@ -111,6 +126,21 @@ echo Dagitim klasoru: %DIST% ^(%BOYUT%^)
 
 rem Masaustu ve kokteki PDFTouch kisayolu yeni exe'yi acsin, kokte Derle ve Derle hizli kisayolu olsun.
 powershell -NoProfile -Command "$s = New-Object -ComObject WScript.Shell; $exe = '%EXE%'; $desk = [Environment]::GetFolderPath('Desktop'); foreach ($p in @((Join-Path $desk 'PDF Touch+.lnk'), '%~dp0PDF Touch+.lnk')) { $l = $s.CreateShortcut($p); $l.TargetPath = $exe; $l.WorkingDirectory = Split-Path $exe; $l.IconLocation = $exe + ',0'; $l.Save() }; $l = $s.CreateShortcut('%~dp0Derle.lnk'); $l.TargetPath = '%~dp0Derle.bat'; $l.WorkingDirectory = '%~dp0'; $l.Save(); $l = $s.CreateShortcut('%~dp0Derle hizli.lnk'); $l.TargetPath = '%~dp0Derle.bat'; $l.Arguments = '--hizli'; $l.WorkingDirectory = '%~dp0'; $l.Save()"
+goto :ac
+
+rem LTO'suz release: ayri profil (Cargo.toml [profile.ltosuz]) ayri klasore derler, tam
+rem release'in onbellegini bozmaz. Dagitim klasoru yalnizca tam derlemede guncellenir.
+:ltosuz
+echo.
+echo === Release, LTO kapali ^(dagitim atlandi^) ===
+cargo build --profile ltosuz -p pdftouch-app
+if errorlevel 1 (
+    echo.
+    echo Derleme basarisiz.
+    goto :dur
+)
+if exist "%~dp0vendor\pdfium.dll" copy /Y "%~dp0vendor\pdfium.dll" "%~dp0target\ltosuz\pdfium.dll" >nul
+if not exist "%~dp0target\ltosuz\pdfium.dll" echo UYARI: pdfium.dll yok, program PDF acamaz.
 goto :ac
 
 rem Hizli: testler debug exe'yi zaten derledi; eksik kalirsa bu adim yalnizca onu baglar.

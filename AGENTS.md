@@ -139,9 +139,10 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 Kullanıcı komut satırı kullanmak istemiyor: her değişiklikten sonra `Derle.bat` çalışmalı.
-`Derle.bat --hizli` (kökteki `Derle hizli` kısayolu) release derlemesini ve dağıtım klasörünü atlar,
-debug exe'yi açar; aşama "bitti" demeden önce tam `Derle.bat` koşar.
-`Derle.bat` hiçbir yerde tuş beklemez (kullanıcı kararı 2026-10-25); `pause` eklenmez.
+Çift tıklanınca 15 sn'lik seçim sorar (yanıt yoksa 3; kullanıcı isteği 2026-12-10): 1 = `--hizli`
+(release yok, debug exe; kökte `Derle hizli` kısayolu), 2 = `--ltosuz` (LTO'suz release,
+`[profile.ltosuz]`, `target\ltosuz`), 3 = tam (LTO + dağıtım). Aşama "bitti" demeden önce tam koşar.
+Seçim dışında `Derle.bat` hiçbir yerde tuş beklemez (kullanıcı kararı 2026-10-25); `pause` eklenmez.
 Çift tıklanınca kendini QuickEdit kapalı yeni pencerede yeniden başlatır (pencereye tıklamak
 çıktıyı dondurmasın). Ajan otomatik çalıştırırken `cmd //c ".\Derle.bat --qe < nul"` (Bash) kullanır; yeni pencere açılmaz.
 Ajan ortamında `NoDefaultCurrentDirectoryInExePath=1` olduğundan yalın `Derle.bat` bulunamaz: başına `.\` koy.
