@@ -3,9 +3,13 @@ rem Konsolun QuickEdit kipi kapali yeni pencerede yeniden basla: QuickEdit acikk
 rem tiklamak onu "Select" kipine alir ve cikti yazan her sureci (cargo) bir tusa basilana kadar
 rem dondurur. Ayar pencere acilirken okunur, calisan pencerede degistirilemez; o yuzden bu
 rem pencerenin basligina ozel anahtar (HKCU\Console\<baslik>) yazilir, genel ayara dokunulmaz.
+rem --hizli: release derlemesi ve dagitim klasoru atlanir, testlerin derledigi debug exe acilir.
+set "HIZLI="
+if "%~1"=="--hizli" set "HIZLI=1"
+if "%~2"=="--hizli" set "HIZLI=1"
 if not "%~1"=="--qe" (
     reg add "HKCU\Console\PDF Touch+ Derle" /v QuickEdit /t REG_DWORD /d 0 /f >nul 2>&1
-    start "PDF Touch+ Derle" cmd /c ""%~f0" --qe"
+    start "PDF Touch+ Derle" cmd /c ""%~f0" --qe %*"
     exit /b 0
 )
 rem Bicim denetimi + clippy + testler; gecerse release derlemesi, dagitim klasoru,
@@ -20,6 +24,8 @@ if not exist "%USERPROFILE%\.cargo\bin\cargo.exe" (
 )
 set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
 set "EXE=%~dp0target\release\pdftouch.exe"
+
+if defined HIZLI set "EXE=%~dp0target\debug\pdftouch.exe"
 
 rem Acik PDFTouch'u duzgunce kapat (kaydedilmemis belge varsa program sorar), 60 sn bekle.
 if exist "%EXE%" (
@@ -70,6 +76,8 @@ if errorlevel 1 (
     goto :dur
 )
 
+if defined HIZLI goto :hizli
+
 echo.
 echo === Release derlemesi ===
 cargo build --release
@@ -101,9 +109,24 @@ powershell -NoProfile -Command "$m = Get-ChildItem '%DIST%' -Recurse -File | Mea
 set /p BOYUT=<"%DIST%\..\boyut.txt"
 echo Dagitim klasoru: %DIST% ^(%BOYUT%^)
 
-rem Masaustu ve kokteki PDFTouch kisayolu yeni exe'yi acsin, kokte Derle kisayolu olsun.
-powershell -NoProfile -Command "$s = New-Object -ComObject WScript.Shell; $exe = '%EXE%'; $desk = [Environment]::GetFolderPath('Desktop'); foreach ($p in @((Join-Path $desk 'PDF Touch+.lnk'), '%~dp0PDF Touch+.lnk')) { $l = $s.CreateShortcut($p); $l.TargetPath = $exe; $l.WorkingDirectory = Split-Path $exe; $l.IconLocation = $exe + ',0'; $l.Save() }; $l = $s.CreateShortcut('%~dp0Derle.lnk'); $l.TargetPath = '%~dp0Derle.bat'; $l.WorkingDirectory = '%~dp0'; $l.Save()"
+rem Masaustu ve kokteki PDFTouch kisayolu yeni exe'yi acsin, kokte Derle ve Derle hizli kisayolu olsun.
+powershell -NoProfile -Command "$s = New-Object -ComObject WScript.Shell; $exe = '%EXE%'; $desk = [Environment]::GetFolderPath('Desktop'); foreach ($p in @((Join-Path $desk 'PDF Touch+.lnk'), '%~dp0PDF Touch+.lnk')) { $l = $s.CreateShortcut($p); $l.TargetPath = $exe; $l.WorkingDirectory = Split-Path $exe; $l.IconLocation = $exe + ',0'; $l.Save() }; $l = $s.CreateShortcut('%~dp0Derle.lnk'); $l.TargetPath = '%~dp0Derle.bat'; $l.WorkingDirectory = '%~dp0'; $l.Save(); $l = $s.CreateShortcut('%~dp0Derle hizli.lnk'); $l.TargetPath = '%~dp0Derle.bat'; $l.Arguments = '--hizli'; $l.WorkingDirectory = '%~dp0'; $l.Save()"
+goto :ac
 
+rem Hizli: testler debug exe'yi zaten derledi; eksik kalirsa bu adim yalnizca onu baglar.
+:hizli
+echo.
+echo === Hizli: debug derlemesi ^(release ve dagitim atlandi^) ===
+cargo build -p pdftouch-app
+if errorlevel 1 (
+    echo.
+    echo Derleme basarisiz.
+    goto :dur
+)
+if exist "%~dp0vendor\pdfium.dll" copy /Y "%~dp0vendor\pdfium.dll" "%~dp0target\debug\pdfium.dll" >nul
+if not exist "%~dp0target\debug\pdfium.dll" echo UYARI: pdfium.dll yok, program PDF acamaz.
+
+:ac
 echo.
 echo Hazir: %EXE%  ^(yeni surum aciliyor^)
 start "" "%EXE%"
