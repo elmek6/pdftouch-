@@ -194,17 +194,14 @@ fn setup_saves_and_cancel_leaves_nothing_open() {
 #[test]
 fn the_progress_window_shows_how_far_the_job_is() {
     let form = progress(2, 8);
-    assert_eq!(form.title, "Printing");
+    assert_eq!(form.title, "Print");
     assert!(form.ok.is_empty(), "only Cancel");
     let bar = form.fields.first().expect("a bar");
     assert_eq!(bar.kind, Kind::Progress);
-    assert_eq!(bar.text, "Sheet 3 of 8");
+    assert_eq!(bar.text, "Printing\u{2026}");
+    assert_eq!(bar.hint, "25%");
     assert!((bar.fraction - 0.25).abs() < 1e-6);
-    assert_eq!(
-        progress(8, 8).fields[0].text,
-        "Sheet 8 of 8",
-        "never past the last"
-    );
+    assert_eq!(progress(8, 8).fields[0].hint, "100%", "never past the last");
     assert!(
         progress(0, 0).fields[0].fraction.abs() < 1e-6,
         "no sheets is no progress"

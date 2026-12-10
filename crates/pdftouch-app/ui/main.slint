@@ -1674,6 +1674,14 @@ component FieldBody inherits VerticalLayout {
                 width: parent.width * field.fraction;
                 background: Colors.accent;
             }
+
+            Text {
+                text: field.hint;
+                color: Colors.text;
+                font-size: 10px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
         }
     }
     if field.kind == FieldKind.picture: Rectangle {

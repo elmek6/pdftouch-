@@ -83,12 +83,14 @@ fn picture_field(raster: Raster, marks: Vec<Mark>, drag: bool) -> Field {
     }
 }
 
-/// The progress window of a job under way.
+/// The progress window of a job under way, worded as Python's: `Printing...` over a bar
+/// that says `30%`.
 pub fn progress(done: usize, total: usize) -> Form {
     Form {
-        title: "Printing".to_owned(),
+        title: "Print".to_owned(),
         fields: vec![Field {
-            text: format!("Sheet {} of {total}", (done + 1).min(total)),
+            text: "Printing\u{2026}".to_owned(),
+            hint: format!("{}%", done.min(total) * 100 / total.max(1)),
             fraction: done as f32 / total.max(1) as f32,
             ..Field::new(Id::Progress, Kind::Progress)
         }],
