@@ -634,12 +634,22 @@ pub fn wrap_text(text: &str, chars: usize) -> String {
 
 impl Form {
     /// The notes and refusals broken into lines that fit the window.
+    /// With a side column: how wide the fields and the side column may grow. Import gives its
+    /// preview the room, as Python does (fields about 300 px, the page about 385 x 500).
+    pub fn column_widths(&self) -> (f32, f32) {
+        if self.side.iter().any(|field| field.id == Id::Preview) {
+            (296.0, 404.0)
+        } else {
+            (410.0, 290.0)
+        }
+    }
+
     fn wrapped(mut self) -> Self {
-        // with a second column the fields keep to their own, which is no wider than 470
+        // with a second column the fields keep to their own width
         let room = if self.side.is_empty() {
             self.width - 70.0
         } else {
-            400.0
+            self.column_widths().0 - 10.0
         };
         let chars = (room / 5.9).max(20.0) as usize;
         for field in self.fields.iter_mut().chain(&mut self.side) {

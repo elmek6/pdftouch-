@@ -1229,6 +1229,9 @@ fn write_form(window: &MainWindow, state: &mut State) -> bool {
     window.set_form_close(now.close);
     window.set_form_cancel(dialogform::cancel_text(ctl).into());
     window.set_form_width(now.width);
+    let (fields_max, side_max) = now.column_widths();
+    window.set_form_fields_max(fields_max);
+    window.set_form_side_max(side_max);
     window.set_form_has_focus_field(now.fields.iter().any(|field| field.focus));
     window.set_form_open(true);
     *form = Some(now);

@@ -1808,6 +1808,9 @@ component FormDialog inherits Rectangle {
     /// The second button's text when it is neither Cancel nor Close (empty: the usual).
     in property <string> cancel-text;
     in property <length> form-width: 440px;
+    // with a side column: how wide each column may grow
+    in property <length> fields-max: 410px;
+    in property <length> side-max: 290px;
     in property <[color]> presets;
     // some field takes the keyboard by itself; otherwise the window does
     in property <bool> has-focus-field;
@@ -1864,7 +1867,7 @@ component FormDialog inherits Rectangle {
                         content-height: fields-col.preferred-height;
                         // with a side column (the Print window) the fields keep their own
                         // natural width instead of being stretched to fill the dialog
-                        max-width: root.side-fields.length > 0 ? 410px : 10000px;
+                        max-width: root.side-fields.length > 0 ? root.fields-max : 10000px;
                         horizontal-stretch: root.side-fields.length > 0 ? 0 : 1;
                         fields-col := VerticalLayout {
                             width: fields-view.visible-width;
@@ -1936,7 +1939,7 @@ component FormDialog inherits Rectangle {
                     if root.side-fields.length > 0: side-view := ScrollView {
                         height: min(side-col.preferred-height, root.height - 150px);
                         content-height: side-col.preferred-height;
-                        max-width: 290px;
+                        max-width: root.side-max;
                         horizontal-stretch: 0;
                         side-col := VerticalLayout {
                             width: side-view.visible-width;
@@ -2175,6 +2178,8 @@ export component MainWindow inherits Window {
     in property <bool> form-close;
     in property <string> form-cancel;
     in property <length> form-width: 440px;
+    in property <length> form-fields-max: 410px;
+    in property <length> form-side-max: 290px;
     in property <[color]> form-presets;
     in property <bool> form-has-focus-field;
     callback form-text(int, string);
@@ -3726,6 +3731,8 @@ export component MainWindow inherits Window {
         close-only: root.form-close;
         cancel-text: root.form-cancel;
         form-width: root.form-width;
+        fields-max: root.form-fields-max;
+        side-max: root.form-side-max;
         presets: root.form-presets;
         has-focus-field: root.form-has-focus-field;
         init => {

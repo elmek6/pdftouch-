@@ -12,7 +12,7 @@ use crate::printjob::Raster;
 use crate::shell::{BoxLayout, Position, Scope, Shell, SourceFile};
 
 /// The longest side of the import preview, in pixels.
-pub const PREVIEW_SIDE: f64 = 200.0;
+pub const PREVIEW_SIDE: f64 = 500.0;
 
 /// Gives every Import window a number of its own, so that pictures kept for one file are not
 /// shown for another.
