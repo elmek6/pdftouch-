@@ -81,6 +81,8 @@ sayfa ayarı diyalogları Windows'un kendisidir: Qt sürümü çizildi / sayfa a
 5. **Diğer diyaloglar ve menüler:** büyük farklar kapandı (2026-11-17, `5a5dffe`). **Kalan (bilinçli ya da küçük):** Shortcuts Python'un 2 sütunlu mouse tablosu değil, Action listesinden üretilen uzun liste; View > Toolbars alt menüsü yok; Window menüsünde ek Next/Previous Document var; New diyaloğu yok (Küçük sapmalar); Import önizlemesi Python'dan küçük; Add Text / Password / PrintProgress / renk diyalogları başsız görüntüde alınmadı (kod karşılaştırıldı).
 6. **Bitti (2026-11-17):** `Derle.bat --qe` temiz; pencerede denendi: açılış (View kipi, `Fit Width`), Edit kipi (`Property | Value`), Filter düğmesi menüyü açıyor (açılır pencere `PrintWindow`'da siyah çıkar, içeriği görülemedi), Print (Status/Type, Pages from, gri oklar, önizleme), Delete Pages, Unsaved (`Save`/`Discard`/`Cancel`), Shift+Tab Previous Object (ilk nesneden sona sarar). Denenmedi: Import, Add Text, Password, About, Shortcuts.
 
+**2026-12-10 oturumu:** `a53f92a` Fit Page açılış, `1eed03c` Print ilerleme Python gibi (`Printing…` + yüzde), `a2df4e2`/`c9ea247`/`46ff7ef` Derle.bat 3 seçenek (1 günlük debug, 2 LTO'suz, 3 tam). **Sıradaki:** 5. maddede kalan görsel farklar (Import önizlemesi boyutu vb.) — görsel işler Opus'ta (kullanıcı isteği); 4. ve 8. madde kullanıcı kararı bekliyor; Print ilerleme penceresi gerçek yazdırmada gözle denenmedi.
+
 Eskiden kalan, bekleyen:
 - "Gözle denenmedi" listesindeki parçalar kullanıcı kullandıkça kapanır.
 - Eski yedek dallar (`slint-gecis`, `slint-yakinlik`, `s7-egui-sil`) silinmesi kullanıcı kararı.
@@ -216,6 +218,7 @@ göstergedir. Ölçüm 2026-10-26, S7 sonrası (yalnızca Slint):
   + lisanslar); egui exe'si ~9,2–12,7 MB'tı. Python `dist/PDFTouch` ~152 MB.
 - Release derlemesi: `Derle.bat` içinde 4 dk 50 sn; yalnızca `pdftouch-app` değişince de ~4 dk 46 sn
   (pahalı kısım `main.slint`'ten üretilen kod).
+- **Derleme süreleri (2026-12-10, `--timings`):** sıfırdan release 939 sn duvar / 4.225 CPU-sn; en ağır birim `pdftouch-app` 455 CPU-sn (üretilen `main.slint` kodu + LTO, tek parça, paralel değil); Slint + font/metin kütüphaneleri ~%28. Tam `Derle.bat` 488 sn (release 300, clippy 66 + 49, testler ~46). Arayüz değişikliğinden sonra release: LTO'lu 5 dk, LTO'suz (`--ltosuz`) 3 dk 44 sn; `--hizli` toplam ~4 dk. Kalıcı hızlanma için düşünülen: üretilen Slint kodunu ayrı crate'e almak (yeni crate, kullanıcı kararı).
 - Bellek: boş pencere ~32 MB, 12 sayfalık belgeyle ~42 MB (çalışma kümesi).
 - **Görünüm uyumu işi (2026-11-17):** app `src/` 16659, `.slint` 3375, `tests/` 6252 satır (`wc -l`); işin kendisi ~+250 satır (`Headless`, `screens.rs`, form satırları). Print penceresi 22 alan satırından ~14 satıra indi.
 - **Görünüm uyumu oturumu (2026-11-17):** 4 ajan + ana oturum, `git diff --shortstat c7cdec2 HEAD`: 15 dosya, +453 / −129 satır (net ~+324). Ajan süreleri kabaca: ajan 1 ~15 dk duvar (~25 dk ajan süresi), ajan 2 ~37 dk, ajan 3 ~1,5 sa, ana oturum (doğrulama + DURUM) ~35 dk, bunun ~10 dk'sı `Derle.bat` (tam derleme). Sonrası: app `src/` 16.874, `.slint` 3.452, `tests/` 6.286 satır.
