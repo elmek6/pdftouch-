@@ -38,31 +38,52 @@ pub const WINDOW_TITLE: &str = "PDF Touch+";
 /// The icon attribution, kept in one place in the repository and shown in About.
 pub const ICON_LICENSE: &str = include_str!("../../../assets/icons/LICENSE.txt");
 
-/// What the mouse and the keys do to the objects on the page: no menu command carries these.
-pub const POINTER_NOTES: &[(&str, &str)] = &[
-    ("Ctrl+wheel", "Zoom in / out"),
-    ("Tab", "Select the next object"),
+/// Help > Shortcuts, word for word as Python's (`main_window.py > SHORTCUTS`, user's decision
+/// 2026-12-10): the keys (bold) and what they do.
+pub const SHORTCUT_ROWS: &[(&str, &str)] = &[
+    (
+        "F2",
+        "Switch between View mode (reading) and Edit mode (changing the pages)",
+    ),
+    ("Alt + click", "Select the next object underneath"),
     (
         "Drag on empty space",
         "Select all objects inside the box (Ctrl / Shift: add to the selection)",
     ),
-    ("Double-click an object", "Edit Object"),
-    ("Drop a file on the window", "Open it (PDF or image)"),
     (
-        "Arrow keys (Shift: ten times)",
-        "Move the selected objects by a point",
-    ),
-    (
-        "Shift or Ctrl + click",
+        "Ctrl / Shift + click",
         "Add an object to the selection, or take it out",
     ),
     (
-        "Alt + click",
-        "Select the object underneath the selected one",
+        "Drag a handle",
+        "Resize the selected object (Shift on a corner: keep proportions)",
     ),
     (
-        "Shift while dragging",
-        "One direction only / keep the shape when resizing",
+        "Arrow keys",
+        "Move the selected object(s) by 1 pt (Shift: 10 pt)",
+    ),
+    ("Tab / Shift+Tab", "Next / previous object"),
+    ("Double-click, Enter, Ctrl+E", "Edit text"),
+    (
+        "Alt+1 / Alt+2",
+        "Set the selected object to the background / foreground",
+    ),
+    (
+        "Ctrl+V (image)",
+        "Paste an image copied in another program; or drag an image file onto the window",
+    ),
+    ("Add Text", "Click on the page, then type the text"),
+    ("Line / Rectangle", "Drag (Shift: 45\u{b0} steps / square)"),
+    (
+        "Alt+T / P / N / L",
+        "First / previous / next / last page (also Ctrl+Home, PgUp, PgDn, End)",
+    ),
+    ("Alt+Del", "Delete the current page"),
+    ("Ctrl+G", "Go to page"),
+    ("Ctrl+R / Ctrl+Shift+R", "Rotate the page right / left"),
+    (
+        "Properties panel",
+        "Double-click a value or press F2 to edit; changes apply by themselves",
     ),
 ];
 

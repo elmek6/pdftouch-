@@ -997,6 +997,7 @@ export enum FieldKind {
     picture,
     steps,
     progress,
+    pair,
 }
 
 /// One field of a form (`dialogform::Field`).
@@ -1052,6 +1053,8 @@ export struct FormField {
     frame: FieldFrame,
     // how far a progress bar is, 0 to 1
     fraction: float,
+    // the blue information sign at its left
+    info: bool,
 }
 
 /// A flat button with only an icon, greyed when it cannot be pressed (the steps under a preview).
@@ -1374,6 +1377,42 @@ component FieldBody inherits VerticalLayout {
             text: field.suffix;
             color: field.frame == FieldFrame.none ? Colors.text-weak : Colors.text;
             horizontal-stretch: 0;
+        }
+    }
+    // Python's message box rows: a gutter for the sign, the keys in bold, what they do
+    if field.kind == FieldKind.pair: HorizontalLayout {
+        spacing: 0px;
+        Rectangle {
+            width: 75px;
+            if field.info: Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 48px;
+                height: 48px;
+                border-radius: 24px;
+                background: #0078d7;
+                Text {
+                    text: "i";
+                    color: white;
+                    font-size: 30px;
+                    font-weight: 300;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        Text {
+            width: 165px;
+            text: field.label;
+            font-weight: 700;
+            color: Colors.text;
+        }
+
+        Text {
+            text: field.text;
+            color: Colors.text;
+            horizontal-stretch: 1;
         }
     }
     if field.kind == FieldKind.error: Text {

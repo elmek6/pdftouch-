@@ -237,26 +237,19 @@ fn about_is_a_form_that_carries_the_icon_attribution_and_only_closes() {
 }
 
 #[test]
-fn shortcuts_lists_every_key_of_the_menus_from_the_action_list() {
+fn shortcuts_is_pythons_table_with_the_information_sign() {
     let mut ctl = controller();
     ctl.perform(Action::Shortcuts);
     let form = form_of(&mut ctl, &mut Previews::new()).expect("Shortcuts is a form");
     assert!(form.close);
-    let text: String = form.fields.iter().map(|field| field.text.clone()).collect();
-    for action in Action::all() {
-        for chord in action.shortcuts() {
-            assert!(
-                text.contains(&chord.label()),
-                "{action:?}: {}",
-                chord.label()
-            );
-        }
-    }
-    assert!(
-        form.fields
-            .iter()
-            .any(|field| field.kind == Kind::Group && field.label == "File")
-    );
+    assert_eq!(form.fields.len(), 17);
+    assert!(form.fields.iter().all(|field| field.kind == Kind::Pair));
+    assert_eq!(form.fields.iter().filter(|field| field.info).count(), 1);
+    assert!(form.fields[0].info);
+    assert_eq!(form.fields[0].label, "F2");
+    assert_eq!(form.fields[16].label, "Properties panel");
+    // long texts break into lines, as Python's do
+    assert!(form.fields[0].text.contains('\n'));
     handle(&mut ctl, Event::Select(Id::Text, 0));
     assert!(matches!(ctl.dialog, Some(Dialog::Shortcuts)));
     handle(&mut ctl, Event::Cancel);

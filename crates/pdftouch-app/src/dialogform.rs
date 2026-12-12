@@ -8,13 +8,11 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::action::Action;
 use crate::colour;
 use crate::controller::{
-    AddText, AddTextAnswer, Controller, Dialog, EditObjectState, ICON_LICENSE, POINTER_NOTES,
+    AddText, AddTextAnswer, Controller, Dialog, EditObjectState, ICON_LICENSE, SHORTCUT_ROWS,
     WINDOW_TITLE,
 };
-use crate::menu::Menu;
 use crate::pagedialog::{BoxFields, Choice, PageDialog, PageKind, degrees_text};
 use crate::password::Step;
 use crate::printjob::Raster;
@@ -158,6 +156,8 @@ pub enum Kind {
     Steps,
     /// A line of text with a bar under it.
     Progress,
+    /// Two columns: the label in bold and the text beside it (Help > Shortcuts).
+    Pair,
 }
 
 /// A picture and what it was made for; two pictures with the same key are the same.
@@ -315,6 +315,8 @@ pub struct Field {
     pub flags: Vec<bool>,
     /// How far a progress bar is, from 0 to 1.
     pub fraction: f32,
+    /// The blue information sign at its left (a message box's icon).
+    pub info: bool,
 }
 
 impl Field {
@@ -342,6 +344,7 @@ impl Field {
             frame: Frame::None,
             flags: Vec::new(),
             fraction: 0.0,
+            info: false,
         }
     }
 
@@ -655,6 +658,8 @@ impl Form {
         for field in self.fields.iter_mut().chain(&mut self.side) {
             if matches!(field.kind, Kind::Note | Kind::Error) {
                 field.text = wrap_text(&field.text, chars);
+            } else if field.kind == Kind::Pair {
+                field.text = wrap_text(&field.text, PAIR_CHARS);
             }
         }
         self
@@ -924,31 +929,22 @@ fn paragraphs(text: &str) -> String {
         .join("\n\n")
 }
 
-/// Help > Shortcuts: every command that has keys, menu by menu, read from the same list as the
-/// menus, and then what the mouse and keys do on the page.
+/// How many letters a line of a [`Kind::Pair`]'s text holds (Python breaks at about this).
+const PAIR_CHARS: usize = 54;
+
+/// Help > Shortcuts: Python's message box, row for row: the information sign, the keys in
+/// bold and what they do beside them.
 fn shortcuts_form() -> Form {
-    let mut fields = Vec::new();
-    for menu in Menu::ALL {
-        let rows: Vec<Field> = menu
-            .commands()
-            .into_iter()
-            .filter_map(|action: Action| {
-                let keys: Vec<String> = action.shortcuts().iter().map(|c| c.label()).collect();
-                (!keys.is_empty())
-                    .then(|| Field::note(format!("{}  —  {}", keys.join(" / "), action.label())))
-            })
-            .collect();
-        if !rows.is_empty() {
-            fields.push(Field::group(menu.label()));
-            fields.extend(rows);
-        }
-    }
-    fields.push(Field::group("On the page"));
-    fields.extend(
-        POINTER_NOTES
-            .iter()
-            .map(|(keys, what)| Field::note(format!("{keys}  —  {what}"))),
-    );
+    let fields = SHORTCUT_ROWS
+        .iter()
+        .enumerate()
+        .map(|(row, (keys, what))| Field {
+            label: (*keys).to_owned(),
+            text: (*what).to_owned(),
+            info: row == 0,
+            ..Field::new(Id::Text, Kind::Pair)
+        })
+        .collect();
     Form {
         title: "Shortcuts".to_owned(),
         fields,

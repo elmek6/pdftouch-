@@ -1290,6 +1290,7 @@ fn form_field(field: &dialogform::Field) -> FormField {
             FormKind::Picture => FieldKind::Picture,
             FormKind::Steps => FieldKind::Steps,
             FormKind::Progress => FieldKind::Progress,
+            FormKind::Pair => FieldKind::Pair,
         },
         label: field.label.clone().into(),
         text: field.text.clone().into(),
@@ -1310,6 +1311,7 @@ fn form_field(field: &dialogform::Field) -> FormField {
         missing: field.kind == FormKind::Picture && picture.is_none(),
         flags: ModelRc::new(VecModel::from(field.flags.clone())),
         drag: field.drag,
+        info: field.info,
         marks: ModelRc::new(VecModel::from(
             field
                 .marks
