@@ -87,7 +87,7 @@ Bitti: kontroller + `Derle.bat --hizli` temiz; toplam test sayısı önce/sonra 
 Slint programı açılıyor. Taşınan modüllerin listesini gövdeye yaz.
 
 ### W0a-2 — Kalan Slint bilmeyen modülleri taşı
-**Durum: alındı**
+**Durum: bitti (36c29ee)**
 W0a-1'de taşınmayan, Slint/rfd bilmeyen modüller: `controller`, `dialogform`, `newdialog`,
 `pagedialog`, `password`, `panelstate`, `printdialog`, `printform`, `printjob`, `winprint`,
 `render`, `thumbs`, `shell` (+ `shell/`), `shellreg`, `sysclip`, `theme`, `icons`,
