@@ -63,85 +63,164 @@ ikisi de `pdftouch-ui`'yi kullanır. Her davranış yine `Action` verisinden oku
 
 ## 2. Aşamalar
 
-### W0a — Arayüz mantığını ayrı crate'e taşı (`pdftouch-ui`)
+Her satır **tek oturumluk** iştir (hedef: 300–1500 satır değişiklik). Bir aşama bir oturuma
+sığmıyorsa yarım bırakma: biten kısmı derlenir ve testleri geçer halde commit et, kalanını bu
+tabloya yeni bir satır olarak (`W?x-2`) `Durum: boş` diye ekle, bitir.
+
+Ortak "Dokunulacak dosyalar": W1'den itibaren yalnızca `crates/pdftouch-win/**`, bu dosya ve
+gerekirse kök `Cargo.toml`'da `windows-sys` features listesi.
+
+### W0a-1 — `pdftouch-ui` crate'ini aç, saf modülleri taşı
 **Durum: boş**
+Yeni crate `crates/pdftouch-ui` (L3.8). `crates/pdftouch-app/src/`'ten **yalnızca alt
+katmanlar dışında hiçbir şey kullanmayan** modülleri `git mv` ile taşı (önce her dosyada
+`grep -n "slint\|rfd\|windows_sys\|clipboard_win\|use crate::"` bak; Windows/rfd/Slint
+kullanan ya da henüz taşınmamış modüle bağlı olanı bu aşamada **taşıma**). Tipik adaylar:
+`action`, `menu`, `keymap`, `view`, `marks`, `gesture`, `colour`, `tabs`, `store`, `strip`.
+`pdftouch-app/src/lib.rs`'te `pub use pdftouch_ui::{action, menu, ...};` ile eski yollar korunur.
+Taşınan modülün testi (`crates/pdftouch-app/tests/<ad>.rs`) `crates/pdftouch-ui/tests/`'e gider.
+Dokunulacak: `crates/pdftouch-app/**` (Slint dosyaları `slintapp.rs`, `slintmenu.rs`,
+`ui/` hariç), `crates/pdftouch-ui/**`, kök `Cargo.toml`, `Cargo.lock`,
+`crates/pdftouch-app/tests/layers.rs` (`pdftouch-ui` = L3.8; dış bağımlılık izinleri:
+`windows-sys`, `png`, `clipboard-win`), `AGENTS.md` (katman tablosuna bir satır), bu dosya.
+Bitti: kontroller + `Derle.bat --hizli` temiz; toplam test sayısı önce/sonra aynı (gövdeye yaz);
+Slint programı açılıyor. Taşınan modüllerin listesini gövdeye yaz.
 
-Ne: `crates/pdftouch-app/src/` içindeki Slint/rfd/winit bilmeyen modülleri yeni
-`crates/pdftouch-ui/` crate'ine **taşı** (`git mv`), davranış değişmez. Slint bilenler
-(`slintapp.rs`, `slintmenu.rs`, `main.rs`, `appicon.rs`'in `slint::Window` kullanan kısmı) ve
-`rfd` kullanan kod `pdftouch-app`'te kalır. Hangi dosyanın ne kullandığını `grep -n "slint\|rfd"`
-ile bul; yalnızca yorumda geçen `slintapp` adı engel değildir (yorumu düzelt). `pdftouch-app`
-`pub use pdftouch_ui::*;` benzeri yeniden dışa aktarmayla eski yolları korusun ki değişiklik az
-olsun. Testler (`crates/pdftouch-app/tests/`) modülüyle birlikte taşınır; Slint isteyenler
-(`screens.rs` gibi) kalır.
-Dokunulacak dosyalar: `crates/pdftouch-app/**`, `crates/pdftouch-ui/**` (yeni), kök
-`Cargo.toml` (workspace üyesi), `Cargo.lock`, `crates/pdftouch-app/tests/layers.rs` (katman
-tablosu: `pdftouch-ui` = L3.8, izinli dış bağımlılıkları `windows-sys`, `png`,
-`clipboard-win`), `AGENTS.md` (yalnızca katman tablosuna bir satır), bu dosya.
-Bitti ölçütü: kontroller temiz, `Derle.bat --hizli` temiz, Slint programı açılıyor ve bir PDF
-açılabiliyor; test sayısı taşımadan önceki ile aynı (önce ve sonra `cargo test 2>&1 | grep
-"test result"` toplamını commit gövdesine yaz).
-
-### W0b — Win32 iskelet pencere (`pdftouch-win`, `pdftouch-w.exe`)
+### W0a-2 — Kalan Slint bilmeyen modülleri taşı
 **Durum: boş**
+W0a-1'de taşınmayan, Slint/rfd bilmeyen modüller: `controller`, `dialogform`, `newdialog`,
+`pagedialog`, `password`, `panelstate`, `printdialog`, `printform`, `printjob`, `winprint`,
+`render`, `thumbs`, `shell` (+ `shell/`), `shellreg`, `sysclip`, `theme`, `icons`,
+`icons_data`, `live`, `pipe` (ne kaldıysa). `rfd` çağıran kısım varsa onu `pdftouch-app`'te
+küçük bir işleve ayır, gerisini taşı. `appicon.rs` `slint::Window` kullanan kısmıyla kalır.
+Sonunda `pdftouch-app/src`'te yalnızca `main.rs`, `lib.rs`, `slintapp.rs`, `slintmenu.rs`,
+`appicon.rs` ve rfd sarmalayıcısı kalmalı. Dokunulacak: W0a-1 ile aynı.
+Bitti: W0a-1 ile aynı ölçütler.
 
-Ne: yeni crate `crates/pdftouch-win` (bin adı `pdftouch-w`), yalnızca `windows-sys` +
-`pdftouch-ui` + alt katmanlar.
-- Ana pencere; **gerçek Win32 menü çubuğu** `pdftouch_ui::menu` listesinden kurulur
-  (alt menüler, ayraçlar, kısayol metni sağda, `Availability`'ye göre gri).
-- Kısayollar `keymap`'ten bir hızlandırıcı tablosuyla (`CreateAcceleratorTable`).
-- Araç çubuğu (`TOOLBARCLASSNAME`, 32 bit ImageList) `icons`'tan; durum çubuğu.
-- Sayfa alanı: `render` ile PDFium'un çizdiği bit eşlem `StretchDIBits`/`SetDIBitsToDevice` ile
-  çizilir, kaydırma çubuklu; Fit Page / Fit Width / yakınlaştırma.
-- File > Open: `IFileOpenDialog` (COM, `windows-sys` `Win32_UI_Shell`) — rfd yok.
-- Manifest: Per-Monitor-V2 DPI + Common Controls 6 (`build.rs` + `winresource` ya da `.rc`;
-  `winresource` zaten projede, yeni bağımlılık sayılmaz).
-- Komut: menü/araç çubuğu tıklaması → `Action` → controller. Henüz pencere karşılığı olmayan
-  komut sessizce yok sayılır (çökmez).
-Dokunulacak dosyalar: `crates/pdftouch-win/**` (yeni), kök `Cargo.toml`, `Cargo.lock`,
-`crates/pdftouch-app/tests/layers.rs` (`pdftouch-win` = L4, dış bağımlılık `windows-sys`,
-`winresource` yalnızca build), `AGENTS.md` (tabloya bir satır), bu dosya.
-Ölç ve aşağıdaki "Ölçümler" tablosuna yaz: `cargo build --release -p pdftouch-win` exe boyutu;
-temiz release derleme süresi; bir satır değiştirince yeniden derleme süresi; aynıları
-`pdftouch-app` için.
-Bitti ölçütü: `cargo run -p pdftouch-win` pencere açıyor, menüler fareyle gezilince
-kendiliğinden açılıyor, Open ile bir PDF (kodla üretilmiş) görünüyor, kaydırma ve zoom çalışıyor.
+### W0b-1 — Win32 pencere + gerçek menü + kısayollar
+**Durum: boş**
+Yeni crate `crates/pdftouch-win` (L4, bin `pdftouch-w`, dış bağımlılık yalnızca `windows-sys`).
+Ana pencere (`RegisterClassExW`, `CreateWindowExW`, mesaj döngüsü). Menü çubuğu
+`pdftouch_ui::menu` listesinden (`CreateMenu`, alt menü, ayraç, `etiket\tKısayol`,
+`Availability`'ye göre gri; menü açılırken `WM_INITMENUPOPUP`'ta güncellenir). Kısayollar
+`keymap`'ten `CreateAcceleratorTable`. Tıklama → `Action` → `controller`; pencere karşılığı
+olmayan komut yok sayılır. Kapatma düzgün (kaydedilmemiş belge sorusu W3'te).
+Dokunulacak: `crates/pdftouch-win/**` (yeni), kök `Cargo.toml`, `Cargo.lock`,
+`crates/pdftouch-app/tests/layers.rs` (`pdftouch-win` = L4, `windows-sys`; `winresource`
+yalnızca build), `AGENTS.md` (tabloya bir satır), bu dosya.
+Bitti: kontroller temiz; `cargo run -p pdftouch-win` pencere açar, menüde fareyle gezinince
+menüler kendiliğinden açılır, Help > About gibi bir komut tıklanınca çökmez.
+
+### W0b-2 — Manifest, ikon, araç çubuğu, durum çubuğu
+**Durum: boş**
+`build.rs`: Per-Monitor-V2 DPI + Common Controls 6 manifesti, exe ikonu (`assets/app/pdftouch.ico`;
+`winresource` zaten projede). `InitCommonControlsEx`. Araç çubukları (`TOOLBARCLASSNAMEW`,
+32 bit `ImageList`, ikonlar `icons`'tan; ipucu = `Action` ipucu; gri = `Availability`).
+Durum çubuğu (`STATUSCLASSNAMEW`). DPI değişince (`WM_DPICHANGED`) yeniden boyutlanır.
+Bitti: kontroller temiz; ikonlar renkli ve keskin, yazılar bulanık değil (%125/%150 ekranda).
+
+### W0b-3 — Sayfa alanı: açma, çizim, kaydırma, zoom
+**Durum: boş**
+File > Open: `IFileOpenDialog` (COM; `windows-sys` `Win32_UI_Shell`, `Win32_System_Com`).
+Sayfa alanı alt penceresi: `render` ile PDFium'un çizdiği sayfa `SetDIBitsToDevice` ile, çift
+tamponlu (titremesin). Dikey/yatay kaydırma çubuğu, fare tekerleği, Ctrl+tekerlek zoom, Fit Page /
+Fit Width / yüzde (`view` modülündeki hesaplar kullanılır, yeniden yazılmaz). Sayfalar arası
+PgUp/PgDn. Bozuk PDF: hata mesajı, çökme yok.
+Bitti: kontroller temiz; kodla üretilmiş çok sayfalı PDF açılır, kaydırılır, zoom yapılır.
+
+### W0b-4 — Ölçüm
+**Durum: boş**
+Kod yazma. Aşağıdaki "Ölçümler" tablosunu doldur: `cargo build --release -p pdftouch-win` ve
+`-p pdftouch-app` exe boyutları; `cargo clean` sonrası iki release derlemesinin süresi; `slintapp.rs`
+ile `pdftouch-win`'in ana dosyasına birer boş satır ekleyip (sonra geri al) yeniden derleme
+süreleri. Yalnızca bu dosyayı commit et.
 
 ### DUR — kullanıcı kararı
-W0b bitince **dur**. Kullanıcı ve yönetici exe boyutuna, derleme süresine ve görünüme bakıp
-"devam" derse bu satır `onaylandı` olur. Bu satır `onaylandı` değilse W1'e başlama.
+W0b-4 bitince **dur**. Kullanıcı ve yönetici bakıp "devam" derse bu satır `onaylandı` olur.
+Bu satır `onaylandı` değilse sonraki aşamaya başlama.
 **Durum: bekliyor**
 
-### W1 — Paneller
+### W1a — Özellik paneli
 **Durum: boş**
-Özellik paneli (ListView rapor görünümü ya da TreeView; `panelstate`), küçük resim şeridi
-(`thumbs`, `strip`), belge sekmeleri (`tabs`; Win32 Tab Control), bul çubuğu, sürekli kaydırma,
-View/Edit kipi düğmesi. Dokunulacak: `crates/pdftouch-win/**`, bu dosya.
+Sol panel: `Property | Value` (ListView rapor görünümü), grup başlıkları (ListView gruplar),
+`panelstate` verisi. Değere çift tık / F2 → yerinde düzenleme (Edit ya da ComboBox), değişiklik
+controller'a gider. Panel ile sayfa arasında sürüklenebilir ayırıcı.
 
-### W2 — Edit kipi
+### W1b — Küçük resim şeridi
 **Durum: boş**
-Nesne seçme, çoklu seçim, sürükleyerek taşıma, tutamaçla boyutlandırma, sayfa üstü işaretler
-(`marks`, `gesture`), klavye (ok, Tab), pano (`sysclip`), sürükle-bırak dosya (`WM_DROPFILES`),
-sağ tık menüsü (`TrackPopupMenu`). Dokunulacak: `crates/pdftouch-win/**`, bu dosya.
+Sağ panel: sayfa küçük resimleri (`thumbs`; owner-draw ListView ya da kendi çizimimiz), tıklama
+sayfaya gider, geçerli sayfa vurgulu, önbellek anahtarı `page_version` (4. değişmez).
 
-### W3 — Diyaloglar
+### W1c — Belge sekmeleri ve Window menüsü
 **Durum: boş**
-Tek bir üretici: `dialogform::Form`/`Field` verisinden Win32 diyaloğu kurar (her `Kind` için bir
-denetim: Static, Edit, ComboBox, Button/Radio/Check, renk = `ChooseColor`, resim = owner-draw).
-Olaylar aynı `Event`'lerle `dialogform::handle`'a gider. Bütün diyaloglar bununla gelir.
-Dokunulacak: `crates/pdftouch-win/**`, bu dosya.
+Birden çok belge: sekme şeridi (Tab Control, kapatma düğmesi, Ctrl+Tab), `tabs` modülü;
+Window menüsü. Sürükle-bırak dosya açma (`DragAcceptFiles` / `WM_DROPFILES`).
 
-### W4 — Print penceresi ve önizleme
+### W1d — Bul çubuğu, sürekli kaydırma, View/Edit kipi
 **Durum: boş**
-`printdialog`/`printform`/`printjob`/`winprint` mantığı aynen; önizleme owner-draw.
-Dokunulacak: `crates/pdftouch-win/**`, bu dosya.
+Bul çubuğu (Edit + Regex/Match case/Whole words düğmeleri, Enter = sonraki, sonuç vurgusu);
+sürekli kaydırma (bütün sayfalar alt alta); View/Edit kipi düğmesi ve F2; durum çubuğunda sayfa
+kutusu `1 / N` ve zoom kutusu.
 
-### W5 — Settings, canlı MCP kipi, cila
+### W2a — Seçim ve işaretler
 **Durum: boş**
-Settings, açık/koyu tema (koyu menü Win32'de sınırlı: olmayanı "Takıldı"ya yaz), `--live` MCP
-köprüsü (`live`, `pipe`), pencere boyutunun saklanması, tek tuşla açılış. Slint'in silinmesi ve
-`Derle.bat`'ın `pdftouch-w`'yi derlemesi **kullanıcı kararıdır**: yapma, yalnızca hazır olduğunu yaz.
-Dokunulacak: `crates/pdftouch-win/**`, bu dosya.
+Edit kipinde nesne üstüne gelince vurgu, tıklayınca seçim, Ctrl/Shift ile çoklu seçim, boş
+alanda sürükleyerek kutu seçimi, Alt+tık alttaki nesne, Tab/Shift+Tab; `marks` ve `gesture`
+modülleri kullanılır, çizim sayfa alanında.
+
+### W2b — Taşıma ve boyutlandırma
+**Durum: boş**
+Seçili nesneyi sürükleyerek taşıma (hayalet görüntü), tutamaçla boyutlandırma (Shift: oran),
+ok tuşları (Shift: 10 pt); çizgi/dikdörtgen/metin ekleme araçlarının sayfadaki fare kısmı.
+
+### W2c — Pano, sağ tık menüsü, imleçler
+**Durum: boş**
+Kes/kopyala/yapıştır (`sysclip`), resim yapıştırma, sağ tık menüsü (`TrackPopupMenu`, `menu`
+listesinden), imleç şekilleri (taşı, boyutlandır, artı).
+
+### W3a — Form → Win32 diyalog üreticisi (temel türler)
+**Durum: boş**
+`dialogform::Form`'dan çalışma anında diyalog kuran tek üretici (kalıcı pencere, Tab sırası,
+Enter = ok, Esc = iptal). Bu aşamada `Kind`: Note, Error, Group (GroupBox), Rule, Text,
+Password, Choice, Check, Radio, Button, Pair. Olaylar `dialogform`'un `Event`'leriyle aynı yola.
+Deneme: Help > Shortcuts, About, Password, Delete Pages, Unsaved (Save/Discard/Cancel).
+
+### W3b — Üreticinin kalan türleri
+**Durum: boş**
+Multiline, Color (`ChooseColorW` + hazır renkler), Picture (owner-draw, sürüklenebilir),
+Steps, Progress, sayı kutusu okları (`UPDOWN_CLASS`, `Field.spin`), yan sütun (`Form.side`).
+Deneme: Add Text, Edit Object, Page Setup, Import Pages (önizlemeli), New.
+
+### W3c — Bütün diyalogların gözden geçirilmesi
+**Durum: boş**
+Her menü komutunu sırayla aç; açılmayan/çöken diyalog kalmasın. `tests/actions.rs` ile
+`Availability` uyumu. Bulunan eksikleri düzelt ya da "Takıldı"ya yaz.
+
+### W4a — Print penceresi
+**Durum: boş**
+Print penceresi W3 üreticisiyle (yan sütunlu); yazıcı listesi, Properties (`DocumentPropertiesW`,
+`winprint`'te var), sayfa aralığı, kopya, ölçek.
+
+### W4b — Önizleme ve gerçek yazdırma
+**Durum: boş**
+Önizleme (owner-draw, adım düğmeleri), yazdırma ilerleme penceresi, "Microsoft Print to PDF"
+ile gerçek yazdırma denemesi (çıktı `target\tmp\`'e).
+
+### W5a — Settings ve tema
+**Durum: boş**
+Settings penceresi (Explorer kaydı, görüntüleyici, sekme yeri, tema). Koyu tema: pencere çerçevesi
+(`DwmSetWindowAttribute`) ve denetimler; menünün koyu olmaması bilinen sınır, "Takıldı"ya yaz.
+
+### W5b — Canlı MCP kipi ve pencere boyutu
+**Durum: boş**
+`--live` köprüsü (`live`, `pipe`; Slint'teki zamanlayıcı yerine `SetTimer` ya da
+`PostMessage`), pencere boyutunun saklanması/geri yüklenmesi, komut satırından dosya açma.
+
+### W5c — Hazırlık raporu
+**Durum: boş**
+Kod yazma (küçük düzeltme dışında). Slint programındaki her menü komutunun `pdftouch-w`'de
+çalışıp çalışmadığını tablo olarak bu dosyaya yaz; eksikleri listele. Slint'i silmek ve
+`Derle.bat`'ı değiştirmek **kullanıcı kararı**: yapma.
 
 ## 3. Ölçümler
 
