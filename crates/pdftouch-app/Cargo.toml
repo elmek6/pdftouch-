@@ -25,7 +25,6 @@ pdftouch-ui = { path = "../pdftouch-ui" }
 slint = { version = "1.18.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility", "unstable-winit-030"] }
 rfd = "0.16"
 png = { version = "0.18", default-features = false }
-clipboard-win = "5"
 
 [build-dependencies]
 slint-build = "1.18.1"

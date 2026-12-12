@@ -1,10 +1,10 @@
 //! The decisions of the page, password and print windows, without a window.
 
-use pdftouch_app::pagedialog::{BoxFields, Choice, PageDialog, PageKind};
-use pdftouch_app::password::{PasswordDialog, Purpose, Step};
-use pdftouch_app::printdialog::{PREVIEW, PreviewFit, PrintDialog, SheetStep};
-use pdftouch_app::shell::{Position, Scope, Shell};
 use pdftouch_core::pagerange::PageSize;
+use pdftouch_ui::pagedialog::{BoxFields, Choice, PageDialog, PageKind};
+use pdftouch_ui::password::{PasswordDialog, Purpose, Step};
+use pdftouch_ui::printdialog::{PREVIEW, PreviewFit, PrintDialog, SheetStep};
+use pdftouch_ui::shell::{Position, Scope, Shell};
 
 fn shell_with(pages: usize) -> Shell {
     let mut shell = Shell::new();
@@ -50,10 +50,10 @@ fn a_refusal_keeps_the_page_window_open_and_an_answer_closes_it() {
     let mut dialog = PageDialog::new(PageKind::Delete, &mut shell).expect("a document is open");
     dialog.range = "9".to_owned();
     dialog.range_typed();
-    assert!(!dialog.apply(&mut shell), "page 9 does not exist");
+    assert!(!dialog.apply(&mut shell, None), "page 9 does not exist");
     assert!(dialog.error.is_some());
     dialog.choice = Choice::Current;
-    assert!(dialog.apply(&mut shell));
+    assert!(dialog.apply(&mut shell, None));
     assert_eq!(shell.page_count(), 2);
 }
 

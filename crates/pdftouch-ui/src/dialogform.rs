@@ -1368,7 +1368,7 @@ pub fn handle(ctl: &mut Controller, event: Event) {
         }
         Dialog::Page(mut dialog) => {
             let done = match event {
-                Event::Ok => dialog.apply(&mut ctl.shell),
+                Event::Ok => ctl.apply_page_dialog(&mut dialog),
                 Event::Cancel => true,
                 other => {
                     page_event(&mut dialog, other);

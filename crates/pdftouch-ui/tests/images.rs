@@ -6,9 +6,9 @@
 
 use std::path::PathBuf;
 
-use pdftouch_app::shell::{Pasted, Shell};
-use pdftouch_app::sysclip::{ClipImage, MemoryClipboard};
 use pdftouch_core::pagerange::PageSize;
+use pdftouch_ui::shell::{Pasted, Shell};
+use pdftouch_ui::sysclip::{ClipImage, MemoryClipboard};
 
 fn scratch(name: &str) -> PathBuf {
     let folder = std::env::temp_dir().join(format!("pdftouch-b4-images-{name}"));

@@ -45,8 +45,8 @@ eklemek kullanıcı kararıdır ve ekleyen kişi test dosyasındaki katman tablo
 | L2 | `pdftouch-doc` | belge katmanı: sayfa işlemleri, geri alma, sürüm sayaçları | `lopdf` |
 | L3 | `pdftouch-pdfium` | PDFium render (`Viewer` trait'ini doldurur), arama | `pdfium-render`, `regex` |
 | L3.5 | `pdftouch-mcp` | MCP sunucusu (stdio JSON-RPC, `--live` köprüsü); Slint/rfd/winit bilmez | `serde`, `serde_json`, `sha2` (yalnızca bu crate), `png` |
-| L3.8 | `pdftouch-ui` | pencere kütüphanesinden bağımsız arayüz mantığı | `pdftouch-core` |
-| L4 | `pdftouch-app` | Slint arayüzü; canlı kipte `pdftouch-mcp` sunucusunu çalıştırır | `pdftouch-ui`, `slint` (+ `slint-build`), `rfd`, `clipboard-win`, `windows-sys`, `png`, `winresource` (yalnızca build.rs: exe ikonu) |
+| L3.8 | `pdftouch-ui` | pencere kütüphanesinden bağımsız arayüz mantığı | `pdftouch-core`, `pdftouch-settings`, `pdftouch-pdf`, `pdftouch-doc`, `pdftouch-pdfium`, `pdftouch-print`, `pdftouch-mcp`, `png`, `clipboard-win`, `windows-sys` |
+| L4 | `pdftouch-app` | Slint arayüzü; canlı kipte `pdftouch-mcp` sunucusunu çalıştırır | `pdftouch-ui`, `slint` (+ `slint-build`), `rfd`, `windows-sys`, `png`, `winresource` (yalnızca build.rs: exe ikonu) |
 
 Kurallar:
 - **Arayüz kütüphanesi (`slint`, `winit`, `rfd`; eskiden `eframe`/`egui`) yalnızca L4'te.**

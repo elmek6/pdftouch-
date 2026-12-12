@@ -1,7 +1,7 @@
 //! The two modes of the window, without a window.
 
-use pdftouch_app::shell::{Mode, Shell};
 use pdftouch_pdfium::FindOptions;
+use pdftouch_ui::shell::{Mode, Shell};
 
 const REGEX: FindOptions = FindOptions {
     regex: true,

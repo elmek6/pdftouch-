@@ -1,13 +1,13 @@
 //! The Print window as a form, without a window: what it shows and what an event in it does to
 //! the choices. A printer need not be installed; pages are drawn only when `pdfium.dll` is there.
 
-use pdftouch_app::action::Action;
-use pdftouch_app::controller::{Controller, Dialog};
-use pdftouch_app::dialogform::{
+use pdftouch_ui::action::Action;
+use pdftouch_ui::controller::{Controller, Dialog};
+use pdftouch_ui::dialogform::{
     Event, Field, Form, Frame, Id, Kind, Previews, form_of, frame_groups, handle,
 };
-use pdftouch_app::printform::progress;
-use pdftouch_app::store::Store;
+use pdftouch_ui::printform::progress;
+use pdftouch_ui::store::Store;
 
 fn print_window() -> (Controller, Previews) {
     let mut ctl = Controller::new(Store::in_memory());
@@ -16,7 +16,7 @@ fn print_window() -> (Controller, Previews) {
     (ctl, Previews::new())
 }
 
-fn field(form: &Form, id: Id) -> &pdftouch_app::dialogform::Field {
+fn field(form: &Form, id: Id) -> &pdftouch_ui::dialogform::Field {
     form.fields
         .iter()
         .chain(&form.side)

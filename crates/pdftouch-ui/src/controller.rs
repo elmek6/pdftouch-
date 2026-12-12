@@ -15,6 +15,7 @@ use pdftouch_pdfium::FindOptions;
 use pdftouch_settings::Setting;
 
 use crate::action::Action;
+use crate::filedialog::{FileDialogs, FileFilter};
 use crate::pagedialog::{PageDialog, PageKind};
 use crate::password::{PasswordDialog, Purpose};
 use crate::printdialog::PrintDialog;
@@ -31,6 +32,59 @@ use crate::view::{self, Fit};
 
 /// The picture file types the Open windows list.
 pub const PICTURES: [&str; 8] = ["png", "jpg", "jpeg", "bmp", "gif", "tif", "tiff", "webp"];
+
+const OPEN_FILTERS: [FileFilter; 3] = [
+    FileFilter {
+        name: "PDF documents",
+        extensions: &["pdf"],
+    },
+    FileFilter {
+        name: "Pictures",
+        extensions: &PICTURES,
+    },
+    FileFilter {
+        name: "All files",
+        extensions: &["*"],
+    },
+];
+const PICTURE_FILTERS: [FileFilter; 2] = [
+    FileFilter {
+        name: "Pictures",
+        extensions: &PICTURES,
+    },
+    FileFilter {
+        name: "All files",
+        extensions: &["*"],
+    },
+];
+const PDF_FILTERS: [FileFilter; 1] = [FileFilter {
+    name: "PDF documents",
+    extensions: &["pdf"],
+}];
+const IMAGE_SAVE_FILTERS: [FileFilter; 3] = [
+    FileFilter {
+        name: "PNG picture",
+        extensions: &["png"],
+    },
+    FileFilter {
+        name: "JPEG picture",
+        extensions: &["jpg", "jpeg"],
+    },
+    FileFilter {
+        name: "PDF documents",
+        extensions: &["pdf"],
+    },
+];
+const FONT_FILTERS: [FileFilter; 2] = [
+    FileFilter {
+        name: "TrueType fonts",
+        extensions: &["ttf", "ttc"],
+    },
+    FileFilter {
+        name: "All files",
+        extensions: &["*"],
+    },
+];
 
 /// The program's name, in the title bar and the About window.
 pub const WINDOW_TITLE: &str = "PDF Touch+";
@@ -297,6 +351,8 @@ pub struct Controller {
     pub ai_connected: bool,
     /// What the interface is still to do.
     effects: Vec<Effect>,
+    /// The front end's native file windows.
+    file_dialogs: Option<Box<dyn FileDialogs>>,
 }
 
 /// The zoom percentages the status bar's zoom list offers.
@@ -341,7 +397,13 @@ impl Controller {
             approval_answer: None,
             ai_connected: false,
             effects: Vec::new(),
+            file_dialogs: None,
         }
+    }
+
+    /// Use the front end's native file windows.
+    pub fn set_file_dialogs(&mut self, file_dialogs: Box<dyn FileDialogs>) {
+        self.file_dialogs = Some(file_dialogs);
     }
 
     // ------------------------------------------------------------------ boxes and keys
@@ -513,25 +575,17 @@ impl Controller {
         }
     }
 
-    /// A file window that starts in the folder the last file came from.
-    pub fn file_dialog(&self) -> rfd::FileDialog {
-        let dialog = rfd::FileDialog::new();
-        match self.shell.last_dir() {
-            Some(folder) => dialog.set_directory(folder),
-            None => dialog,
-        }
-    }
-
     /// File > Open: one or more files.
     fn open_dialog(&mut self) {
-        let picked = self
-            .file_dialog()
-            .add_filter("PDF documents", &["pdf"])
-            .add_filter("Pictures", &PICTURES)
-            .add_filter("All files", &["*"])
-            .pick_files();
-        for path in picked.unwrap_or_default() {
-            self.open_one(path);
+        let directory = self.shell.last_dir();
+        let Some(dialogs) = self.file_dialogs.as_deref() else {
+            self.shell.say("File dialog is unavailable.");
+            return;
+        };
+        if let Some(picked) = dialogs.open_files(directory.as_deref(), &OPEN_FILTERS) {
+            for path in picked {
+                self.open_one(path);
+            }
         }
     }
 
@@ -550,36 +604,35 @@ impl Controller {
         let target = match (ask, &known) {
             (false, Some(_)) => None,
             _ => {
-                let mut dialog = rfd::FileDialog::new();
-                if let Some(image) = &open.image {
+                let mut directory = None;
+                let mut file_name = None;
+                let filters = if let Some(image) = &open.image {
                     // a picture is saved as a picture (PNG or JPEG) or as a PDF
                     let stem = image
                         .path
                         .file_stem()
                         .map(|stem| stem.to_string_lossy().into_owned())
                         .unwrap_or_default();
-                    dialog = dialog
-                        .add_filter("PNG picture", &["png"])
-                        .add_filter("JPEG picture", &["jpg", "jpeg"])
-                        .add_filter("PDF documents", &["pdf"])
-                        .set_file_name(format!("{stem}_edited.png"));
-                    if let Some(folder) = image.path.parent() {
-                        dialog = dialog.set_directory(folder);
-                    }
+                    directory = image.path.parent().map(PathBuf::from);
+                    file_name = Some(format!("{stem}_edited.png"));
+                    &IMAGE_SAVE_FILTERS[..]
                 } else {
-                    dialog = dialog.add_filter("PDF documents", &["pdf"]);
-                }
+                    &PDF_FILTERS[..]
+                };
                 if let Some(path) = &known {
                     if let Some(folder) = path.parent() {
-                        dialog = dialog.set_directory(folder);
+                        directory = Some(folder.to_path_buf());
                     }
                     if let Some(name) = path.file_name() {
-                        dialog = dialog.set_file_name(name.to_string_lossy());
+                        file_name = Some(name.to_string_lossy().into_owned());
                     }
                 } else if open.image.is_none() {
-                    dialog = dialog.set_file_name(format!("{}.pdf", open.name()));
+                    file_name = Some(format!("{}.pdf", open.name()));
                 }
-                match dialog.save_file() {
+                let Some(dialogs) = self.file_dialogs.as_deref() else {
+                    return Err("File dialog is unavailable.".to_owned());
+                };
+                match dialogs.save_file(directory.as_deref(), file_name.as_deref(), filters) {
                     Some(mut path) => {
                         let wanted = |ext: &str| {
                             path.extension()
@@ -790,14 +843,16 @@ impl Controller {
                 self.shell.report(outcome);
             }
             Action::AddImageFile => {
+                let directory = self.shell.last_dir();
                 let picked = self
-                    .file_dialog()
-                    .add_filter("Pictures", &PICTURES)
-                    .add_filter("All files", &["*"])
-                    .pick_file();
+                    .file_dialogs
+                    .as_deref()
+                    .and_then(|dialogs| dialogs.open_file(directory.as_deref(), &PICTURE_FILTERS));
                 if let Some(path) = picked {
                     let outcome = self.shell.add_image_file(&path);
                     self.shell.report(outcome);
+                } else if self.file_dialogs.is_none() {
+                    self.shell.say("File dialog is unavailable.");
                 }
             }
             Action::AddImageClipboard => {
@@ -899,13 +954,22 @@ impl Controller {
         }
     }
 
+    /// Apply a page window, using the front end for its export file window when needed.
+    pub fn apply_page_dialog(&mut self, dialog: &mut PageDialog) -> bool {
+        dialog.apply(&mut self.shell, self.file_dialogs.as_deref())
+    }
+
     /// Document > Import Page(s): choose the file, then ask which of its pages.
     fn import_dialog(&mut self) {
+        let directory = self.shell.last_dir();
         let Some(path) = self
-            .file_dialog()
-            .add_filter("PDF documents", &["pdf"])
-            .pick_file()
+            .file_dialogs
+            .as_deref()
+            .and_then(|dialogs| dialogs.open_file(directory.as_deref(), &PDF_FILTERS))
         else {
+            if self.file_dialogs.is_none() {
+                self.shell.say("File dialog is unavailable.");
+            }
             return;
         };
         match self.shell.inspect_pdf(&path, "") {
@@ -1010,11 +1074,11 @@ impl Controller {
             None => self.dialog = Some(Dialog::AddText(state)),
             Some(AddTextAnswer::Cancel) => self.shell.cancel_text(),
             Some(AddTextAnswer::FontFile) => {
+                let directory = self.shell.last_dir();
                 let picked = self
-                    .file_dialog()
-                    .add_filter("TrueType fonts", &["ttf", "ttc"])
-                    .add_filter("All files", &["*"])
-                    .pick_file();
+                    .file_dialogs
+                    .as_deref()
+                    .and_then(|dialogs| dialogs.open_file(directory.as_deref(), &FONT_FILTERS));
                 if let Some(path) = picked {
                     match self.shell.add_font_file(&path) {
                         Ok(_) => {
@@ -1036,6 +1100,8 @@ impl Controller {
                         }
                         Err(error) => self.shell.say(error),
                     }
+                } else if self.file_dialogs.is_none() {
+                    self.shell.say("File dialog is unavailable.");
                 }
                 self.dialog = Some(Dialog::AddText(state));
             }

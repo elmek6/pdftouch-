@@ -174,6 +174,7 @@ type ThumbSig = (usize, bool, bool, (usize, usize));
 /// dragged on the program's icon hand them over as arguments).
 pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
     let mut ctl = Controller::new(Store::open());
+    ctl.set_file_dialogs(Box::new(crate::rfdialog::RfdFileDialogs));
     ctl.open_files(files);
     let saved = ctl
         .shell

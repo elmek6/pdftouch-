@@ -1,7 +1,7 @@
 //! Opening and importing a locked file: the shell says it needs a password instead of
 //! showing unreadable pages, a wrong password asks again and the right one opens it.
 
-use pdftouch_app::shell::{OpenError, Position, Shell};
+use pdftouch_ui::shell::{OpenError, Position, Shell};
 
 /// A one-page file, RC4 128 bit, whose user password is `secret` (made by
 /// `pdftouch-pdf/tests/password.rs`).

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use pdftouch_app::shellreg::{
+use pdftouch_ui::shellreg::{
     EXTENSIONS, LABEL, Registry, VERB, add_args, command, delete_args, is_registered, parse_query,
     query_args, register, unregister, verb_key,
 };
@@ -47,7 +47,7 @@ impl Registry for Fake {
 
 #[test]
 fn offering_the_program_as_a_viewer_lists_it_for_pdf_and_can_be_undone() {
-    use pdftouch_app::shellreg::{
+    use pdftouch_ui::shellreg::{
         CAPABILITIES, PROG_ID, is_viewer, register_viewer, unregister_viewer,
     };
     let mut registry = Fake::default();

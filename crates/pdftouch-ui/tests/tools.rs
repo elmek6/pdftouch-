@@ -5,10 +5,10 @@
 
 use std::path::PathBuf;
 
-use pdftouch_app::shell::{Mode, NewText, Shell, TextStyle, Tool};
 use pdftouch_core::editor::Rgb;
 use pdftouch_core::insert::Point;
 use pdftouch_core::pagerange::PageSize;
+use pdftouch_ui::shell::{Mode, NewText, Shell, TextStyle, Tool};
 
 #[path = "../../pdftouch-core/tests/support/ttf.rs"]
 mod ttf;

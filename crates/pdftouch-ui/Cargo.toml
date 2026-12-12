@@ -9,6 +9,29 @@ publish.workspace = true
 
 [dependencies]
 pdftouch-core = { path = "../pdftouch-core" }
+pdftouch-doc = { path = "../pdftouch-doc" }
+pdftouch-mcp = { path = "../pdftouch-mcp" }
+pdftouch-pdf = { path = "../pdftouch-pdf" }
+pdftouch-pdfium = { path = "../pdftouch-pdfium" }
+pdftouch-print = { path = "../pdftouch-print" }
+pdftouch-settings = { path = "../pdftouch-settings" }
+png = { version = "0.18", default-features = false }
+clipboard-win = "5"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", default-features = false, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Printing",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_Storage_Xps",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [lints]
 workspace = true

@@ -1,11 +1,11 @@
 //! The window's commands without the window: what a command does to the documents, which
 //! window it opens and what it leaves to the interface.
 
-use pdftouch_app::action::Action;
-use pdftouch_app::controller::{Answer, CloseTarget, Controller, Dialog, Effect};
-use pdftouch_app::store::{Store, WindowState};
-use pdftouch_app::theme::ThemeKind;
-use pdftouch_app::view::Fit;
+use pdftouch_ui::action::Action;
+use pdftouch_ui::controller::{Answer, CloseTarget, Controller, Dialog, Effect};
+use pdftouch_ui::store::{Store, WindowState};
+use pdftouch_ui::theme::ThemeKind;
+use pdftouch_ui::view::Fit;
 
 /// A controller that remembers nothing between runs.
 fn controller() -> Controller {

@@ -8,11 +8,11 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use pdftouch_app::shell::{NewText, Pasted, Shell, TextStyle};
-use pdftouch_app::sysclip::{ClipImage, MemoryClipboard, SystemClipboard};
 use pdftouch_core::editor::Rgb;
 use pdftouch_core::insert::Point;
 use pdftouch_core::pagerange::PageSize;
+use pdftouch_ui::shell::{NewText, Pasted, Shell, TextStyle};
+use pdftouch_ui::sysclip::{ClipImage, MemoryClipboard, SystemClipboard};
 
 #[path = "../../pdftouch-core/tests/support/ttf.rs"]
 mod ttf;
@@ -253,7 +253,7 @@ fn text_alone_is_handed_to_the_window_and_junk_is_not_pasted() {
 #[test]
 #[ignore = "replaces the contents of the real clipboard"]
 fn the_windows_clipboard_carries_objects_a_token_and_text() {
-    use pdftouch_app::sysclip::WindowsClipboard;
+    use pdftouch_ui::sysclip::WindowsClipboard;
     let mut real = WindowsClipboard::new();
     let before = real.text();
 
@@ -294,7 +294,7 @@ fn red_png(width: u32, height: u32) -> Vec<u8> {
 
 #[test]
 fn a_packed_bitmap_has_a_header_bottom_up_rows_padded_to_four_bytes_and_bgr_pixels() {
-    use pdftouch_app::sysclip::{dib_of_rgb, flatten_over_white};
+    use pdftouch_ui::sysclip::{dib_of_rgb, flatten_over_white};
 
     // 1 wide, 2 high: top row red, bottom row green
     let dib = dib_of_rgb(1, 2, &[255, 0, 0, 0, 255, 0]).expect("a bitmap");

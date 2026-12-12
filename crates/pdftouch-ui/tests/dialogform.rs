@@ -1,15 +1,15 @@
 //! The question windows as forms, without a window: what each one shows and what an event in it
 //! does to the state the commands left.
 
-use pdftouch_app::action::Action;
-use pdftouch_app::controller::{CloseTarget, Controller, Dialog};
-use pdftouch_app::dialogform::{
+use pdftouch_ui::action::Action;
+use pdftouch_ui::controller::{CloseTarget, Controller, Dialog};
+use pdftouch_ui::dialogform::{
     Event, Id, Kind, Previews, color_of_hex, form_of, handle, hex_of, number_of, wrap_text,
 };
-use pdftouch_app::pagedialog::{Choice, PageKind};
-use pdftouch_app::store::Store;
-use pdftouch_app::tabs::TabsLayout;
-use pdftouch_app::theme::ThemeKind;
+use pdftouch_ui::pagedialog::{Choice, PageKind};
+use pdftouch_ui::store::Store;
+use pdftouch_ui::tabs::TabsLayout;
+use pdftouch_ui::theme::ThemeKind;
 
 fn controller() -> Controller {
     Controller::new(Store::in_memory())
@@ -118,7 +118,7 @@ fn cancelling_settings_changes_nothing() {
 fn the_colour_window_takes_a_hex_number_or_a_preset() {
     let mut ctl = controller();
     let mut previews = Previews::new();
-    ctl.dialog = Some(Dialog::Color(pdftouch_app::controller::ColorState {
+    ctl.dialog = Some(Dialog::Color(pdftouch_ui::controller::ColorState {
         fill: true,
         color: [0, 0, 0],
     }));
@@ -152,7 +152,7 @@ fn add_text_asks_for_text_before_it_can_insert() {
         Some(Dialog::AddText(state)) => {
             assert_eq!(state.text, "Hello");
             assert!(
-                state.size <= pdftouch_app::shell::TEXT_SIZES.1,
+                state.size <= pdftouch_ui::shell::TEXT_SIZES.1,
                 "the size is kept in range"
             );
         }

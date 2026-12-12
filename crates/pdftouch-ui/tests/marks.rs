@@ -1,9 +1,9 @@
 //! The marks over the page, made from an overlay with no window and no renderer.
 
-use pdftouch_app::gesture::{Overlay, SelectionBox, Shown};
-use pdftouch_app::marks::{MarkKind, marks};
-use pdftouch_app::shell::Tool;
-use pdftouch_app::view::{Point, Rect};
+use pdftouch_ui::gesture::{Overlay, SelectionBox, Shown};
+use pdftouch_ui::marks::{MarkKind, marks};
+use pdftouch_ui::shell::Tool;
+use pdftouch_ui::view::{Point, Rect};
 
 const PAGE: (f64, f64) = (600.0, 800.0);
 

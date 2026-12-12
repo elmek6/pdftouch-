@@ -4,10 +4,10 @@
 //! These need `pdfium.dll` (the page has to be laid out to be selected); without it they say so
 //! and pass.
 
-use pdftouch_app::gesture::{Cursor, Gesture, PageFrame, Pointer};
-use pdftouch_app::shell::{Shell, Tool};
-use pdftouch_app::view::{Modifiers, Point, ResizeCursor};
 use pdftouch_core::pagerange::PageSize;
+use pdftouch_ui::gesture::{Cursor, Gesture, PageFrame, Pointer};
+use pdftouch_ui::shell::{Shell, Tool};
+use pdftouch_ui::view::{Modifiers, Point, ResizeCursor};
 
 /// A new A4 document with two rectangles: blue 100,100 50x50 and red 300,300 80x40,
 /// in page points from the lower left. `None` without the renderer.

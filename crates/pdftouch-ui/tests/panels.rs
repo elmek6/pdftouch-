@@ -2,14 +2,14 @@
 //! edit of a row does, and the thumbnails' arithmetic. A page has to be drawn before an object
 //! on it can be selected, so most of these need `pdfium.dll`; without it they say so and pass.
 
-use pdftouch_app::shell::{
-    Edit, Group, NewText, Prop, Row, Shell, TextStyle, Value, geometry_change, group_origin,
-};
-use pdftouch_app::thumbs;
 use pdftouch_core::editor::Rgb;
 use pdftouch_core::insert::Point;
 use pdftouch_core::matrix::Matrix;
 use pdftouch_core::pagerange::{InfoField, PageSize};
+use pdftouch_ui::shell::{
+    Edit, Group, NewText, Prop, Row, Shell, TextStyle, Value, geometry_change, group_origin,
+};
+use pdftouch_ui::thumbs;
 
 #[path = "../../pdftouch-core/tests/support/ttf.rs"]
 mod ttf;

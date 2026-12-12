@@ -4,8 +4,8 @@
 
 use std::path::PathBuf;
 
-use pdftouch_app::shell::{BoxLayout, Position, Scope, Shell};
 use pdftouch_core::pagerange::PageSize;
+use pdftouch_ui::shell::{BoxLayout, Position, Scope, Shell};
 
 /// A folder of this test's own, under the system's temporary folder.
 fn scratch(name: &str) -> PathBuf {

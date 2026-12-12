@@ -1,10 +1,10 @@
 //! The side panels' bookkeeping without a window: the thumbnail strip and the property list.
 
-use pdftouch_app::panelstate::{
+use pdftouch_core::pagerange::PageSize;
+use pdftouch_ui::panelstate::{
     LineKind, PER_FRAME, PropertyState, StripState, choices, parse_number, row_at,
 };
-use pdftouch_app::shell::{Edit, Group, GroupId, Position, Prop, Row, Shell, Value};
-use pdftouch_core::pagerange::PageSize;
+use pdftouch_ui::shell::{Edit, Group, GroupId, Position, Prop, Row, Shell, Value};
 
 fn row(edit: Edit, value: Value, shown: &str) -> Row {
     Row {

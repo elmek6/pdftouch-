@@ -1,7 +1,7 @@
 //! Continuous scrolling's arithmetic without a window: what is in view, which pages keep
 //! their bitmap, and how a place is kept across a zoom.
 
-use pdftouch_app::strip::{KEEP, Place, Strip, Visible};
+use pdftouch_ui::strip::{KEEP, Place, Strip, Visible};
 
 /// Four pages of 100 pixels with 10 between them: tops 0, 110, 220, 330; ends at 430.
 fn four() -> Strip {

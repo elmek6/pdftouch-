@@ -55,21 +55,21 @@ const LAYERS: &[Layer] = &[
     },
 ];
 
-/// Outside crates that belong to one layer only: (dependency, the only level that may use it).
-const CONFINED: &[(&str, u8)] = &[
-    ("eframe", 6),
-    ("slint", 6),
-    ("slint-build", 6),
-    ("egui", 6),
-    ("rfd", 6),
-    ("clipboard-win", 6),
-    ("windows-sys", 6),
-    ("winit", 6),
-    ("wgpu", 6),
-    ("glow", 6),
-    ("pdfium-render", 3),
-    ("winresource", 6),
-    ("image", 1),
+/// Outside crates restricted to specific layers: (dependency, first allowed, last allowed).
+const CONFINED: &[(&str, u8, u8)] = &[
+    ("eframe", 6, 6),
+    ("slint", 6, 6),
+    ("slint-build", 6, 6),
+    ("egui", 6, 6),
+    ("rfd", 6, 6),
+    ("clipboard-win", 5, 5),
+    ("windows-sys", 5, 6),
+    ("winit", 6, 6),
+    ("wgpu", 6, 6),
+    ("glow", 6, 6),
+    ("pdfium-render", 3, 3),
+    ("winresource", 6, 6),
+    ("image", 1, 1),
 ];
 
 /// Outside crates that only the listed workspace crates may use: (dependency, crate).
@@ -170,12 +170,12 @@ fn outside_crates_stay_in_their_layer() {
             .join("Cargo.toml");
         let manifest = fs::read_to_string(&path).expect("the manifest is readable");
         for dependency in dependencies(&manifest) {
-            for (confined, level) in CONFINED {
+            for (confined, first, last) in CONFINED {
                 if dependency == *confined {
-                    assert_eq!(
-                        layer.level, *level,
-                        "{} uses {dependency}, which belongs to layer {level} only",
-                        layer.name
+                    assert!(
+                        (*first..=*last).contains(&layer.level),
+                        "{} uses {dependency}, which belongs to layers {first} through {last}",
+                        layer.name,
                     );
                 }
             }

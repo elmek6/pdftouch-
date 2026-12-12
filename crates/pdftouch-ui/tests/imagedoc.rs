@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use pdftouch_app::shell::{ImageFormat, Shell, is_image_file};
+use pdftouch_ui::shell::{ImageFormat, Shell, is_image_file};
 
 fn scratch(name: &str) -> PathBuf {
     let folder = std::env::temp_dir().join(format!("pdftouch-imagedoc-{name}"));

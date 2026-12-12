@@ -3,17 +3,17 @@
 //! a real job sent to "Microsoft Print to PDF" with a file for its output (never to a paper
 //! printer). The parts that need `pdfium.dll` or that printer say so and pass without them.
 
-use pdftouch_app::printdialog::PrintDialog;
-use pdftouch_app::printjob::{
-    DevField, DevMode, PrintForm, PrintRequest, PrintRun, Raster, Scaling, Step, capped_scale,
-    parse_percent,
-};
-use pdftouch_app::shell::{Position, Shell};
-use pdftouch_app::store::Store;
-use pdftouch_app::winprint;
 use pdftouch_core::pagerange::PageSize;
 use pdftouch_pdfium::Bitmap;
 use pdftouch_print::{RangeMode, Scale, Subset, layout, select_pages, with_copies};
+use pdftouch_ui::printdialog::PrintDialog;
+use pdftouch_ui::printjob::{
+    DevField, DevMode, PrintForm, PrintRequest, PrintRun, Raster, Scaling, Step, capped_scale,
+    parse_percent,
+};
+use pdftouch_ui::shell::{Position, Shell};
+use pdftouch_ui::store::Store;
+use pdftouch_ui::winprint;
 
 /// A `DEVMODEW`-sized block of zeros.
 fn blank_mode() -> DevMode {
@@ -131,7 +131,7 @@ fn a_page_is_never_asked_for_more_than_the_pixel_cap() {
     assert!((capped_scale(1.0, a4) - 1.0).abs() < f64::EPSILON);
     let huge = capped_scale(40.0, a4);
     assert!(huge < 40.0);
-    assert!(a4.0 * a4.1 * huge * huge <= pdftouch_app::printjob::MAX_PIXELS * 1.0001);
+    assert!(a4.0 * a4.1 * huge * huge <= pdftouch_ui::printjob::MAX_PIXELS * 1.0001);
 }
 
 #[test]

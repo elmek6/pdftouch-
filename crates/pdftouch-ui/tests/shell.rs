@@ -6,8 +6,8 @@
 
 use std::path::PathBuf;
 
-use pdftouch_app::shell::Shell;
 use pdftouch_core::pagerange::PageSize;
+use pdftouch_ui::shell::Shell;
 
 /// A folder of this test's own, under the system's temporary folder.
 fn scratch(name: &str) -> PathBuf {
@@ -247,12 +247,12 @@ fn zoom_is_kept_per_document_and_inside_its_range() {
     shell.set_zoom(2.0);
     assert_eq!(shell.zoom(), 2.0);
     shell.set_zoom(1000.0);
-    assert_eq!(shell.zoom(), pdftouch_app::view::ZOOM_MAX);
+    assert_eq!(shell.zoom(), pdftouch_ui::view::ZOOM_MAX);
 
     shell.new_document(PageSize::A4).expect("a second document");
     assert_eq!(shell.zoom(), 1.0, "a new document starts at its own size");
     shell.switch_to(0);
-    assert_eq!(shell.zoom(), pdftouch_app::view::ZOOM_MAX);
+    assert_eq!(shell.zoom(), pdftouch_ui::view::ZOOM_MAX);
 }
 
 #[test]

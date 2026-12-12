@@ -8,6 +8,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::filedialog::{FileDialogs, FileFilter};
 use crate::printjob::Raster;
 use crate::shell::{BoxLayout, Position, Scope, Shell, SourceFile};
 
@@ -205,12 +206,12 @@ impl PageDialog {
     }
 
     /// Carry the answer out; `true` when the window is done.
-    pub fn apply(&mut self, shell: &mut Shell) -> bool {
+    pub fn apply(&mut self, shell: &mut Shell, file_dialogs: Option<&dyn FileDialogs>) -> bool {
         let outcome = match self.kind.clone() {
             PageKind::Delete => shell.delete_pages(&self.scope()),
             PageKind::Rotate => shell.rotate_pages(&self.scope(), self.degrees),
             PageKind::Move => shell.move_page(self.target.saturating_sub(1)),
-            PageKind::Export => match self.export_target(shell) {
+            PageKind::Export => match self.export_target(shell, file_dialogs) {
                 Some(path) => shell.export_pages(&self.scope(), &path),
                 None => return false, // the file dialog was cancelled: stay here
             },
@@ -264,23 +265,29 @@ impl PageDialog {
     }
 
     /// Ask where the exported pages go.
-    fn export_target(&self, shell: &Shell) -> Option<PathBuf> {
+    fn export_target(
+        &self,
+        shell: &Shell,
+        file_dialogs: Option<&dyn FileDialogs>,
+    ) -> Option<PathBuf> {
         let open = shell.current()?;
-        let mut dialog = rfd::FileDialog::new().add_filter("PDF documents", &["pdf"]);
-        match open.document.path() {
-            Some(path) => {
-                if let Some(folder) = path.parent() {
-                    dialog = dialog.set_directory(folder);
-                }
+        let directory = open.document.path().and_then(|path| path.parent());
+        let file_name = open
+            .document
+            .path()
+            .map(|path| {
                 let stem = path
                     .file_stem()
                     .map(|stem| stem.to_string_lossy().into_owned())
                     .unwrap_or_default();
-                dialog = dialog.set_file_name(format!("{stem}_pages.pdf"));
-            }
-            None => dialog = dialog.set_file_name("Untitled_pages.pdf"),
-        }
-        let mut path = dialog.save_file()?;
+                format!("{stem}_pages.pdf")
+            })
+            .unwrap_or_else(|| "Untitled_pages.pdf".to_owned());
+        let filters = [FileFilter {
+            name: "PDF documents",
+            extensions: &["pdf"],
+        }];
+        let mut path = file_dialogs?.save_file(directory, Some(&file_name), &filters)?;
         if path
             .extension()
             .is_none_or(|extension| !extension.eq_ignore_ascii_case("pdf"))

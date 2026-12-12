@@ -6,13 +6,13 @@
 
 use std::path::PathBuf;
 
-use pdftouch_app::action::Action;
-use pdftouch_app::controller::{Controller, Dialog};
-use pdftouch_app::dialogform::{self, Event};
-use pdftouch_app::live::Live;
-use pdftouch_app::shell::Mode;
-use pdftouch_app::store::Store;
 use pdftouch_mcp::{Server, handle_line, renderer_available};
+use pdftouch_ui::action::Action;
+use pdftouch_ui::controller::{Controller, Dialog};
+use pdftouch_ui::dialogform::{self, Event};
+use pdftouch_ui::live::Live;
+use pdftouch_ui::shell::Mode;
+use pdftouch_ui::store::Store;
 
 macro_rules! pdfium {
     () => {
@@ -444,7 +444,7 @@ fn a_line_with_a_byte_order_mark_is_read() {
 
 #[test]
 fn live_mode_files_are_limited_to_the_project_folder() {
-    let folder = pdftouch_app::live::project_folder();
+    let folder = pdftouch_ui::live::project_folder();
     assert!(folder.join("Cargo.toml").is_file(), "{}", folder.display());
     assert!(folder.join("AGENTS.md").is_file());
 }

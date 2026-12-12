@@ -3524,7 +3524,6 @@ dependencies = [
 name = "pdftouch-app"
 version = "0.1.0"
 dependencies = [
- "clipboard-win",
  "pdftouch-core",
  "pdftouch-doc",
  "pdftouch-mcp",
@@ -3603,7 +3602,16 @@ version = "0.1.0"
 name = "pdftouch-ui"
 version = "0.1.0"
 dependencies = [
+ "clipboard-win",
  "pdftouch-core",
+ "pdftouch-doc",
+ "pdftouch-mcp",
+ "pdftouch-pdf",
+ "pdftouch-pdfium",
+ "pdftouch-print",
+ "pdftouch-settings",
+ "png",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

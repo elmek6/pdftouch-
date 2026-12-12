@@ -4,11 +4,11 @@
 
 use std::path::PathBuf;
 
-use pdftouch_app::shell::{FaceId, MAX_RECENT, Shell};
-use pdftouch_app::store::{Store, WindowState};
 use pdftouch_core::kinds::Kind;
 use pdftouch_core::pagerange::PageSize;
 use pdftouch_settings::{PrintSetting, Setting};
+use pdftouch_ui::shell::{FaceId, MAX_RECENT, Shell};
+use pdftouch_ui::store::{Store, WindowState};
 
 /// A folder of its own for a test, empty.
 fn folder(name: &str) -> PathBuf {
