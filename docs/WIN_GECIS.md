@@ -98,7 +98,7 @@ Sonunda `pdftouch-app/src`'te yalnızca `main.rs`, `lib.rs`, `slintapp.rs`, `sli
 Bitti: W0a-1 ile aynı ölçütler.
 
 ### W0b-1 — Win32 pencere + gerçek menü + kısayollar
-**Durum: boş**
+**Durum: alındı**
 Yeni crate `crates/pdftouch-win` (L4, bin `pdftouch-w`, dış bağımlılık yalnızca `windows-sys`).
 Ana pencere (`RegisterClassExW`, `CreateWindowExW`, mesaj döngüsü). Menü çubuğu
 `pdftouch_ui::menu` listesinden (`CreateMenu`, alt menü, ayraç, `etiket\tKısayol`,
