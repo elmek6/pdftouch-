@@ -21,6 +21,7 @@ pdftouch-doc = { path = "../pdftouch-doc" }
 pdftouch-pdfium = { path = "../pdftouch-pdfium" }
 pdftouch-print = { path = "../pdftouch-print" }
 pdftouch-mcp = { path = "../pdftouch-mcp" }
+pdftouch-ocr = { path = "../pdftouch-ocr" }
 slint = { version = "1.18.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility", "unstable-winit-030"] }
 rfd = "0.16"
 png = { version = "0.18", default-features = false }

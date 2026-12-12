@@ -372,6 +372,13 @@ fn read_cmap(cmap: &[u8]) -> Result<BTreeMap<u32, u32>> {
 }
 
 impl TrueTypeFont {
+    /// The text with every character this face has no glyph for taken out; line breaks stay.
+    pub fn supported_part(&self, text: &str) -> String {
+        text.chars()
+            .filter(|c| matches!(c, '\r' | '\n') || self.cmap.contains_key(&u32::from(*c)))
+            .collect()
+    }
+
     /// Read one face of a font file.
     pub fn new(data: impl Into<Vec<u8>>, index: usize) -> Result<Self> {
         let file_data: Vec<u8> = data.into();

@@ -355,6 +355,19 @@ impl<'a> PdfiumViewer<'a> {
             })
     }
 
+    /// The matrix of an image object, `[a, b, c, d, e, f]`: where the unit square of its
+    /// picture lies on the page (the picture's top row is at `y = 1`). `None` when the object
+    /// is not an image or the numbers are not finite.
+    pub fn object_matrix(&self, page: usize, index: usize) -> Option<[f64; 6]> {
+        let loaded = self.pdfium_page(page)?;
+        let objects = loaded.objects();
+        let object = objects.iter().nth(index)?;
+        object.as_image_object()?;
+        let m = object.matrix().ok()?;
+        let all = [m.a(), m.b(), m.c(), m.d(), m.e(), m.f()].map(f64::from);
+        all.iter().all(|v| v.is_finite()).then_some(all)
+    }
+
     /// The page drawn with only the objects `keep` on a see-through ground, at `scale`
     /// pixels per point: what the objects look like by themselves, for the ghost of a drag.
     /// Drawn from a copy, so the page shown is untouched. `None` when PDFium cannot draw it.

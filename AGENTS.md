@@ -39,6 +39,7 @@ eklemek kullanıcı kararıdır ve ekleyen kişi test dosyasındaki katman tablo
 | L1 | `pdftouch-pdf` | `lopdf` üstünde nesne modeli, font gömme, görüntü | `lopdf`, `png`, `image` |
 | L2 | `pdftouch-doc` | belge katmanı: sayfa işlemleri, geri alma, sürüm sayaçları | `lopdf` |
 | L3 | `pdftouch-pdfium` | PDFium render (`Viewer` trait'ini doldurur), arama | `pdfium-render`, `regex` |
+| L3 | `pdftouch-ocr` | Windows OCR (`Windows.Media.Ocr`) arkasında düz fonksiyon: piksel → satır/kelime kutuları, kutulardan sayfa yerleşimi; PDF ve Slint bilmez | `windows` (yalnızca bu crate; yalnızca gereken features) |
 | L3.5 | `pdftouch-mcp` | MCP sunucusu (stdio JSON-RPC, `--live` köprüsü); Slint/rfd/winit bilmez | `serde`, `serde_json`, `sha2` (yalnızca bu crate), `png` |
 | L4 | `pdftouch-app` | arayüz: yalnızca burası Slint bilir; canlı kipte `pdftouch-mcp` sunucusunu çalıştırır | `slint` (+ `slint-build`), `rfd`, `clipboard-win`, `windows-sys`, `png`, `winresource` (yalnızca build.rs: exe ikonu) |
 

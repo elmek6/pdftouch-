@@ -124,6 +124,27 @@ pub fn image_dpi(declared: Option<(f64, f64)>) -> (f64, f64) {
 
 // ------------------------------------------------------------------------------ text
 
+/// How new text is painted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TextMode {
+    /// Filled letters (`0 Tr`).
+    #[default]
+    Visible,
+    /// Letters that are not painted but can be selected and searched (`3 Tr`), the text
+    /// layer of a scanned page.
+    Invisible,
+}
+
+impl TextMode {
+    /// The `Tr` operand.
+    fn operand(self) -> u8 {
+        match self {
+            Self::Visible => 0,
+            Self::Invisible => 3,
+        }
+    }
+}
+
 /// Add lines of text, each line below the one before.
 ///
 /// `font` is a font object the model owns; it is put in the page's `/Font` resources
@@ -136,6 +157,19 @@ pub fn add_text<M: PageModel>(
     size: f64,
     color: Rgb,
     at: &Placement,
+) -> Result<Range<usize>> {
+    add_text_as(editor, font, text, size, color, at, TextMode::Visible)
+}
+
+/// [`add_text`] with the way the letters are painted.
+pub fn add_text_as<M: PageModel>(
+    editor: &mut PageEditor<M>,
+    font: M::Resource,
+    text: &str,
+    size: f64,
+    color: Rgb,
+    at: &Placement,
+    mode: TextMode,
 ) -> Result<Range<usize>> {
     if size <= 0.0 {
         return Err(EditError::NonPositiveSize(NewObject::Text));
@@ -168,7 +202,7 @@ pub fn add_text<M: PageModel>(
     let mut parts: Vec<Vec<u8>> = vec![
         b"BT".to_vec(),
         op("Tf", &[Object::Name(name), Object::Real(size)]),
-        b"0 Tc 0 Tw 100 Tz 0 TL 0 Ts 0 Tr".to_vec(),
+        format!("0 Tc 0 Tw 100 Tz 0 TL 0 Ts {} Tr", mode.operand()).into_bytes(),
         op("rg", &color.operands()),
         matrix_op(at.matrix(1.0, 1.0), "Tm"),
     ];

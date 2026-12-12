@@ -121,6 +121,7 @@ alone or together with the user in the open PDF Touch+ window.
 | `add_text` | `doc, page, x_pt, y_pt, text, font, size_pt, colour` |
 | `add_line` / `add_rectangle` | `doc, page, rect/points, stroke, fill?, width_pt` |
 | `add_image` | `doc, page, path, rect` |
+| `ocr_image` | address (an image), `invisible?, font?` — reads the image with Windows OCR, writes one text object per line where the pixels are; one undo step |
 | `copy_objects` | addresses → `{clip}` |
 | `paste_objects` | `clip, doc, page, at?` |
 

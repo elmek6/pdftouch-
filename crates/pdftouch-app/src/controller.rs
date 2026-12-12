@@ -683,6 +683,7 @@ impl Controller {
             }
             Action::EditObject => self.shell.selection().len() == 1,
             Action::SetToBackground | Action::SetToForeground => !self.shell.selection().is_empty(),
+            Action::Ocr | Action::OcrInvisible => self.shell.ocr_problem().is_none(),
             Action::Undo => open.is_some_and(|open| open.document.can_undo()),
             Action::Redo => open.is_some_and(|open| open.document.can_redo()),
             Action::DeletePage | Action::DeletePages | Action::MovePage => {
@@ -823,6 +824,10 @@ impl Controller {
                 self.shell.report(outcome);
             }
             Action::EditObject => self.shell.want_object_edit(),
+            Action::Ocr | Action::OcrInvisible => {
+                let outcome = self.shell.ocr_selected(action == Action::OcrInvisible);
+                self.shell.report(outcome);
+            }
             Action::FillColor | Action::StrokeColor => {
                 let fill = action == Action::FillColor;
                 let start = self

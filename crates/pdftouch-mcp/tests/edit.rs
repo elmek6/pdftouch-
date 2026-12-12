@@ -1386,3 +1386,126 @@ fn hostile_arguments_give_errors_and_never_the_internal_one() {
     // and the server still works
     assert_eq!(h.ok("document_info", json!({"doc": doc}))["pages"], 2);
 }
+
+// --------------------------------------------------------------------- ocr_image
+
+/// "HELLO HERO" as black dot-matrix capitals (5 x 7 dots, 8 pixels a dot) on white, as a PNG.
+fn ocr_png() -> Vec<u8> {
+    const GLYPHS: &[(char, [&str; 7])] = &[
+        (
+            'H',
+            [
+                "#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#",
+            ],
+        ),
+        (
+            'E',
+            [
+                "#####", "#....", "#....", "####.", "#....", "#....", "#####",
+            ],
+        ),
+        (
+            'L',
+            [
+                "#....", "#....", "#....", "#....", "#....", "#....", "#####",
+            ],
+        ),
+        (
+            'O',
+            [
+                ".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###.",
+            ],
+        ),
+        (
+            'R',
+            [
+                "####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#",
+            ],
+        ),
+        (
+            ' ',
+            [
+                ".....", ".....", ".....", ".....", ".....", ".....", ".....",
+            ],
+        ),
+    ];
+    let (text, scale, margin) = ("HELLO HERO", 8usize, 24usize);
+    let width = margin * 2 + text.len() * 6 * scale;
+    let height = margin * 2 + 7 * scale;
+    let mut rgb = vec![255u8; width * height * 3];
+    for (at, letter) in text.chars().enumerate() {
+        let rows = GLYPHS
+            .iter()
+            .find(|(c, _)| *c == letter)
+            .expect("a glyph")
+            .1;
+        for (row, line) in rows.iter().enumerate() {
+            for (col, dot) in line.chars().enumerate() {
+                if dot == '#' {
+                    for y in 0..scale {
+                        for x in 0..scale {
+                            let px = margin + (at * 6 + col) * scale + x;
+                            let py = margin + row * scale + y;
+                            rgb[(py * width + px) * 3..][..3].copy_from_slice(&[0, 0, 0]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, width as u32, height as u32);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().expect("a header");
+    writer.write_image_data(&rgb).expect("the pixels");
+    writer.finish().expect("the end");
+    out
+}
+
+#[test]
+fn ocr_image_writes_the_text_of_an_image_as_one_undo_step() {
+    pdfium!();
+    let mut h = Harness::new("ocr", true);
+    let font = ttf::ttf(&ttf::Builder {
+        chars: "HELO R".chars().collect(),
+        ..ttf::Builder::default()
+    });
+    h.write("f.ttf", &font);
+    h.write("t.png", &ocr_png());
+    let doc = h.open("a.pdf", &pdf_of(&["0 g 0 0 1 1 re f\n"]));
+    h.ok(
+        "add_image",
+        json!({"doc": doc, "page": 1, "path": "t.png",
+               "rect": {"left_pt": 10, "bottom_pt": 10, "right_pt": 190, "top_pt": 60}}),
+    );
+    let before = h.history(doc)["steps"].as_array().expect("steps").len();
+    let v = h.version(doc, 1);
+    let args = with(at(doc, v, 1), json!({"font": "f.ttf", "invisible": true}));
+    let result = h.call("ocr_image", args);
+    if result.get("isError").is_some() {
+        let text = result["content"][0]["text"].as_str().unwrap_or_default();
+        assert!(text.contains("unavailable"), "{result}");
+        eprintln!("OCR atlandi: {text}");
+        return;
+    }
+    let listed = h.list(doc, 1);
+    let texts: Vec<String> = listed["objects"]
+        .as_array()
+        .expect("objects")
+        .iter()
+        .filter(|object| object["kind"] == "text")
+        .map(|object| object["text"].as_str().unwrap_or_default().to_uppercase())
+        .collect();
+    eprintln!("OCR text objects: {texts:?}");
+    assert!(texts.iter().any(|text| text.contains("HELLO")), "{texts:?}");
+    let v = h.version(doc, 1);
+    let detail = h.ok("get_object", at(doc, v, 2));
+    assert_eq!(detail["render_mode"], 3, "{detail}");
+    let after = h.history(doc)["steps"].as_array().expect("steps").len();
+    assert_eq!(after, before + 1, "all lines are one undo step");
+    // a rectangle is not an image
+    let v = h.version(doc, 1);
+    let refused = h.err("ocr_image", with(at(doc, v, 0), json!({"font": "f.ttf"})));
+    assert_eq!(refused["code"], "invalid_argument", "{refused}");
+}

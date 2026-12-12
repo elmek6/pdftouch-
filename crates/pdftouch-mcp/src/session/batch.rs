@@ -137,6 +137,7 @@ impl Session {
             ToolCall::SetStyle(args) => self.set_style(args),
             ToolCall::SetOpacity(args) => self.set_opacity(args),
             ToolCall::DeleteObject(args) => self.delete_object(args),
+            ToolCall::OcrImage(args) => self.ocr_image(args),
             ToolCall::AddText(args) => self.add_text(args),
             ToolCall::AddLine(args) => self.add_line(args),
             ToolCall::AddRectangle(args) => self.add_rectangle(args),

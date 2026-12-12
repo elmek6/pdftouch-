@@ -25,8 +25,8 @@ pub use args::{
     AddImageArgs, AddLineArgs, AddRectangleArgs, AddTextArgs, Address, AnchorName, BATCH_TOOLS,
     BatchCall, CloseArgs, DEFAULT_WAIT_MS, DeleteObjectArgs, DocArgs, EditTextArgs, ExportArgs,
     FindArgs, ImportPagesArgs, InfoArgs, InsertPagesArgs, JobArgs, KindName, LayoutArgs,
-    ListObjectsArgs, MAX_BATCH_STEPS, MAX_WAIT_MS, MoveArgs, MovePageArgs, NewArgs, OpacityArgs,
-    OpenArgs, PageArgs, PageSetupArgs, PagesArgs, PointPt, RectPt, RenderObjectArgs,
+    ListObjectsArgs, MAX_BATCH_STEPS, MAX_WAIT_MS, MoveArgs, MovePageArgs, NewArgs, OcrImageArgs,
+    OpacityArgs, OpenArgs, PageArgs, PageSetupArgs, PagesArgs, PointPt, RectPt, RenderObjectArgs,
     RenderPageArgs, RenderPagesArgs, RotateArgs, SaveAsArgs, SetInfoArgs, SizeName, StyleArgs,
     ToolCall, TryOut, WaitArgs,
 };
@@ -258,6 +258,8 @@ pub enum Tool {
     SetOpacity,
     /// `delete_object(address)`.
     DeleteObject,
+    /// `ocr_image(address, invisible?, font?)`.
+    OcrImage,
     /// `add_text(doc, page, x_pt, y_pt, text, font, size_pt, colour?)`.
     AddText,
     /// `add_line(doc, page, from, to, stroke?, width_pt?)`.
@@ -343,6 +345,7 @@ impl Tool {
         Tool::SetStyle,
         Tool::SetOpacity,
         Tool::DeleteObject,
+        Tool::OcrImage,
         Tool::AddText,
         Tool::AddLine,
         Tool::AddRectangle,
@@ -398,6 +401,7 @@ impl Tool {
             Self::SetStyle => "set_style",
             Self::SetOpacity => "set_opacity",
             Self::DeleteObject => "delete_object",
+            Self::OcrImage => "ocr_image",
             Self::AddText => "add_text",
             Self::AddLine => "add_line",
             Self::AddRectangle => "add_rectangle",
@@ -491,6 +495,9 @@ impl Tool {
             }
             Self::DeleteObject => {
                 "Delete one object. Later objects get a lower index: list again. Returns {page_version}. dry_run and render as in edit_text."
+            }
+            Self::OcrImage => {
+                "Read the text in one image object with the OCR engine of Windows and write it on the page where it is, one text object per line of the image, as one undo step. invisible: true writes unpainted but searchable text (a text layer). font is an installed font name or a TrueType file below a --root folder (Arial when absent); characters the font lacks are left out. Returns {page_version, index} of the last text added; an image with no readable text changes nothing. Needs an OCR language installed in Windows (unavailable otherwise). dry_run and render as in edit_text."
             }
             Self::AddText => {
                 "Add text on top of a page. x_pt, y_pt (page space) is where the baseline of the first line starts; lines are separated by newlines. font is a TrueType file below a --root folder or the name of an installed font; the file must allow embedding. Returns {page_version, index}. dry_run and render as in edit_text."
@@ -685,6 +692,13 @@ impl Tool {
                 &["alpha"],
             ),
             Self::DeleteObject => on_object(vec![], &[]),
+            Self::OcrImage => on_object(
+                vec![
+                    ("invisible", json!({"type": "boolean"})),
+                    ("font", json!({"type": "string"})),
+                ],
+                &[],
+            ),
             Self::AddText => on_page(
                 vec![
                     ("x_pt", number("baseline start, page space")),
@@ -1418,6 +1432,7 @@ impl Server {
             ToolCall::SetStyle(args) => self.session.set_style(args),
             ToolCall::SetOpacity(args) => self.session.set_opacity(args),
             ToolCall::DeleteObject(args) => self.session.delete_object(args),
+            ToolCall::OcrImage(args) => self.session.ocr_image(args),
             ToolCall::AddText(args) => self.session.add_text(args),
             ToolCall::AddLine(args) => self.session.add_line(args),
             ToolCall::AddRectangle(args) => self.session.add_rectangle(args),

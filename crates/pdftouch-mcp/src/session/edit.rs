@@ -24,8 +24,8 @@ use crate::Tool;
 use crate::args::{
     AddImageArgs, AddLineArgs, AddRectangleArgs, AddTextArgs, ColourArg, DeleteObjectArgs,
     EditTextArgs, FieldAnswer, FillFormArgs, ImportPagesArgs, InsertPagesArgs, LayoutArgs,
-    MoveArgs, MovePageArgs, OpacityArgs, PageArgs, PageSetupArgs, PagesArgs, RotateArgs,
-    SetInfoArgs, StyleArgs, TryOut,
+    MoveArgs, MovePageArgs, OcrImageArgs, OpacityArgs, PageArgs, PageSetupArgs, PagesArgs,
+    RotateArgs, SetInfoArgs, StyleArgs, TryOut,
 };
 use crate::out::{Author, Edited, EditedPicture, Epoch, History, HistoryStep, Undone};
 
@@ -42,6 +42,29 @@ const MAX_COORD: f64 = 1.0e7;
 const MAX_PAGE_PT: f64 = 14_400.0;
 
 // ------------------------------------------------------------------ errors
+
+/// A failed text recognition as a tool error.
+fn ocr_error(error: &pdftouch_ocr::OcrError) -> ToolError {
+    use pdftouch_ocr::OcrError;
+    match error {
+        OcrError::BadPicture(_) => ToolError::new(
+            ErrorCode::InvalidArgument,
+            error.to_string(),
+            "give an image object with pixels",
+        ),
+        OcrError::TooLarge { .. } => ToolError::new(
+            ErrorCode::LimitExceeded,
+            error.to_string(),
+            "the engine takes at most 10000 pixels on a side",
+        ),
+        OcrError::NoLanguage | OcrError::Unsupported => ToolError::new(
+            ErrorCode::Unavailable,
+            error.to_string(),
+            "install an OCR language in Windows Settings > Time & language",
+        ),
+        OcrError::Engine(_) => ToolError::new(ErrorCode::Internal, error.to_string(), "try again"),
+    }
+}
 
 /// A failed edit as a tool error.
 pub(super) fn edit_error(error: &EditError) -> ToolError {
@@ -434,6 +457,94 @@ impl Session {
             args.trial(),
             |editor, index| editor.delete_object(index),
         )
+    }
+
+    /// `ocr_image`: the text of one image object, written where its pixels are.
+    pub fn ocr_image(&mut self, args: OcrImageArgs) -> Result<ToolOutput, ToolError> {
+        let (page, index) = self.editable_address(args.address())?;
+        let font = self.load_font(args.font.as_deref().unwrap_or("Arial"), None)?;
+        let (pixels, matrix) = {
+            let doc = self.doc_mut(args.doc)?;
+            let kind = doc
+                .editor(page)
+                .map_err(|error| file_error(&error))?
+                .object(index)
+                .map_err(|error| edit_error(&error))?
+                .kind();
+            if kind != Kind::Image {
+                return Err(invalid(
+                    format!("a {} object is not an image", kind.label()),
+                    "give the index of an image from list_objects",
+                ));
+            }
+            let viewer = doc.viewer_mut().pdfium().ok_or_else(unavailable)?;
+            let pixels = viewer.object_pixels(page, index).ok_or_else(|| {
+                ToolError::new(
+                    ErrorCode::PdfError,
+                    "the image cannot be decoded",
+                    "PDFium could not read its pixels",
+                )
+            })?;
+            let matrix = viewer.object_matrix(page, index).ok_or_else(|| {
+                ToolError::new(
+                    ErrorCode::PdfError,
+                    "the image has no position on the page",
+                    "its matrix is broken",
+                )
+            })?;
+            (pixels, matrix)
+        };
+        let lines = pdftouch_ocr::recognize(
+            &pixels.rgba,
+            pixels.width,
+            pixels.height,
+            pdftouch_ocr::PixelFormat::Rgba,
+        )
+        .map_err(|error| ocr_error(&error))?;
+        let placed: Vec<_> = pdftouch_ocr::plan::place(&lines, pixels.width, pixels.height, matrix)
+            .into_iter()
+            .filter_map(|line| {
+                let text = font.supported_part(&line.text);
+                (!text.trim().is_empty()).then_some((text, line))
+            })
+            .collect();
+        let mode = if args.invisible {
+            insert::TextMode::Invisible
+        } else {
+            insert::TextMode::Visible
+        };
+        self.run(Tool::OcrImage, args.doc, page, args.trial(), move |doc| {
+            if placed.is_empty() {
+                return Ok(None);
+            }
+            let handle = doc
+                .file()
+                .embed_font(&font)
+                .map_err(|error| file_error(&error))?;
+            let (last, _) = doc
+                .edit(page, |editor| {
+                    let mut last = 0..0;
+                    for (text, line) in &placed {
+                        let at = Placement {
+                            origin: Point::new(line.origin.0, line.origin.1),
+                            right: Point::new(line.right.0, line.right.1),
+                            up: Point::new(line.up.0, line.up.1),
+                        };
+                        last = insert::add_text_as(
+                            editor,
+                            handle,
+                            text,
+                            line.size,
+                            Rgb::new(0.0, 0.0, 0.0),
+                            &at,
+                            mode,
+                        )?;
+                    }
+                    Ok(last)
+                })
+                .map_err(|error| file_error(&error))?;
+            Ok(Some(last.start))
+        })
     }
 
     // ------------------------------------------------------------------ adding

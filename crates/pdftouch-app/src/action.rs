@@ -84,6 +84,10 @@ pub enum Action {
     SetToBackground,
     /// Draw the selected object on top of everything else.
     SetToForeground,
+    /// Read the text in the selected image and write it on the page where it is.
+    Ocr,
+    /// Read the text in the selected image and put it under the image, unseen but searchable.
+    OcrInvisible,
 
     // ---- Document
     /// Go to the first page.
@@ -509,6 +513,8 @@ impl Action {
             Self::StrokeColor => "Stroke Color…",
             Self::SetToBackground => "Set to Background",
             Self::SetToForeground => "Set to Foreground",
+            Self::Ocr => "OCR",
+            Self::OcrInvisible => "OCR (invisible text)",
             Self::FirstPage => "First Page",
             Self::PreviousPage => "Previous Page",
             Self::NextPage => "Next Page",
@@ -609,6 +615,11 @@ impl Action {
             Self::Theme(kind) => format!("Use the {} theme", kind.label().to_lowercase()),
             Self::EditMode => {
                 "Switch between reading (View mode) and editing (Edit mode)".to_owned()
+            }
+            Self::Ocr => "Read the text in the selected image".to_owned(),
+            Self::OcrInvisible => {
+                "Read the text in the selected image and keep it as invisible, searchable text"
+                    .to_owned()
             }
             Self::Find => "Search the document's text".to_owned(),
             Self::FindNext => "Show the next place the text is".to_owned(),
@@ -765,6 +776,8 @@ impl Action {
             | Self::StrokeColor
             | Self::SetToBackground
             | Self::SetToForeground
+            | Self::Ocr
+            | Self::OcrInvisible
             | Self::PropertyList
             | Self::PageThumbnails
             | Self::ContinuousScrolling
@@ -799,6 +812,8 @@ impl Action {
                 | Self::StrokeColor
                 | Self::SetToBackground
                 | Self::SetToForeground
+                | Self::Ocr
+                | Self::OcrInvisible
                 | Self::InsertPage
                 | Self::DeletePage
                 | Self::ImportPages

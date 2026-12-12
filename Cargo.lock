@@ -3528,6 +3528,7 @@ dependencies = [
  "pdftouch-core",
  "pdftouch-doc",
  "pdftouch-mcp",
+ "pdftouch-ocr",
  "pdftouch-pdf",
  "pdftouch-pdfium",
  "pdftouch-print",
@@ -3560,12 +3561,20 @@ dependencies = [
  "lopdf",
  "pdftouch-core",
  "pdftouch-doc",
+ "pdftouch-ocr",
  "pdftouch-pdf",
  "pdftouch-pdfium",
  "png",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+]
+
+[[package]]
+name = "pdftouch-ocr"
+version = "0.1.0"
+dependencies = [
+ "windows",
 ]
 
 [[package]]

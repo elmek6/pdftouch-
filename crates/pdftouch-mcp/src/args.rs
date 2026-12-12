@@ -472,6 +472,19 @@ object_args!(
     DeleteObjectArgs {}
 );
 
+object_args!(
+    /// Arguments of `ocr_image`.
+    OcrImageArgs {
+        /// Write the text as unpainted, searchable text (`3 Tr`) instead of visible text.
+        #[serde(default)]
+        invisible: bool,
+        /// A TrueType file below a `--root` folder, or the name of an installed font;
+        /// Arial when absent.
+        #[serde(default)]
+        font: Option<String>,
+    }
+);
+
 add_args!(
     /// Arguments of `add_text`.
     AddTextArgs {
@@ -818,6 +831,7 @@ pub const BATCH_TOOLS: &[Tool] = &[
     Tool::SetStyle,
     Tool::SetOpacity,
     Tool::DeleteObject,
+    Tool::OcrImage,
     Tool::AddText,
     Tool::AddLine,
     Tool::AddRectangle,
@@ -959,6 +973,8 @@ pub enum ToolCall {
     SetOpacity(OpacityArgs),
     /// `delete_object`.
     DeleteObject(DeleteObjectArgs),
+    /// `ocr_image`.
+    OcrImage(OcrImageArgs),
     /// `add_text`.
     AddText(AddTextArgs),
     /// `add_line`.
@@ -1062,6 +1078,7 @@ impl ToolCall {
             Tool::SetStyle => ToolCall::SetStyle(args(tool, arguments)?),
             Tool::SetOpacity => ToolCall::SetOpacity(args(tool, arguments)?),
             Tool::DeleteObject => ToolCall::DeleteObject(args(tool, arguments)?),
+            Tool::OcrImage => ToolCall::OcrImage(args(tool, arguments)?),
             Tool::AddText => ToolCall::AddText(args(tool, arguments)?),
             Tool::AddLine => ToolCall::AddLine(args(tool, arguments)?),
             Tool::AddRectangle => ToolCall::AddRectangle(args(tool, arguments)?),
@@ -1120,6 +1137,7 @@ impl ToolCall {
             Self::SetStyle(a) => a.trial(),
             Self::SetOpacity(a) => a.trial(),
             Self::DeleteObject(a) => a.trial(),
+            Self::OcrImage(a) => a.trial(),
             Self::AddText(a) => a.trial(),
             Self::AddLine(a) => a.trial(),
             Self::AddRectangle(a) => a.trial(),
@@ -1137,6 +1155,7 @@ impl ToolCall {
             Self::SetStyle(a) => (a.doc, a.page, &mut a.page_version),
             Self::SetOpacity(a) => (a.doc, a.page, &mut a.page_version),
             Self::DeleteObject(a) => (a.doc, a.page, &mut a.page_version),
+            Self::OcrImage(a) => (a.doc, a.page, &mut a.page_version),
             _ => return None,
         })
     }
@@ -1150,6 +1169,7 @@ impl ToolCall {
             Self::SetStyle(a) => a.doc,
             Self::SetOpacity(a) => a.doc,
             Self::DeleteObject(a) => a.doc,
+            Self::OcrImage(a) => a.doc,
             Self::AddText(a) => a.doc,
             Self::AddLine(a) => a.doc,
             Self::AddRectangle(a) => a.doc,

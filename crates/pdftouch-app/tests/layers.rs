@@ -39,6 +39,10 @@ const LAYERS: &[Layer] = &[
         name: "pdftouch-pdfium",
         level: 3,
     },
+    Layer {
+        name: "pdftouch-ocr",
+        level: 3,
+    },
     // AGENTS.md calls these L3.5 and L4: the MCP server sits below the window, which runs it
     // in live mode (docs/MCP.md, M6a)
     Layer {
@@ -73,6 +77,7 @@ const OWNED: &[(&str, &str)] = &[
     ("serde", "pdftouch-mcp"),
     ("serde_json", "pdftouch-mcp"),
     ("sha2", "pdftouch-mcp"),
+    ("windows", "pdftouch-ocr"),
 ];
 
 /// The folder that holds the workspace `Cargo.toml`.

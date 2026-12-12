@@ -29,6 +29,7 @@ mod imagedoc;
 mod images;
 mod lend;
 mod objects;
+mod ocr;
 mod pages;
 mod prefs;
 mod printing;
