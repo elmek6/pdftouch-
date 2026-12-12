@@ -7,6 +7,11 @@ bu yüzden sayılar (satır, süre, boyut) `docs/DURUM.md > Maliyet`'e yazılır
 
 `.claude/CLAUDE.md` yalnızca bu dosyayı içe aktarır. **Talimatı yalnızca burada düzenle.**
 
+## Bu dal: `win-gecis`
+
+Bu klasör (`.worktrees/win`) Slint → Win32 geçiş dalıdır (kullanıcı kararı 2026-12-12). **Önce
+`docs/WIN_GECIS.md`'yi oku**; oradaki kurallar bu dosyadakilerle çatışırsa o kazanır.
+
 ## Okuma sırası
 
 1. **Bu dosya** (kurallar, öncelik, katmanlar, değişmezler).
