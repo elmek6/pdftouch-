@@ -71,7 +71,7 @@ Ortak "Dokunulacak dosyalar": W1'den itibaren yalnızca `crates/pdftouch-win/**`
 gerekirse kök `Cargo.toml`'da `windows-sys` features listesi.
 
 ### W0a-1 — `pdftouch-ui` crate'ini aç, saf modülleri taşı
-**Durum: alındı (ana oturum)**
+**Durum: bitti (e66ec30)**
 Yeni crate `crates/pdftouch-ui` (L3.8). `crates/pdftouch-app/src/`'ten **yalnızca alt
 katmanlar dışında hiçbir şey kullanmayan** modülleri `git mv` ile taşı (önce her dosyada
 `grep -n "slint\|rfd\|windows_sys\|clipboard_win\|use crate::"` bak; Windows/rfd/Slint
