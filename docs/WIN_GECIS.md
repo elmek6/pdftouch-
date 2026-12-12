@@ -34,6 +34,15 @@ Geçişi **basit avare ajanlar** sırayla yapar; yönetici (Opus) en sonda gözd
     Görsel karşılaştırmayı yönetici yapar. Pencere görüntüsü gerekiyorsa yalnızca uygulama
     penceresini `target\tmp\win-ekran\` altına kaydet.
 12. Takılırsan **uydurma**, "Takıldı"ya yaz. Bir hatayı 3 denemede çözemezsen dur.
+13. **Fare/klavye ile deneme avare yapmaz.** "Bitti" ölçütlerindeki fareyle gezinme, tıklama,
+    görünüm (keskinlik, renk) gibi kontroller **yönetici denetimidir**; bunlar için takılma.
+    Avarenin pencere kontrolü: program açılır, 5 sn sonra `tasklist` hâlâ çalıştığını gösterir,
+    sonra kapatılır. Pencere gerektirmeyen mantık (menü kurma, komut kimliği → `Action`,
+    zoom hesabı) `crates/pdftouch-win/tests/` altında testle doğrulanır. Bu olunca `bitti`
+    yaz; commit gövdesine `Yönetici denetimi: <elle denenecekler>` satırı ekle.
+14. **Çalışma klasörünü kirli bırakma.** Takılsan da kontroller temizse kodu commit et
+    (`WIN-<aşama>: kısmi, <ne kaldı>`); temiz değilse "Takıldı"ya yazıp değişiklikleri
+    kendi eklediğin dosyalarla sınırlı tut ve raporda açıkça söyle.
 
 ### Her aşamanın sonunda (hepsi temiz olmadan `bitti` deme)
 
@@ -98,7 +107,7 @@ Sonunda `pdftouch-app/src`'te yalnızca `main.rs`, `lib.rs`, `slintapp.rs`, `sli
 Bitti: W0a-1 ile aynı ölçütler.
 
 ### W0b-1 — Win32 pencere + gerçek menü + kısayollar
-**Durum: boş**
+**Durum: bitti (9fdceaf)** — yönetici denetimi bekliyor: fareyle menü gezinme, Help > About
 Yeni crate `crates/pdftouch-win` (L4, bin `pdftouch-w`, dış bağımlılık yalnızca `windows-sys`).
 Ana pencere (`RegisterClassExW`, `CreateWindowExW`, mesaj döngüsü). Menü çubuğu
 `pdftouch_ui::menu` listesinden (`CreateMenu`, alt menü, ayraç, `etiket\tKısayol`,
@@ -109,7 +118,8 @@ Dokunulacak: `crates/pdftouch-win/**` (yeni), kök `Cargo.toml`, `Cargo.lock`,
 `crates/pdftouch-app/tests/layers.rs` (`pdftouch-win` = L4, `windows-sys`; `winresource`
 yalnızca build), `AGENTS.md` (tabloya bir satır), bu dosya.
 Bitti: kontroller temiz; `cargo run -p pdftouch-win` pencere açar, menüde fareyle gezinince
-menüler kendiliğinden açılır, Help > About gibi bir komut tıklanınca çökmez.
+menüler kendiliğinden açılır, Help > About gibi bir komut tıklanınca çökmez (bu ikisi yönetici
+denetimi, bkz. kural 13).
 
 ### W0b-2 — Manifest, ikon, araç çubuğu, durum çubuğu
 **Durum: boş**
@@ -237,3 +247,4 @@ Kod yazma (küçük düzeltme dışında). Slint programındaki her menü komutu
   - Çözüldü (WIN-denetim): `clipboard-win` için `features = ["std"]` eklendi; `cargo check -p pdftouch-ui` temiz.
 - W0b-1 UI doğrulaması: `cargo run -p pdftouch-win` penceresi açıldı ve yanıt verdi; fareyle menü gezinmesi doğrulanmadı.
 - Masaüstü etkileşimi etkinleştirilmediğinden Help > About tıklaması denenemedi; aşama tamamlanmadan önce bu iki UI kontrolü yapılmalı.
+  - Çözüldü (yönetici): fare denemesi avarenin işi değil (kural 13); kod 9fdceaf'te commit edildi, aşama bitti.
