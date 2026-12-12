@@ -3532,6 +3532,7 @@ dependencies = [
  "pdftouch-pdfium",
  "pdftouch-print",
  "pdftouch-settings",
+ "pdftouch-ui",
  "png",
  "rfd",
  "slint",
@@ -3597,6 +3598,13 @@ version = "0.1.0"
 [[package]]
 name = "pdftouch-settings"
 version = "0.1.0"
+
+[[package]]
+name = "pdftouch-ui"
+version = "0.1.0"
+dependencies = [
+ "pdftouch-core",
+]
 
 [[package]]
 name = "percent-encoding"

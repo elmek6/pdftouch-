@@ -1,6 +1,6 @@
 //! The look of the window: the colour table.
 
-use pdftouch_app::theme::{Rgb, ThemeKind};
+use pdftouch_ui::theme::{Rgb, ThemeKind};
 
 #[test]
 fn the_light_theme_has_the_python_versions_colours() {

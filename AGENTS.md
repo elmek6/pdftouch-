@@ -45,15 +45,16 @@ eklemek kullanıcı kararıdır ve ekleyen kişi test dosyasındaki katman tablo
 | L2 | `pdftouch-doc` | belge katmanı: sayfa işlemleri, geri alma, sürüm sayaçları | `lopdf` |
 | L3 | `pdftouch-pdfium` | PDFium render (`Viewer` trait'ini doldurur), arama | `pdfium-render`, `regex` |
 | L3.5 | `pdftouch-mcp` | MCP sunucusu (stdio JSON-RPC, `--live` köprüsü); Slint/rfd/winit bilmez | `serde`, `serde_json`, `sha2` (yalnızca bu crate), `png` |
-| L4 | `pdftouch-app` | arayüz: yalnızca burası Slint bilir; canlı kipte `pdftouch-mcp` sunucusunu çalıştırır | `slint` (+ `slint-build`), `rfd`, `clipboard-win`, `windows-sys`, `png`, `winresource` (yalnızca build.rs: exe ikonu) |
+| L3.8 | `pdftouch-ui` | pencere kütüphanesinden bağımsız arayüz mantığı | `pdftouch-core` |
+| L4 | `pdftouch-app` | Slint arayüzü; canlı kipte `pdftouch-mcp` sunucusunu çalıştırır | `pdftouch-ui`, `slint` (+ `slint-build`), `rfd`, `clipboard-win`, `windows-sys`, `png`, `winresource` (yalnızca build.rs: exe ikonu) |
 
 Kurallar:
 - **Arayüz kütüphanesi (`slint`, `winit`, `rfd`; eskiden `eframe`/`egui`) yalnızca L4'te.**
   Aşağıda hiçbir şey çizim kütüphanesi bilmez; arayüzü değiştirmek (egui → Slint gibi) L4'ü
   değiştirmek demektir, çekirdeğe dokunmaz.
 - `pdfium-render` yalnızca `pdftouch-pdfium`'da. `pdftouch-core` **sıfır bağımlılıkta** kalır.
-- L4'ün içinde de aynı ayrım: `action`, `menu`, `shell`, `view` gibi modüller Slint
-  bilmez ve pencerisiz test edilir; yalnızca `slintapp.rs` + `ui/main.slint` Slint bilir.
+- `pdftouch-ui`, `action`, `menu`, `view` gibi modülleri Slint bilmeden penceresiz test eder;
+  L4'te yalnızca `slintapp.rs` + `ui/main.slint` Slint bilir.
 - **Her şey bir komut:** kullanıcıya görünen her davranış `Action` verisidir (etiket,
   ipucu, tuşlar, ikon, `Availability`). Menü, araç çubuğu, kısayol ve Help > Shortcuts
   aynı listeden okunur; birbirinden sapamaz. Programatik çağrı hiçbir zaman diyalog açmaz.

@@ -4,10 +4,10 @@
 
 use std::collections::BTreeMap;
 
-use pdftouch_app::action::{Action, Availability, Chord, FILTER_KINDS, Key};
-use pdftouch_app::menu::{EDIT_BAR, Entry, Menu, STANDARD_BAR, VIEW_BAR};
-use pdftouch_app::theme::ThemeKind;
 use pdftouch_core::kinds::Kind;
+use pdftouch_ui::action::{Action, Availability, Chord, FILTER_KINDS, Key};
+use pdftouch_ui::menu::{EDIT_BAR, Entry, Menu, STANDARD_BAR, VIEW_BAR};
+use pdftouch_ui::theme::ThemeKind;
 
 #[test]
 fn the_menus_follow_foxit() {

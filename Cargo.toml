@@ -6,6 +6,7 @@ members = [
     "crates/pdftouch-pdfium",
     "crates/pdftouch-print",
     "crates/pdftouch-settings",
+    "crates/pdftouch-ui",
     "crates/pdftouch-app",
     "crates/pdftouch-mcp",
 ]

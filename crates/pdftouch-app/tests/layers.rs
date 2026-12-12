@@ -9,7 +9,7 @@ use std::path::PathBuf;
 struct Layer {
     /// The crate's name.
     name: &'static str,
-    /// 0 is the bottom; 4 is AGENTS.md's L3.5 (`pdftouch-mcp`), 5 its L4 (`pdftouch-app`).
+    /// 0 is the bottom; 4 is L3.5 (`pdftouch-mcp`), 5 is L3.8 (`pdftouch-ui`), 6 is L4.
     level: u8,
 }
 
@@ -46,25 +46,29 @@ const LAYERS: &[Layer] = &[
         level: 4,
     },
     Layer {
-        name: "pdftouch-app",
+        name: "pdftouch-ui",
         level: 5,
+    },
+    Layer {
+        name: "pdftouch-app",
+        level: 6,
     },
 ];
 
 /// Outside crates that belong to one layer only: (dependency, the only level that may use it).
 const CONFINED: &[(&str, u8)] = &[
-    ("eframe", 5),
-    ("slint", 5),
-    ("slint-build", 5),
-    ("egui", 5),
-    ("rfd", 5),
-    ("clipboard-win", 5),
-    ("windows-sys", 5),
-    ("winit", 5),
-    ("wgpu", 5),
-    ("glow", 5),
+    ("eframe", 6),
+    ("slint", 6),
+    ("slint-build", 6),
+    ("egui", 6),
+    ("rfd", 6),
+    ("clipboard-win", 6),
+    ("windows-sys", 6),
+    ("winit", 6),
+    ("wgpu", 6),
+    ("glow", 6),
     ("pdfium-render", 3),
-    ("winresource", 5),
+    ("winresource", 6),
     ("image", 1),
 ];
 

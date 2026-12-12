@@ -5,11 +5,11 @@
 
 use std::collections::BTreeSet;
 
-use pdftouch_app::view::{
-    self, Handle, Modifiers, Objects, Point, Rect, ResizeCursor, Scale, view_matrix,
-};
 use pdftouch_core::kinds::Kind;
 use pdftouch_core::matrix::Matrix;
+use pdftouch_ui::view::{
+    self, Handle, Modifiers, Objects, Point, Rect, ResizeCursor, Scale, view_matrix,
+};
 
 /// A page of this height at zoom 1, y flipped the way PDFium draws.
 fn flipped(height: f64) -> Matrix {
@@ -328,8 +328,8 @@ fn zoom_stays_in_range_and_fit_picks_the_smaller_ratio() {
 #[test]
 fn a_document_first_shown_fits_the_whole_page_as_in_python() {
     assert_eq!(
-        pdftouch_app::view::Fit::OPENING,
-        pdftouch_app::view::Fit::Page
+        pdftouch_ui::view::Fit::OPENING,
+        pdftouch_ui::view::Fit::Page
     );
-    assert_eq!(pdftouch_app::view::Fit::OPENING.label(), "Fit Page");
+    assert_eq!(pdftouch_ui::view::Fit::OPENING.label(), "Fit Page");
 }
