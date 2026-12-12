@@ -98,7 +98,7 @@ Sonunda `pdftouch-app/src`'te yalnızca `main.rs`, `lib.rs`, `slintapp.rs`, `sli
 Bitti: W0a-1 ile aynı ölçütler.
 
 ### W0b-1 — Win32 pencere + gerçek menü + kısayollar
-**Durum: alındı**
+**Durum: boş**
 Yeni crate `crates/pdftouch-win` (L4, bin `pdftouch-w`, dış bağımlılık yalnızca `windows-sys`).
 Ana pencere (`RegisterClassExW`, `CreateWindowExW`, mesaj döngüsü). Menü çubuğu
 `pdftouch_ui::menu` listesinden (`CreateMenu`, alt menü, ayraç, `etiket\tKısayol`,
@@ -232,4 +232,5 @@ Kod yazma (küçük düzeltme dışında). Slint programındaki her menü komutu
 
 ## 4. Takıldı
 
-(boş)
+- W0b-1: `cargo check -p pdftouch-win`, `crates/pdftouch-ui/src/sysclip.rs:232`'de `clipboard-win/std` kapalı olduğu için derlenemiyor.
+- Gerekli düzeltme `crates/pdftouch-ui/Cargo.toml`'da; bu dosya W0b-1'in izinli dosya listesinde değil.
