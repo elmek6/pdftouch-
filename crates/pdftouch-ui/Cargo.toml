@@ -16,7 +16,7 @@ pdftouch-pdfium = { path = "../pdftouch-pdfium" }
 pdftouch-print = { path = "../pdftouch-print" }
 pdftouch-settings = { path = "../pdftouch-settings" }
 png = { version = "0.18", default-features = false }
-clipboard-win = "5"
+clipboard-win = { version = "5", features = ["std"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", default-features = false, features = [

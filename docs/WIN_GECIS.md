@@ -234,3 +234,4 @@ Kod yazma (küçük düzeltme dışında). Slint programındaki her menü komutu
 
 - W0b-1: `cargo check -p pdftouch-win`, `crates/pdftouch-ui/src/sysclip.rs:232`'de `clipboard-win/std` kapalı olduğu için derlenemiyor.
 - Gerekli düzeltme `crates/pdftouch-ui/Cargo.toml`'da; bu dosya W0b-1'in izinli dosya listesinde değil.
+  - Çözüldü (WIN-denetim): `clipboard-win` için `features = ["std"]` eklendi; `cargo check -p pdftouch-ui` temiz.
