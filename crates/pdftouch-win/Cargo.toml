@@ -1,0 +1,24 @@
+[package]
+name = "pdftouch-win"
+description = "Native Win32 front end"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "pdftouch-w"
+path = "src/main.rs"
+
+[dependencies]
+pdftouch-ui = { path = "../pdftouch-ui" }
+windows-sys = { version = "0.61", default-features = false, features = [
+    "Win32_Foundation",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[lints]
+workspace = true

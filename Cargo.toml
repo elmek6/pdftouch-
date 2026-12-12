@@ -8,6 +8,7 @@ members = [
     "crates/pdftouch-settings",
     "crates/pdftouch-ui",
     "crates/pdftouch-app",
+    "crates/pdftouch-win",
     "crates/pdftouch-mcp",
 ]
 resolver = "3"

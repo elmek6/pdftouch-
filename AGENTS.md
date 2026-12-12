@@ -47,14 +47,15 @@ eklemek kullanıcı kararıdır ve ekleyen kişi test dosyasındaki katman tablo
 | L3.5 | `pdftouch-mcp` | MCP sunucusu (stdio JSON-RPC, `--live` köprüsü); Slint/rfd/winit bilmez | `serde`, `serde_json`, `sha2` (yalnızca bu crate), `png` |
 | L3.8 | `pdftouch-ui` | pencere kütüphanesinden bağımsız arayüz mantığı | `pdftouch-core`, `pdftouch-settings`, `pdftouch-pdf`, `pdftouch-doc`, `pdftouch-pdfium`, `pdftouch-print`, `pdftouch-mcp`, `png`, `clipboard-win`, `windows-sys` |
 | L4 | `pdftouch-app` | Slint arayüzü; canlı kipte `pdftouch-mcp` sunucusunu çalıştırır | `pdftouch-ui`, `slint` (+ `slint-build`), `rfd`, `windows-sys`, `png`, `winresource` (yalnızca build.rs: exe ikonu) |
+| L4 | `pdftouch-win` | Win32 menü ve pencere (Slint'ten bağımsız) | `pdftouch-ui`, `windows-sys` |
 
 Kurallar:
 - **Arayüz kütüphanesi (`slint`, `winit`, `rfd`; eskiden `eframe`/`egui`) yalnızca L4'te.**
   Aşağıda hiçbir şey çizim kütüphanesi bilmez; arayüzü değiştirmek (egui → Slint gibi) L4'ü
   değiştirmek demektir, çekirdeğe dokunmaz.
 - `pdfium-render` yalnızca `pdftouch-pdfium`'da. `pdftouch-core` **sıfır bağımlılıkta** kalır.
-- `pdftouch-ui`, `action`, `menu`, `view` gibi modülleri Slint bilmeden penceresiz test eder;
-  L4'te yalnızca `slintapp.rs` + `ui/main.slint` Slint bilir.
+- `pdftouch-ui`, `action`, `menu`, `view` gibi modülleri pencere kütüphanesinden bağımsız penceresiz test eder;
+  Slint L4'te `slintapp.rs` + `ui/main.slint` ile, Win32 ise `pdftouch-win` içinde kullanılır.
 - **Her şey bir komut:** kullanıcıya görünen her davranış `Action` verisidir (etiket,
   ipucu, tuşlar, ikon, `Availability`). Menü, araç çubuğu, kısayol ve Help > Shortcuts
   aynı listeden okunur; birbirinden sapamaz. Programatik çağrı hiçbir zaman diyalog açmaz.
