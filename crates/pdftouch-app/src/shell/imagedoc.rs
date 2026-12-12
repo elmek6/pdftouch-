@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use pdftouch_core::insert::{self, Placement, Point, image_dpi};
 use pdftouch_doc::Document;
 use pdftouch_pdf::pages::BlankPage;
-use pdftouch_pdf::{ImageData, load_image};
+use pdftouch_pdf::{ImageData, LoadedImage, load_image};
 
 use super::{OpenDoc, Outcome, Shell, said};
 use crate::render::Render;
@@ -46,6 +46,28 @@ impl ImageFormat {
             Self::Png => "PNG",
         }
     }
+}
+
+/// The name a new picture from the clipboard goes by.
+const CLIPBOARD_IMAGE: &str = "Clipboard image.png";
+
+/// The name a new, empty picture goes by.
+const EMPTY_IMAGE: &str = "Untitled image.png";
+
+/// What File > New makes a picture document of.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NewPicture {
+    /// The picture that was on the clipboard, with the resolution to give it.
+    Clipboard(LoadedImage, f64),
+    /// An empty white picture.
+    Empty {
+        /// Pixels across.
+        width: u32,
+        /// Pixels down.
+        height: u32,
+        /// Pixels to the inch.
+        dpi: f64,
+    },
 }
 
 /// What a picture document was made from.
@@ -197,17 +219,15 @@ impl Shell {
         ))
     }
 
-    /// Open a picture file as a document, or show it when it is open already.
-    pub fn open_image(&mut self, path: &Path) -> Outcome {
-        let size = std::fs::metadata(path)
-            .map_err(|error| format!("{}: {error}", path.display()))?
-            .len();
-        if size > MAX_FILE {
-            return Err(format!("{}: the file is too large.", path.display()));
-        }
-        let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
-        let image = load_image(&bytes).map_err(|error| format!("{}: {error}", path.display()))?;
-
+    /// Make a document of a decoded picture (one page the size of the picture, with the picture
+    /// on it) and show it. `path` is the name it goes by; `unsaved` makes it count as new work.
+    /// Gives the name, the pixels across and down, and the resolution.
+    fn add_picture(
+        &mut self,
+        image: &LoadedImage,
+        path: &Path,
+        unsaved: bool,
+    ) -> Result<(String, u32, u32, (f64, f64)), String> {
         // the page is the picture as it is seen, at its own resolution
         let dpi = image_dpi(image.dpi);
         let (pixels_w, pixels_h) = if image.orientation.swaps_sides() {
@@ -236,7 +256,7 @@ impl Shell {
             Render::Blind,
         )
         .map_err(said)?;
-        let handle = document.file().embed_image(&image).map_err(said)?;
+        let handle = document.file().embed_image(image).map_err(said)?;
         let seen = Placement {
             origin: Point::new(0.0, 0.0),
             right: Point::new(1.0, 0.0),
@@ -264,10 +284,67 @@ impl Shell {
             height: pixels_h,
             dpi,
         };
-        let name = source.name();
         let mut open = OpenDoc::start(document);
         open.image = Some(source);
+        let name = open
+            .image
+            .as_ref()
+            .map(ImageSource::name)
+            .unwrap_or_default();
+        if unsaved {
+            open.document.mark_unsaved();
+        }
         self.add(open);
+        Ok((name, pixels_w, pixels_h, dpi))
+    }
+
+    /// File > New, an image: the picture from the clipboard, or an empty white one of
+    /// `width` × `height` pixels, at `dpi`. It counts as unsaved.
+    pub fn new_image(&mut self, picture: NewPicture) -> Outcome {
+        let (image, name) = match picture {
+            NewPicture::Clipboard(mut image, dpi) => {
+                image.dpi = Some((dpi, dpi));
+                (image, CLIPBOARD_IMAGE)
+            }
+            NewPicture::Empty { width, height, dpi } => {
+                let samples = u64::from(width) * u64::from(height);
+                if width == 0 || height == 0 || samples > pdftouch_pdf::image::MAX_PIXELS {
+                    return Err("The image is too large.".to_owned());
+                }
+                let samples = usize::try_from(samples).map_err(|_| "The image is too large.")?;
+                let image = LoadedImage {
+                    width,
+                    height,
+                    dpi: Some((dpi, dpi)),
+                    orientation: pdftouch_core::imagefile::Orientation::Normal,
+                    data: ImageData::Raw {
+                        gray: true,
+                        pixels: vec![255; samples],
+                        alpha: None,
+                    },
+                };
+                (image, EMPTY_IMAGE)
+            }
+        };
+        let (name, pixels_w, pixels_h, dpi) = self.add_picture(&image, Path::new(name), true)?;
+        Ok(format!(
+            "{name}: {pixels_w} × {pixels_h} pixels at {:.0} dpi. Use Save to give it a file name.",
+            dpi.0
+        ))
+    }
+
+    /// Open a picture file as a document, or show it when it is open already.
+    pub fn open_image(&mut self, path: &Path) -> Outcome {
+        let size = std::fs::metadata(path)
+            .map_err(|error| format!("{}: {error}", path.display()))?
+            .len();
+        if size > MAX_FILE {
+            return Err(format!("{}: the file is too large.", path.display()));
+        }
+        let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
+        let image = load_image(&bytes).map_err(|error| format!("{}: {error}", path.display()))?;
+
+        let (name, pixels_w, pixels_h, dpi) = self.add_picture(&image, path, false)?;
         self.remember(path);
         Ok(format!(
             "{name} opened: {pixels_w} × {pixels_h} pixels at {:.0} dpi.",

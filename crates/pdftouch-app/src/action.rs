@@ -477,7 +477,7 @@ impl Action {
     /// The label of every action but [`Action::Filter`], whose label is its kind's.
     fn plain_label(self) -> &'static str {
         match self {
-            Self::New => "New",
+            Self::New => "New…",
             Self::Open => "Open…",
             Self::ClearRecent => "Clear Recent Files",
             Self::Close => "Close",
@@ -589,7 +589,7 @@ impl Action {
     /// The line shown while the mouse rests on the entry.
     pub fn tip(self) -> String {
         match self {
-            Self::New => "A new, empty A4 document".to_owned(),
+            Self::New => "New PDF page or image".to_owned(),
             Self::Open => "Open a PDF file".to_owned(),
             Self::Save => "Write the document back to its file".to_owned(),
             Self::SaveAs => "Write the document to another file".to_owned(),

@@ -124,7 +124,7 @@ fn a_shortcut_press_finds_its_command_and_a_text_box_keeps_the_keys_it_needs() {
 
     // with a window open no command's keys are looked at; typing keeps the selection keys
     let mut ctl = Controller::new(Store::in_memory());
-    ctl.perform(Action::New);
+    ctl.new_blank();
     assert!(ctl.shortcut_wanted(Action::Save, true));
     assert!(!ctl.shortcut_wanted(Action::DeleteObject, true));
     ctl.perform(Action::About);

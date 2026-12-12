@@ -97,7 +97,7 @@ fn a_document_made_by_the_assistant_is_a_tab_of_the_window() {
 fn the_user_and_the_assistant_share_one_undo_stack() {
     pdfium!();
     let (mut ctl, mut live, _) = live("undo");
-    ctl.perform(Action::New);
+    ctl.new_blank();
     let doc = ctl
         .shell
         .current()
@@ -167,7 +167,7 @@ fn the_user_and_the_assistant_share_one_undo_stack() {
 fn a_write_waits_for_the_user_and_allow_writes() {
     pdfium!();
     let (mut ctl, mut live, root) = live("allow");
-    ctl.perform(Action::New);
+    ctl.new_blank();
     let doc = ctl
         .shell
         .current()
@@ -226,7 +226,7 @@ fn a_write_waits_for_the_user_and_allow_writes() {
 fn a_write_the_user_denies_is_denied_by_user() {
     pdfium!();
     let (mut ctl, mut live, root) = live("deny");
-    ctl.perform(Action::New);
+    ctl.new_blank();
     let doc = ctl
         .shell
         .current()
@@ -260,7 +260,7 @@ fn a_write_the_user_denies_is_denied_by_user() {
 fn a_parked_wait_is_answered_when_the_user_allows() {
     pdfium!();
     let (mut ctl, mut live, root) = live("wait");
-    ctl.perform(Action::New);
+    ctl.new_blank();
     let doc = ctl
         .shell
         .current()
@@ -288,7 +288,7 @@ fn a_parked_wait_is_answered_when_the_user_allows() {
 fn a_cancelled_write_closes_its_question() {
     pdfium!();
     let (mut ctl, mut live, _) = live("cancel");
-    ctl.perform(Action::New);
+    ctl.new_blank();
     let doc = ctl
         .shell
         .current()
@@ -320,7 +320,7 @@ fn run_action_runs_a_command_and_refuses_windows_and_files() {
         &call(1, "run_action", r#"{"action":"zoom_in"}"#),
     );
     assert!(reply.contains("unavailable"), "{reply}");
-    ctl.perform(Action::New);
+    ctl.new_blank();
     let zoom = ctl.shell.zoom();
     let reply = ask(
         &mut ctl,

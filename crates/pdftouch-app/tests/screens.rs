@@ -122,6 +122,7 @@ fn the_window_is_drawn_without_a_screen() {
         (Action::Settings, "Settings"),
         (Action::Shortcuts, "Shortcuts"),
         (Action::About, "About"),
+        (Action::New, "New"),
         (Action::GoToPage, "GoToPage"),
         (Action::InsertPage, "InsertPage"),
         (Action::DeletePages, "DeletePages"),

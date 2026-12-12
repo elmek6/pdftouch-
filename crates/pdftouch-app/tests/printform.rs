@@ -11,7 +11,7 @@ use pdftouch_app::store::Store;
 
 fn print_window() -> (Controller, Previews) {
     let mut ctl = Controller::new(Store::in_memory());
-    ctl.perform(Action::New);
+    ctl.new_blank();
     ctl.perform(Action::Print);
     (ctl, Previews::new())
 }

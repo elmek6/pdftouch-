@@ -48,6 +48,22 @@ impl Shell {
         self.add_clip_image(found)
     }
 
+    /// The picture on the clipboard, decoded, when there is one that can be read (File > New
+    /// offers it as the first choice).
+    pub fn clipboard_picture(&mut self) -> Option<LoadedImage> {
+        match self.clipboard.image()? {
+            ClipImage::Png(bytes) => load_image(&bytes).ok(),
+            ClipImage::Dib(bytes) => load_dib(&bytes).ok(),
+            ClipImage::File(path) => {
+                let small = std::fs::metadata(&path).ok()?.len() <= MAX_FILE;
+                small
+                    .then(|| std::fs::read(&path).ok())
+                    .flatten()
+                    .and_then(|bytes| load_image(&bytes).ok())
+            }
+        }
+    }
+
     /// Add a picture that came off the clipboard.
     pub(super) fn add_clip_image(&mut self, found: ClipImage) -> Outcome {
         let image = match found {

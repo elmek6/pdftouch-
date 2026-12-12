@@ -844,6 +844,12 @@ impl<V: Viewer> Document<V> {
         self.dirty = false;
     }
 
+    /// Count the document as having changes that are not saved (a new document made of a
+    /// picture, which has no file yet).
+    pub fn mark_unsaved(&mut self) {
+        self.dirty = true;
+    }
+
     // ------------------------------------------------------------------ bookkeeping
 
     /// Tell the renderer, bump the counters and mark the document changed.

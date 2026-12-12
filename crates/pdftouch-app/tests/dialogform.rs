@@ -6,6 +6,7 @@ use pdftouch_app::controller::{CloseTarget, Controller, Dialog};
 use pdftouch_app::dialogform::{
     Event, Id, Kind, Previews, color_of_hex, form_of, handle, hex_of, number_of, wrap_text,
 };
+use pdftouch_app::newdialog::NewDocument;
 use pdftouch_app::pagedialog::{Choice, PageKind};
 use pdftouch_app::store::Store;
 use pdftouch_app::tabs::TabsLayout;
@@ -140,7 +141,7 @@ fn the_colour_window_takes_a_hex_number_or_a_preset() {
 fn add_text_asks_for_text_before_it_can_insert() {
     let mut ctl = controller();
     let mut previews = Previews::new();
-    ctl.perform(Action::New);
+    ctl.new_blank();
     ctl.open_add_text(pdftouch_core::insert::Point::new(100.0, 700.0));
     let form = form_of(&mut ctl, &mut previews).expect("a form");
     assert_eq!(form.title, "Add Text");
@@ -166,7 +167,7 @@ fn add_text_asks_for_text_before_it_can_insert() {
 fn a_page_window_keeps_what_is_typed_and_refuses_inside_the_window() {
     let mut ctl = controller();
     let mut previews = Previews::new();
-    ctl.perform(Action::New);
+    ctl.new_blank();
     ctl.open_page_dialog(PageKind::Delete);
     let form = form_of(&mut ctl, &mut previews).expect("a form");
     assert_eq!(form.title, "Delete Pages");
@@ -190,7 +191,7 @@ fn a_page_window_keeps_what_is_typed_and_refuses_inside_the_window() {
 #[test]
 fn a_move_window_keeps_the_number_within_the_document() {
     let mut ctl = controller();
-    ctl.perform(Action::New);
+    ctl.new_blank();
     ctl.open_page_dialog(PageKind::Move);
     handle(&mut ctl, Event::Text(Id::Target, "99".to_owned()));
     match &ctl.dialog {
@@ -202,7 +203,7 @@ fn a_move_window_keeps_the_number_within_the_document() {
 #[test]
 fn box_numbers_stay_in_their_range_and_a_bad_number_is_ignored() {
     let mut ctl = controller();
-    ctl.perform(Action::New);
+    ctl.new_blank();
     ctl.open_page_dialog(PageKind::Layout);
     handle(&mut ctl, Event::Text(Id::MediaBox(2), "0".to_owned()));
     handle(&mut ctl, Event::Text(Id::MediaBox(0), "oops".to_owned()));
@@ -252,6 +253,92 @@ fn shortcuts_is_pythons_table_with_the_information_sign() {
     assert!(form.fields[0].text.contains('\n'));
     handle(&mut ctl, Event::Select(Id::Text, 0));
     assert!(matches!(ctl.dialog, Some(Dialog::Shortcuts)));
+    handle(&mut ctl, Event::Cancel);
+    assert!(ctl.dialog.is_none());
+}
+
+#[test]
+fn new_asks_before_it_makes_a_document_and_lists_pdf_and_image() {
+    let mut ctl = controller();
+    let mut previews = Previews::new();
+    ctl.perform(Action::New);
+    assert!(matches!(ctl.dialog, Some(Dialog::New(_))));
+    assert!(ctl.shell.docs().is_empty(), "nothing is made before Create");
+    // no clipboard picture is known here: start from the window as it opens without one
+    ctl.dialog = Some(Dialog::New(Box::new(NewDocument::new(None))));
+    let form = form_of(&mut ctl, &mut previews).expect("a form");
+    assert_eq!(form.title, "New");
+    assert_eq!(form.ok, "Create");
+    let width = form
+        .fields
+        .iter()
+        .find(|field| field.id == Id::PaperWidth)
+        .expect("a width");
+    assert_eq!(width.text, "210");
+    assert!(!width.enabled, "A4 is a standard size");
+    // Landscape swaps the sides, Custom frees them
+    handle(&mut ctl, Event::Select(Id::Orientation, 1));
+    handle(&mut ctl, Event::Select(Id::Paper, 6));
+    handle(&mut ctl, Event::Text(Id::PaperWidth, "100".to_owned()));
+    handle(&mut ctl, Event::Text(Id::PaperHeight, "0".to_owned()));
+    match &ctl.dialog {
+        Some(Dialog::New(window)) => {
+            assert!(window.custom());
+            assert_eq!(window.width_mm, 100.0);
+            assert_eq!(window.height_mm, 1.0, "a side is at least 1 mm");
+        }
+        _ => panic!("the window is open"),
+    }
+    handle(&mut ctl, Event::Ok);
+    assert!(ctl.dialog.is_none());
+    let open = ctl.shell.current().expect("a document");
+    assert!(open.document.dirty());
+    assert!(open.image.is_none());
+}
+
+#[test]
+fn new_image_makes_an_empty_picture_document_of_the_size_asked() {
+    let mut ctl = controller();
+    let mut previews = Previews::new();
+    ctl.dialog = Some(Dialog::New(Box::new(NewDocument::new(None))));
+    handle(&mut ctl, Event::Select(Id::NewImage, 0));
+    handle(&mut ctl, Event::Text(Id::PixelsWide, "600".to_owned()));
+    handle(&mut ctl, Event::Text(Id::PixelsHigh, "300".to_owned()));
+    handle(&mut ctl, Event::Text(Id::Resolution, "150".to_owned()));
+    let form = form_of(&mut ctl, &mut previews).expect("a form");
+    assert!(
+        form.fields
+            .iter()
+            .any(|field| field.text == "= 101.6 × 50.8 mm")
+    );
+    assert!(
+        form.fields
+            .iter()
+            .find(|field| field.id == Id::PaperWidth)
+            .is_some_and(|field| !field.enabled)
+    );
+    handle(&mut ctl, Event::Ok);
+    assert!(ctl.dialog.is_none());
+    let open = ctl.shell.current().expect("a document");
+    let image = open.image.as_ref().expect("a picture document");
+    assert_eq!((image.width, image.height), (600, 300));
+    assert_eq!(image.dpi.0, 150.0);
+    assert!(open.document.dirty(), "a new picture is unsaved work");
+}
+
+#[test]
+fn new_image_refuses_a_picture_that_is_too_large_inside_the_window() {
+    let mut ctl = controller();
+    ctl.dialog = Some(Dialog::New(Box::new(NewDocument::new(None))));
+    handle(&mut ctl, Event::Select(Id::NewImage, 0));
+    handle(&mut ctl, Event::Text(Id::PixelsWide, "30000".to_owned()));
+    handle(&mut ctl, Event::Text(Id::PixelsHigh, "30000".to_owned()));
+    handle(&mut ctl, Event::Ok);
+    assert!(
+        matches!(ctl.dialog, Some(Dialog::New(_))),
+        "the window stays"
+    );
+    assert!(ctl.shell.docs().is_empty());
     handle(&mut ctl, Event::Cancel);
     assert!(ctl.dialog.is_none());
 }

@@ -33,6 +33,7 @@ pub mod keymap;
 pub mod live;
 pub mod marks;
 pub mod menu;
+pub mod newdialog;
 pub mod pagedialog;
 pub mod panelstate;
 pub mod password;

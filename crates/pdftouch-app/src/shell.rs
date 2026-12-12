@@ -38,7 +38,7 @@ mod tools;
 use clip::Held;
 pub use clip::Pasted;
 pub use find::{Find, Hit, MAX_TOTAL_HITS, Mode};
-pub use imagedoc::{ImageFormat, ImageSource, is_image_file};
+pub use imagedoc::{ImageFormat, ImageSource, NewPicture, is_image_file};
 pub use lend::LiveDocs;
 pub use objects::{ObjectEdit, ObjectInfo};
 pub use pages::{BoxLayout, Position, Scope, SourceFile};
@@ -286,8 +286,19 @@ impl Shell {
 
     /// Show a new, empty document of this page size.
     pub fn new_document(&mut self, size: PageSize) -> Outcome {
-        let mut document =
-            Document::new_with(&self.workspace, size, Render::Blind).map_err(said)?;
+        let (width, height) = size.size();
+        self.new_sized(width, height)
+    }
+
+    /// Show a new, empty document of one page, `width` × `height` points.
+    pub fn new_sized(&mut self, width: f64, height: f64) -> Outcome {
+        let mut document = Document::blank_with(
+            &self.workspace,
+            pdftouch_pdf::pages::BlankPage::of_size(width, height),
+            Render::Blind,
+        )
+        .map_err(said)?;
+        document.mark_unsaved();
         let data = document.to_bytes().map_err(said)?;
         *document.viewer_mut() = Render::of(&data, "");
         self.add(OpenDoc::start(document));

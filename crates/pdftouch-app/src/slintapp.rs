@@ -1297,7 +1297,7 @@ fn form_field(field: &dialogform::Field) -> FormField {
         hint: field.hint.clone().into(),
         suffix: field.suffix.clone().into(),
         options: ModelRc::new(VecModel::from(options)),
-        selected: i32::try_from(field.selected).unwrap_or(0),
+        selected: i32::try_from(field.selected).unwrap_or(-1),
         checked: field.checked,
         color: slint::Color::from_rgb_u8(field.color[0], field.color[1], field.color[2]),
         enabled: field.enabled,

@@ -13,6 +13,7 @@ use crate::controller::{
     AddText, AddTextAnswer, Controller, Dialog, EditObjectState, ICON_LICENSE, SHORTCUT_ROWS,
     WINDOW_TITLE,
 };
+use crate::newdialog::{self, NewDocument, NewKind};
 use crate::pagedialog::{BoxFields, Choice, PageDialog, PageKind, degrees_text};
 use crate::password::Step;
 use crate::printjob::Raster;
@@ -120,6 +121,24 @@ pub enum Id {
     Sheet,
     /// A progress bar.
     Progress,
+    /// New: the dot before "PDF document".
+    NewPdf,
+    /// New: the dot before "Image".
+    NewImage,
+    /// New: the list of page sizes.
+    Paper,
+    /// New: the page's width in mm.
+    PaperWidth,
+    /// New: the page's height in mm.
+    PaperHeight,
+    /// New: portrait or landscape.
+    Orientation,
+    /// New: the clipboard's picture or an empty one.
+    Source,
+    /// New: the empty picture's pixels across.
+    PixelsWide,
+    /// New: the empty picture's pixels down.
+    PixelsHigh,
 }
 
 /// What a field is.
@@ -867,6 +886,11 @@ fn unwrapped_form(ctl: &mut Controller, previews: &mut Previews) -> Option<Form>
             ctl.dialog = Some(Dialog::EditObject(state));
             Some(form)
         }
+        Dialog::New(window) => {
+            let form = new_form(&window);
+            ctl.dialog = Some(Dialog::New(window));
+            Some(form)
+        }
         Dialog::Page(dialog) => {
             let form = page_form(&dialog, ctl, previews);
             ctl.dialog = Some(Dialog::Page(dialog));
@@ -881,6 +905,166 @@ fn unwrapped_form(ctl: &mut Controller, previews: &mut Previews) -> Option<Form>
             ctl.dialog = Some(other);
             None
         }
+    }
+}
+
+/// File > New, as Python's window: PDF document with its page size, Image with its source.
+fn new_form(window: &NewDocument) -> Form {
+    let pdf = window.kind == NewKind::Pdf;
+    let image = !pdf;
+    let dot = |id: Id, label: &str, on: bool| {
+        Field::radio(id, "", vec![label.to_owned()], usize::from(!on))
+    };
+    let mut sizes: Vec<String> = newdialog::SIZES
+        .iter()
+        .map(|size| size.label().to_owned())
+        .collect();
+    sizes.push(newdialog::CUSTOM.to_owned());
+    let side = |id: Id, label: &str, value: f64| Field {
+        enabled: pdf && window.custom(),
+        ..Field::number(id, label, value, "mm").spin(
+            newdialog::MM_RANGE.0,
+            newdialog::MM_RANGE.1,
+            0.1,
+        )
+    };
+    let mut fields = vec![
+        dot(Id::NewPdf, "PDF document", pdf),
+        Field::group("Page Size"),
+        Field {
+            enabled: pdf,
+            narrow: true,
+            ..Field::choice(Id::Paper, "Size:", sizes, window.size)
+        },
+        side(Id::PaperWidth, "Width:", window.width_mm),
+        side(Id::PaperHeight, "Height:", window.height_mm),
+        Field {
+            enabled: pdf,
+            ..Field::radio(
+                Id::Orientation,
+                "",
+                vec!["Portrait".to_owned(), "Landscape".to_owned()],
+                usize::from(window.landscape),
+            )
+        },
+        Field::group(""),
+        dot(Id::NewImage, "Image", image),
+        Field::group("Source"),
+    ];
+    let empty = !(window.clip.is_some() && window.from_clip);
+    let mut sources = Vec::new();
+    match &window.clip {
+        Some(_) => {
+            let (w, h) = window.pixels();
+            let (w, h) = if window.from_clip {
+                (w, h)
+            } else {
+                clip_pixels(window)
+            };
+            sources.push(format!("From the clipboard: {w} × {h} pixels"));
+        }
+        None => fields.push(Field::note("From the clipboard (no image copied)")),
+    }
+    sources.push("Empty (white)".to_owned());
+    fields.push(Field {
+        enabled: image,
+        ..Field::radio(
+            Id::Source,
+            "",
+            sources,
+            usize::from(window.clip.is_some() && empty),
+        )
+    });
+    let pixels = |id: Id, label: &str, value: u32, suffix: &str| Field {
+        enabled: image && empty,
+        ..Field::number(id, label, f64::from(value), suffix).spin(
+            f64::from(newdialog::PIXEL_RANGE.0),
+            f64::from(newdialog::PIXEL_RANGE.1),
+            1.0,
+        )
+    };
+    fields.push(pixels(Id::PixelsWide, "Pixels:", window.pixels_w, "×"));
+    fields.push(pixels(Id::PixelsHigh, "", window.pixels_h, "").beside());
+    fields.push(Field {
+        enabled: image,
+        ..Field::number(Id::Resolution, "Resolution:", window.dpi, "dpi").spin(
+            newdialog::DPI_RANGE.0,
+            newdialog::DPI_RANGE.1,
+            1.0,
+        )
+    });
+    let (w, h) = window.paper_mm();
+    fields.push(Field::note(format!("= {w:.1} × {h:.1} mm")));
+    if let Some(problem) = &window.error {
+        fields.push(Field::error(problem.clone()));
+    }
+    Form {
+        title: "New".to_owned(),
+        fields,
+        side: Vec::new(),
+        ok: "Create".to_owned(),
+        ok_enabled: true,
+        close: false,
+        width: 400.0,
+    }
+}
+
+/// The pixels of the clipboard's picture, whichever source is chosen.
+fn clip_pixels(window: &NewDocument) -> (u32, u32) {
+    NewDocument {
+        from_clip: true,
+        ..window.clone()
+    }
+    .pixels()
+}
+
+/// What the New window does with what was done in its form.
+fn new_event(window: &mut NewDocument, event: Event) {
+    let number = |text: &str| number_of(text);
+    match event {
+        Event::Select(Id::NewPdf, _) => window.kind = NewKind::Pdf,
+        Event::Select(Id::NewImage, _) => window.kind = NewKind::Image,
+        Event::Select(Id::Paper, at) => {
+            window.size = at.min(newdialog::SIZES.len());
+            window.size_chosen();
+        }
+        Event::Select(Id::Orientation, at) => {
+            window.landscape = at == 1;
+            window.size_chosen();
+        }
+        Event::Select(Id::Source, at) => {
+            window.from_clip = window.clip.is_some() && at == 0;
+            window.kind = NewKind::Image;
+        }
+        Event::Text(id @ (Id::PaperWidth | Id::PaperHeight), text) => {
+            if let Some(value) = number(&text) {
+                let value = value.clamp(newdialog::MM_RANGE.0, newdialog::MM_RANGE.1);
+                if id == Id::PaperWidth {
+                    window.width_mm = value;
+                } else {
+                    window.height_mm = value;
+                }
+            }
+        }
+        Event::Text(id @ (Id::PixelsWide | Id::PixelsHigh), text) => {
+            if let Some(value) = number(&text) {
+                let (low, high) = newdialog::PIXEL_RANGE;
+                let value = value.round().clamp(f64::from(low), f64::from(high)) as u32;
+                if id == Id::PixelsWide {
+                    window.pixels_w = value;
+                } else {
+                    window.pixels_h = value;
+                }
+            }
+        }
+        Event::Text(Id::Resolution, text) => {
+            if let Some(value) = number(&text) {
+                window.dpi = value
+                    .round()
+                    .clamp(newdialog::DPI_RANGE.0, newdialog::DPI_RANGE.1);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -1366,6 +1550,18 @@ pub fn handle(ctl: &mut Controller, event: Event) {
             }
             ctl.dialog = Some(Dialog::EditObject(state));
         }
+        Dialog::New(mut window) => match event {
+            Event::Ok => {
+                if !window.create(&mut ctl.shell) {
+                    ctl.dialog = Some(Dialog::New(window));
+                }
+            }
+            Event::Cancel => {}
+            other => {
+                new_event(&mut window, other);
+                ctl.dialog = Some(Dialog::New(window));
+            }
+        },
         Dialog::Page(mut dialog) => {
             let done = match event {
                 Event::Ok => dialog.apply(&mut ctl.shell),

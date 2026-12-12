@@ -26,7 +26,7 @@ fn with_nothing_open_only_the_opening_commands_are_ready() {
 #[test]
 fn a_new_document_opens_and_editing_waits_for_the_edit_mode() {
     let mut ctl = controller();
-    ctl.perform(Action::New);
+    ctl.new_blank();
     assert_eq!(ctl.shell.docs().len(), 1);
     assert!(ctl.enabled(Action::Save));
     // the window opens for reading, so editing commands are greyed out
@@ -75,7 +75,7 @@ fn the_look_changes_once_and_says_so() {
 #[test]
 fn closing_a_changed_document_asks_and_discarding_closes_it() {
     let mut ctl = controller();
-    ctl.perform(Action::New);
+    ctl.new_blank();
     ctl.perform(Action::Close);
     assert!(matches!(
         ctl.dialog,
@@ -104,7 +104,7 @@ fn the_window_closes_at_once_when_nothing_is_unsaved() {
 #[test]
 fn the_window_asks_before_it_closes_over_unsaved_changes() {
     let mut ctl = controller();
-    ctl.perform(Action::New);
+    ctl.new_blank();
     assert!(ctl.close_requested(), "the close is held back");
     assert!(!ctl.allow_close);
     assert!(matches!(
@@ -179,7 +179,7 @@ fn the_window_size_is_kept_and_a_maximized_window_keeps_the_old_size() {
 fn the_title_is_given_again_only_when_it_changes() {
     let mut ctl = controller();
     assert_eq!(ctl.new_title(), None);
-    ctl.perform(Action::New);
+    ctl.new_blank();
     let title = ctl.new_title().expect("a document is shown now");
     assert!(title.contains("Untitled"));
     assert_eq!(ctl.new_title(), None);
@@ -188,7 +188,7 @@ fn the_title_is_given_again_only_when_it_changes() {
 #[test]
 fn the_page_box_goes_to_the_page_typed_or_says_what_is_allowed() {
     let mut ctl = controller();
-    ctl.perform(Action::New);
+    ctl.new_blank();
     ctl.page_box = "7".to_owned();
     ctl.submit_page_box();
     assert!(
@@ -207,7 +207,7 @@ fn the_page_box_goes_to_the_page_typed_or_says_what_is_allowed() {
 #[test]
 fn the_zoom_list_sets_the_zoom_and_names_it() {
     let mut ctl = controller();
-    ctl.perform(Action::New);
+    ctl.new_blank();
     ctl.zoom_percent(200);
     assert_eq!(ctl.zoom_label(), "200%");
 }
@@ -215,7 +215,7 @@ fn the_zoom_list_sets_the_zoom_and_names_it() {
 #[test]
 fn the_zoom_box_takes_a_percentage_or_a_fit_and_ignores_the_rest() {
     let mut ctl = controller();
-    ctl.perform(Action::New);
+    ctl.new_blank();
     assert_eq!(ctl.submit_zoom_box(" 150% "), None);
     assert_eq!(ctl.zoom_label(), "150%");
     assert_eq!(ctl.submit_zoom_box("62,5"), None);
@@ -239,7 +239,7 @@ fn the_zoom_box_takes_a_percentage_or_a_fit_and_ignores_the_rest() {
 #[test]
 fn selection_keys_stay_out_of_a_text_box_and_every_key_waits_for_a_window() {
     let mut ctl = controller();
-    ctl.perform(Action::New);
+    ctl.new_blank();
     assert!(ctl.shortcut_wanted(Action::Save, true));
     assert!(!ctl.shortcut_wanted(Action::SelectAll, true) || !ctl.enabled(Action::SelectAll));
     ctl.perform(Action::About);
@@ -252,7 +252,7 @@ fn selection_keys_stay_out_of_a_text_box_and_every_key_waits_for_a_window() {
 #[test]
 fn closing_an_unsaved_tab_asks() {
     let mut ctl = controller();
-    ctl.perform(Action::New);
+    ctl.new_blank();
     ctl.close_tab(5); // no such tab: nothing happens
     assert_eq!(ctl.shell.docs().len(), 1);
     ctl.close_tab(0);
@@ -266,7 +266,7 @@ fn closing_an_unsaved_tab_asks() {
 #[test]
 fn the_search_box_searches_and_then_steps() {
     let mut ctl = controller();
-    ctl.perform(Action::New);
+    ctl.new_blank();
     ctl.find_text = "nothing here".to_owned();
     ctl.submit_find(false);
     assert_eq!(ctl.shell.find_query(), "nothing here");
@@ -287,10 +287,10 @@ fn continuous_scrolling_is_on_at_first_and_a_switch_that_is_remembered() {
 #[test]
 fn ctrl_tab_goes_round_the_open_documents() {
     let mut ctl = controller();
-    ctl.perform(Action::New);
+    ctl.new_blank();
     assert!(!ctl.enabled(Action::NextDocument));
-    ctl.perform(Action::New);
-    ctl.perform(Action::New);
+    ctl.new_blank();
+    ctl.new_blank();
     assert!(ctl.enabled(Action::NextDocument));
     assert_eq!(ctl.shell.current_index(), Some(2));
     ctl.perform(Action::NextDocument);

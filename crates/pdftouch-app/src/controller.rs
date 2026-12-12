@@ -15,6 +15,7 @@ use pdftouch_pdfium::FindOptions;
 use pdftouch_settings::Setting;
 
 use crate::action::Action;
+use crate::newdialog::NewDocument;
 use crate::pagedialog::{PageDialog, PageKind};
 use crate::password::{PasswordDialog, Purpose};
 use crate::printdialog::PrintDialog;
@@ -93,6 +94,8 @@ pub enum Dialog {
     Shortcuts,
     /// Help > About.
     About,
+    /// File > New: a PDF page or a picture.
+    New(Box<NewDocument>),
     /// A document with unsaved changes is about to go.
     Unsaved(CloseTarget),
     /// Object > Add Text: the text, its font, size and colour.
@@ -119,6 +122,7 @@ impl Dialog {
         match self {
             Self::Shortcuts => "Shortcuts",
             Self::About => "About",
+            Self::New(_) => "New",
             Self::Unsaved(_) => "Unsaved",
             Self::AddText(_) => "AddText",
             Self::EditObject(_) => "EditObject",
@@ -695,10 +699,7 @@ impl Controller {
     /// Carry out a command.
     pub fn perform(&mut self, action: Action) {
         match action {
-            Action::New => {
-                let outcome = self.shell.new_document(PageSize::A4);
-                self.shell.report(outcome);
-            }
+            Action::New => self.open_new_dialog(),
             Action::Open => self.open_dialog(),
             Action::Close => match self.shell.current_index() {
                 Some(index)
@@ -891,6 +892,19 @@ impl Controller {
     }
 
     // ------------------------------------------------------------------ windows
+
+    /// File > New: ask for a PDF page or a picture (the clipboard's picture is offered first).
+    pub fn open_new_dialog(&mut self) {
+        let clip = self.shell.clipboard_picture();
+        self.dialog = Some(Dialog::New(Box::new(NewDocument::new(clip))));
+    }
+
+    /// A new, empty A4 document without asking anything: what a program (and a test) wants
+    /// where File > New asks the person.
+    pub fn new_blank(&mut self) {
+        let outcome = self.shell.new_document(PageSize::A4);
+        self.shell.report(outcome);
+    }
 
     /// Open one of the Document menu's page windows.
     pub fn open_page_dialog(&mut self, kind: PageKind) {
