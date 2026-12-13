@@ -148,10 +148,10 @@ süreleri. Yalnızca bu dosyayı commit et.
 ### DUR — kullanıcı kararı
 W0b-4 bitince **dur**. Kullanıcı ve yönetici bakıp "devam" derse bu satır `onaylandı` olur.
 Bu satır `onaylandı` değilse sonraki aşamaya başlama.
-**Durum: bekliyor**
+**Durum: onaylandı (2026-12-13)**
 
 ### W1a — Özellik paneli
-**Durum: boş**
+**Durum: alındı**
 Sol panel: `Property | Value` (ListView rapor görünümü), grup başlıkları (ListView gruplar),
 `panelstate` verisi. Değere çift tık / F2 → yerinde düzenleme (Edit ya da ComboBox), değişiklik
 controller'a gider. Panel ile sayfa arasında sürüklenebilir ayırıcı.
