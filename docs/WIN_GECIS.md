@@ -122,7 +122,7 @@ menüler kendiliğinden açılır, Help > About gibi bir komut tıklanınca çö
 denetimi, bkz. kural 13).
 
 ### W0b-2 — Manifest, ikon, araç çubuğu, durum çubuğu
-**Durum: boş**
+**Durum: alındı**
 `build.rs`: Per-Monitor-V2 DPI + Common Controls 6 manifesti, exe ikonu (`assets/app/pdftouch.ico`;
 `winresource` zaten projede). `InitCommonControlsEx`. Araç çubukları (`TOOLBARCLASSNAMEW`,
 32 bit `ImageList`, ikonlar `icons`'tan; ipucu = `Action` ipucu; gri = `Availability`).
