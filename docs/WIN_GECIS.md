@@ -196,13 +196,13 @@ Password, Choice, Check, Radio, Button, Pair. Olaylar `dialogform`'un `Event`'le
 Deneme: Help > Shortcuts, About, Password, Delete Pages, Unsaved (Save/Discard/Cancel).
 
 ### W3b — Üreticinin kalan türleri
-**Durum: alındı (kullanıcının avaresi; prompt docs/avare.md'de; avare commit etmez)**
+**Durum: bitti (bkz. WIN-W3b commit)** — yönetici denetimi bekliyor: Add Text, Edit Object, Page Setup, Import Pages, New; renk, spin, önizleme sürükleme
 Multiline, Color (`ChooseColorW` + hazır renkler), Picture (owner-draw, sürüklenebilir),
 Steps, Progress, sayı kutusu okları (`UPDOWN_CLASS`, `Field.spin`), yan sütun (`Form.side`).
 Deneme: Add Text, Edit Object, Page Setup, Import Pages (önizlemeli), New.
 
 ### W3c — Bütün diyalogların gözden geçirilmesi
-**Durum: boş**
+**Durum: alındı (kullanıcının avaresi; prompt sohbetten verildi; avare commit etmez)**
 Her menü komutunu sırayla aç; açılmayan/çöken diyalog kalmasın. `tests/actions.rs` ile
 `Availability` uyumu. Bulunan eksikleri düzelt ya da "Takıldı"ya yaz.
 

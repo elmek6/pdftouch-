@@ -4,8 +4,14 @@ use std::ptr::{null, null_mut};
 
 use pdftouch_ui::controller::Controller;
 use pdftouch_ui::dialogform::{self, Event as FormEvent, Form, Kind as FormKind, Previews};
+#[path = "dialogkinds.rs"]
+mod dialogkinds;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows_sys::Win32::Graphics::Gdi::{CreateFontW, DeleteObject, FW_NORMAL, HFONT};
+use windows_sys::Win32::Graphics::Gdi::{
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC,
+    CreateFontW, DIB_RGB_COLORS, DeleteDC, DeleteObject, FW_NORMAL, HDC, HFONT, RGBQUAD, SRCCOPY,
+    SelectObject, StretchDIBits,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BN_CLICKED, BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON, BS_DEFPUSHBUTTON, BS_GROUPBOX, BS_PUSHBUTTON,
     CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST, CreateWindowExW,
@@ -53,13 +59,17 @@ enum WinKind {
     Static,
     Rule,
     Edit,
+    Multiline,
     Password,
     Choice,
     Check,
     Radio,
     Button,
     Pair,
-    Unsupported,
+    Color,
+    Picture,
+    Steps,
+    Progress,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,17 +100,17 @@ fn win_kind(kind: FormKind) -> WinKind {
         FormKind::Note | FormKind::Error | FormKind::Group => WinKind::Static,
         FormKind::Rule => WinKind::Rule,
         FormKind::Text => WinKind::Edit,
+        FormKind::Multiline => WinKind::Multiline,
         FormKind::Password => WinKind::Password,
         FormKind::Choice => WinKind::Choice,
         FormKind::Check => WinKind::Check,
         FormKind::Radio => WinKind::Radio,
         FormKind::Button => WinKind::Button,
         FormKind::Pair => WinKind::Pair,
-        FormKind::Multiline
-        | FormKind::Color
-        | FormKind::Picture
-        | FormKind::Steps
-        | FormKind::Progress => WinKind::Unsupported,
+        FormKind::Color => WinKind::Color,
+        FormKind::Picture => WinKind::Picture,
+        FormKind::Steps => WinKind::Steps,
+        FormKind::Progress => WinKind::Progress,
     }
 }
 
@@ -108,8 +118,25 @@ fn layout(form: &Form, dpi: u32) -> LayoutPlan {
     let margin = scale(DIALOG_MARGIN, dpi);
     let gap = scale(DIALOG_GAP, dpi);
     let control = scale(DIALOG_CONTROL_HEIGHT, dpi);
-    let base_width = scale(form.width as i32, dpi).max(scale(260, dpi));
-    let mut y = margin;
+    let (fields_max, side_max) = if form.side.is_empty() {
+        (scale(form.width as i32, dpi).max(scale(260, dpi)), 0)
+    } else {
+        let (fields, side) = form.column_widths();
+        (
+            scale(fields as i32, dpi).max(scale(260, dpi)),
+            scale(side as i32, dpi).max(scale(220, dpi)),
+        )
+    };
+    let base_width = if form.side.is_empty() {
+        fields_max
+    } else {
+        fields_max
+            .saturating_add(side_max)
+            .saturating_add(gap)
+            .saturating_add(margin.saturating_mul(2))
+    };
+    let mut left_y = margin;
+    let mut right_y = margin;
     let mut placements = Vec::new();
     for (field_index, field) in form.fields.iter().enumerate() {
         let kind = win_kind(field.kind);
@@ -120,18 +147,76 @@ fn layout(form: &Form, dpi: u32) -> LayoutPlan {
             WinKind::Rule => gap,
             WinKind::Pair => control,
             WinKind::Radio => (field.options.len().max(1) as i32).saturating_mul(control),
+            WinKind::Multiline => scale(96, dpi),
+            WinKind::Picture => scale(
+                field
+                    .picture
+                    .as_ref()
+                    .and_then(|picture| picture.raster.as_ref())
+                    .map_or(24, |raster| raster.height as i32)
+                    .clamp(24, 500),
+                dpi,
+            ),
+            WinKind::Steps => control,
+            WinKind::Progress => scale(38, dpi),
+            WinKind::Color => scale(58, dpi),
             _ => control,
         };
         placements.push(Placement {
             x: margin,
-            y,
-            width: base_width.saturating_sub(margin.saturating_mul(2)),
+            y: left_y,
+            width: fields_max.saturating_sub(margin.saturating_mul(2)),
             height,
             field: field_index,
         });
-        y = y.saturating_add(height).saturating_add(gap);
+        left_y = left_y.saturating_add(height).saturating_add(gap);
     }
+    for (side_index, field) in form.side.iter().enumerate() {
+        let kind = win_kind(field.kind);
+        let height = match kind {
+            WinKind::Multiline => scale(96, dpi),
+            WinKind::Picture => scale(
+                field
+                    .picture
+                    .as_ref()
+                    .and_then(|picture| picture.raster.as_ref())
+                    .map_or(24, |raster| raster.height as i32)
+                    .clamp(24, 500),
+                dpi,
+            ),
+            WinKind::Progress => scale(38, dpi),
+            WinKind::Color => scale(58, dpi),
+            WinKind::Radio => (field.options.len().max(1) as i32).saturating_mul(control),
+            WinKind::Rule => gap,
+            WinKind::Static if field.kind == FormKind::Group => control + gap,
+            _ => control,
+        };
+        placements.push(Placement {
+            x: margin.saturating_add(fields_max).saturating_add(gap),
+            y: right_y,
+            width: side_max,
+            height,
+            field: form.fields.len().saturating_add(side_index),
+        });
+        right_y = right_y.saturating_add(height).saturating_add(gap);
+    }
+    let y = left_y.max(right_y);
+    let (column_width, column_height) = if form.side.is_empty() {
+        (base_width, y)
+    } else {
+        dialogkinds::two_column_layout(
+            fields_max,
+            side_max,
+            form.fields.len(),
+            form.side.len(),
+            margin,
+            gap,
+            control,
+        )
+    };
+    let base_width = base_width.max(column_width);
     let bottom = y
+        .max(column_height)
         .saturating_add(scale(DIALOG_BUTTON_HEIGHT, dpi))
         .saturating_add(margin);
     LayoutPlan {
@@ -154,8 +239,10 @@ struct DialogState {
     controls: Vec<Control>,
     font: HFONT,
     closed: bool,
+    picture_drag: Option<(HWND, i32, i32)>,
 }
 
+#[allow(clippy::collapsible_if)]
 unsafe extern "system" fn dialog_proc(
     window: HWND,
     message: u32,
@@ -163,6 +250,177 @@ unsafe extern "system" fn dialog_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     match message {
+        0x004e => {
+            if lparam != 0 {
+                #[repr(C)]
+                struct NmUpDown {
+                    hwnd_from: isize,
+                    id_from: usize,
+                    code: u32,
+                    position: i32,
+                    delta: i32,
+                }
+                // SAFETY: WM_NOTIFY with UDN_DELTAPOS supplies a NMUPDOWN-compatible pointer.
+                let notify = unsafe { &*(lparam as *const NmUpDown) };
+                if notify.code == 0xffff_fd29 {
+                    if let Some(state) = state_of(window) {
+                        if let Some(arrow) = state
+                            .controls
+                            .iter()
+                            .copied()
+                            .find(|control| control.hwnd as isize == notify.hwnd_from)
+                        {
+                            if let Some(field) = state.form.field_at(arrow.field) {
+                                if let Some(spin) = field.spin {
+                                    if let Some(buddy) =
+                                        state.controls.iter().copied().find(|control| {
+                                            control.field == arrow.field
+                                                && control.hwnd != arrow.hwnd
+                                        })
+                                    {
+                                        let text = spin
+                                            .stepped(read_edit(buddy.hwnd).as_str(), notify.delta);
+                                        let current = pdftouch_ui::dialogform::number_of(
+                                            read_edit(buddy.hwnd).as_str(),
+                                        )
+                                        .unwrap_or(spin.min);
+                                        let _bounded = dialogkinds::spin_step(
+                                            current,
+                                            notify.delta,
+                                            spin.min,
+                                            spin.max,
+                                            spin.step,
+                                        );
+                                        let wide = wide(&text);
+                                        // SAFETY: the edit buddy is live; WM_SETTEXT receives a terminated UTF-16 string.
+                                        unsafe {
+                                            SendMessageW(
+                                                buddy.hwnd,
+                                                0x000c,
+                                                0,
+                                                wide.as_ptr() as isize,
+                                            )
+                                        };
+                                        // SAFETY: the controller pointer remains valid while the dialog is open.
+                                        let controller = unsafe { &mut *state.controller };
+                                        dialogform::handle(
+                                            controller,
+                                            FormEvent::Text(field.id, text),
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            1
+        }
+        0x002b => {
+            // SAFETY: WM_DRAWITEM supplies a DRAWITEMSTRUCT pointer for the owner-drawn control.
+            if lparam != 0 {
+                let draw = unsafe {
+                    &*(lparam as *const windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT)
+                };
+                // SAFETY: hwndItem is the live owner-drawn control named by WM_DRAWITEM.
+                let parent = unsafe {
+                    windows_sys::Win32::UI::WindowsAndMessaging::GetParent(draw.hwndItem)
+                };
+                if let Some(state) = state_of(parent) {
+                    if let Some(control) = state
+                        .controls
+                        .iter()
+                        .copied()
+                        .find(|item| item.hwnd == draw.hwndItem)
+                    {
+                        if let Some(field) = state.form.field_at(control.field) {
+                            if field.kind == FormKind::Picture {
+                                draw_picture(draw.hDC, draw.rcItem, field.picture.as_ref());
+                            } else if field.kind == FormKind::Color {
+                                let rect = draw.rcItem;
+                                let rgb = dialogkinds::rgb_to_colorref(field.color);
+                                // SAFETY: CreateSolidBrush returns a caller-owned GDI brush.
+                                let brush = unsafe {
+                                    windows_sys::Win32::Graphics::Gdi::CreateSolidBrush(rgb)
+                                };
+                                if !brush.is_null() {
+                                    // SAFETY: live draw context and brush belong to this paint.
+                                    unsafe {
+                                        windows_sys::Win32::Graphics::Gdi::FillRect(
+                                            draw.hDC, &rect, brush,
+                                        );
+                                        windows_sys::Win32::Graphics::Gdi::FrameRect(
+                                            draw.hDC,
+                                            &rect,
+                                            windows_sys::Win32::Graphics::Gdi::GetStockObject(0),
+                                        );
+                                        DeleteObject(brush);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            1
+        }
+        0x0201 => {
+            // SAFETY: the child picture control belongs to the live dialog.
+            let parent = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetParent(window) };
+            if let Some(state) = state_of(parent) {
+                if state.controls.iter().any(|control| control.hwnd == window) {
+                    let x = (lparam as i16) as i32;
+                    let y = ((lparam >> 16) as i16) as i32;
+                    state.picture_drag = Some((window, x, y));
+                    // SAFETY: capture is released on mouse-up or capture-changed.
+                    unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::SetCapture(window) };
+                }
+            }
+            0
+        }
+        0x0200 => {
+            // SAFETY: window is the live picture control receiving this message.
+            if let Some(state) =
+                state_of(unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetParent(window) })
+            {
+                if let Some((picture, last_x, last_y)) = state.picture_drag {
+                    if picture == window {
+                        let x = (lparam as i16) as i32;
+                        let y = ((lparam >> 16) as i16) as i32;
+                        let dx = x.saturating_sub(last_x);
+                        let dy = y.saturating_sub(last_y);
+                        if let Some(control) = state
+                            .controls
+                            .iter()
+                            .copied()
+                            .find(|item| item.hwnd == window)
+                        {
+                            if let Some(field) = state.form.field_at(control.field) {
+                                // SAFETY: the controller pointer remains valid while the dialog is open.
+                                let controller = unsafe { &mut *state.controller };
+                                dialogform::handle(
+                                    controller,
+                                    FormEvent::Drag(field.id, dx as f32, dy as f32),
+                                );
+                            }
+                        }
+                        state.picture_drag = Some((window, x, y));
+                    }
+                }
+            }
+            0
+        }
+        0x0202 => {
+            // SAFETY: window is the live picture control receiving this message.
+            if let Some(state) =
+                state_of(unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetParent(window) })
+            {
+                state.picture_drag = None;
+            }
+            // SAFETY: this capture belongs to the picture control.
+            unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture() };
+            0
+        }
         WM_COMMAND => {
             let notification = ((wparam >> 16) & 0xffff) as u32;
             let control_id = (wparam & 0xffff) as i32;
@@ -298,7 +556,7 @@ fn control_event(
     }
     let field = state.form.field_at(control.field)?;
     match win_kind(field.kind) {
-        WinKind::Edit | WinKind::Password => {
+        WinKind::Edit | WinKind::Password | WinKind::Multiline => {
             if notification == EN_CHANGE {
                 Some(FormEvent::Text(field.id, read_edit(control.hwnd)))
             } else {
@@ -355,12 +613,55 @@ fn control_event(
                 None
             }
         }
+        WinKind::Steps => {
+            if notification == BN_CLICKED {
+                control.option.map(|at| FormEvent::Select(field.id, at))
+            } else {
+                None
+            }
+        }
+        WinKind::Color => {
+            if notification == BN_CLICKED {
+                choose_color(control.hwnd, field.color).map(|rgb| FormEvent::Color(field.id, rgb))
+            } else {
+                None
+            }
+        }
         _ => None,
     }
 }
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn choose_color(owner: HWND, initial: [u8; 3]) -> Option<[u8; 3]> {
+    let mut colors = [0u32; 16];
+    for (at, preset) in dialogform::PRESETS.iter().enumerate() {
+        if let Some(slot) = colors.get_mut(at) {
+            *slot = dialogkinds::rgb_to_colorref(*preset);
+        }
+    }
+    let mut chosen = dialogkinds::rgb_to_colorref(initial);
+    let mut data = windows_sys::Win32::UI::Controls::Dialogs::CHOOSECOLORW {
+        lStructSize: std::mem::size_of::<windows_sys::Win32::UI::Controls::Dialogs::CHOOSECOLORW>()
+            as u32,
+        hwndOwner: owner,
+        hInstance: null_mut(),
+        rgbResult: chosen,
+        lpCustColors: colors.as_mut_ptr(),
+        Flags: 0x00000001 | 0x00000100,
+        lCustData: 0,
+        lpfnHook: None,
+        lpTemplateName: null(),
+    };
+    // SAFETY: the chooser owns this stack structure only for the duration of the call.
+    if unsafe { windows_sys::Win32::UI::Controls::Dialogs::ChooseColorW(&mut data) } == 0 {
+        None
+    } else {
+        chosen = data.rgbResult;
+        Some(dialogkinds::colorref_to_rgb(chosen))
+    }
 }
 
 fn create_font(dpi: u32) -> HFONT {
@@ -461,6 +762,7 @@ fn show_one(
         controls: Vec::new(),
         font,
         closed: false,
+        picture_drag: None,
     });
     let state_ptr = (&mut *state as *mut DialogState).cast();
     // SAFETY: class is registered with this state pointer and strings live for the call.
@@ -552,6 +854,7 @@ fn show_one(
     Ok(remakes)
 }
 
+#[allow(clippy::collapsible_if)]
 fn build_controls(
     window: HWND,
     instance: windows_sys::Win32::Foundation::HINSTANCE,
@@ -633,6 +936,40 @@ fn build_controls(
                 if kind == WinKind::Password {
                     style |= ES_PASSWORD as u32;
                 }
+                let control = create_control(
+                    window,
+                    instance,
+                    "EDIT",
+                    &field.text,
+                    style,
+                    placement.x,
+                    placement.y,
+                    placement.width,
+                    placement.height,
+                );
+                if let Some(control) = control {
+                    state.controls.push(Control {
+                        field: placement.field,
+                        option: None,
+                        hwnd: control,
+                    });
+                    set_font(control, state.font);
+                    if kind == WinKind::Edit {
+                        if let Some(spin) = field.spin {
+                            build_spin(window, instance, control, placement, state, spin);
+                        }
+                    }
+                }
+            }
+            WinKind::Multiline => {
+                let style = WS_CHILD
+                    | WS_VISIBLE
+                    | WS_TABSTOP
+                    | WS_BORDER
+                    | ES_AUTOHSCROLL as u32
+                    | 0x0004
+                    | 0x1000
+                    | 0x0040;
                 let control = create_control(
                     window,
                     instance,
@@ -799,13 +1136,55 @@ fn build_controls(
                     set_font(control, state.font);
                 }
             }
-            WinKind::Unsupported => {
+            WinKind::Color => {
+                let swatch_width = scale(26, dpi);
+                let swatch = create_control(
+                    window,
+                    instance,
+                    "BUTTON",
+                    &field.label,
+                    WS_CHILD | WS_VISIBLE | WS_TABSTOP | 0x0000000b,
+                    placement.x,
+                    placement.y,
+                    placement.width.max(swatch_width),
+                    scale(26, dpi),
+                );
+                if let Some(control) = swatch {
+                    state.controls.push(Control {
+                        field: placement.field,
+                        option: None,
+                        hwnd: control,
+                    });
+                    set_font(control, state.font);
+                }
+                let hex = create_control(
+                    window,
+                    instance,
+                    "EDIT",
+                    &field.text,
+                    WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL as u32,
+                    placement.x.saturating_add(swatch_width).saturating_add(gap),
+                    placement.y,
+                    placement.width.saturating_sub(swatch_width + gap),
+                    scale(22, dpi),
+                );
+                if let Some(control) = hex {
+                    state.controls.push(Control {
+                        field: placement.field,
+                        option: None,
+                        hwnd: control,
+                    });
+                    set_font(control, state.font);
+                }
+            }
+            WinKind::Picture => {
+                let style = WS_CHILD | WS_VISIBLE | WS_TABSTOP | 0x0000000D;
                 let control = create_control(
                     window,
                     instance,
-                    "STATIC",
-                    "(not yet supported)",
-                    WS_CHILD | WS_VISIBLE,
+                    DIALOG_CLASS_NAME,
+                    "",
+                    style,
                     placement.x,
                     placement.y,
                     placement.width,
@@ -817,7 +1196,85 @@ fn build_controls(
                         option: None,
                         hwnd: control,
                     });
-                    set_font(control, state.font);
+                }
+            }
+            WinKind::Steps => {
+                let labels = if field.options.len() >= 4 {
+                    field.options.clone()
+                } else {
+                    vec![
+                        "First".to_owned(),
+                        "Back".to_owned(),
+                        "Next".to_owned(),
+                        "Last".to_owned(),
+                    ]
+                };
+                let flags = if field.flags.len() >= 4 {
+                    field.flags.clone()
+                } else {
+                    vec![true, true, true, true]
+                };
+                let button_width = placement.width / 4;
+                for at in 0..4 {
+                    let label = labels.get(at).cloned().unwrap_or_else(String::new);
+                    let control = create_control(
+                        window,
+                        instance,
+                        "BUTTON",
+                        &label,
+                        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON as u32,
+                        placement.x + at as i32 * button_width,
+                        placement.y,
+                        button_width,
+                        placement.height,
+                    );
+                    if let Some(control) = control {
+                        // SAFETY: the control is live and flags is capped to four entries.
+                        if let Some(enabled) = flags.get(at) {
+                            unsafe {
+                                windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow(
+                                    control,
+                                    if *enabled { 1 } else { 0 },
+                                );
+                            }
+                        }
+                        state.controls.push(Control {
+                            field: placement.field,
+                            option: Some(at),
+                            hwnd: control,
+                        });
+                        set_font(control, state.font);
+                    }
+                }
+            }
+            WinKind::Progress => {
+                let control = create_control(
+                    window,
+                    instance,
+                    "msctls_progress32",
+                    &field.text,
+                    WS_CHILD | WS_VISIBLE,
+                    placement.x,
+                    placement.y,
+                    placement.width,
+                    scale(14, dpi),
+                );
+                if let Some(control) = control {
+                    // SAFETY: PBM_SETRANGE32 and PBM_SETPOS are called on a live progress control.
+                    unsafe {
+                        SendMessageW(control, 0x0407, 0, 10000);
+                        SendMessageW(
+                            control,
+                            0x0402,
+                            (field.fraction.clamp(0.0, 1.0) * 10000.0) as usize,
+                            0,
+                        );
+                    }
+                    state.controls.push(Control {
+                        field: placement.field,
+                        option: None,
+                        hwnd: control,
+                    });
                 }
             }
         }
@@ -903,10 +1360,168 @@ fn form_close(form: &Form) -> bool {
     form.close
 }
 
+fn draw_picture(
+    hdc: HDC,
+    rect: windows_sys::Win32::Foundation::RECT,
+    picture: Option<&pdftouch_ui::dialogform::Picture>,
+) {
+    let width = rect.right.saturating_sub(rect.left).max(1);
+    let height = rect.bottom.saturating_sub(rect.top).max(1);
+    // SAFETY: both device contexts are live while the owner-drawn control is painted.
+    let memory = unsafe { CreateCompatibleDC(hdc) };
+    if memory.is_null() {
+        return;
+    }
+    // SAFETY: memory DC is live and dimensions are bounded by the control.
+    let bitmap = unsafe { CreateCompatibleBitmap(hdc, width, height) };
+    if bitmap.is_null() {
+        // SAFETY: memory DC was created above and is owned here.
+        unsafe { DeleteDC(memory) };
+        return;
+    }
+    // SAFETY: the bitmap is selected into the memory DC while all drawing completes.
+    let old = unsafe { SelectObject(memory, bitmap) };
+    if let Some(raster) = picture.and_then(|picture| picture.raster.as_ref()) {
+        let row = raster.width.saturating_mul(4);
+        let mut pixels = vec![0u8; row.saturating_mul(raster.height)];
+        for y in 0..raster.height {
+            for x in 0..raster.width {
+                let source = y
+                    .saturating_mul(raster.width)
+                    .saturating_add(x)
+                    .saturating_mul(3);
+                let target = y
+                    .saturating_mul(raster.width)
+                    .saturating_add(x)
+                    .saturating_mul(4);
+                if let (Some(rgb), Some(dst)) = (
+                    raster.rgb.get(source..source.saturating_add(3)),
+                    pixels.get_mut(target..target.saturating_add(4)),
+                ) {
+                    dst[0] = rgb[2];
+                    dst[1] = rgb[1];
+                    dst[2] = rgb[0];
+                    dst[3] = 255;
+                }
+            }
+        }
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: raster.width as i32,
+                biHeight: -(raster.height as i32),
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                biSizeImage: pixels.len() as u32,
+                biXPelsPerMeter: 0,
+                biYPelsPerMeter: 0,
+                biClrUsed: 0,
+                biClrImportant: 0,
+            },
+            bmiColors: [RGBQUAD::default()],
+        };
+        // SAFETY: pixels and bitmap info describe the same bounded raster dimensions.
+        unsafe {
+            StretchDIBits(
+                memory,
+                0,
+                0,
+                width,
+                height,
+                0,
+                0,
+                raster.width as i32,
+                raster.height as i32,
+                pixels.as_ptr().cast(),
+                &info,
+                DIB_RGB_COLORS,
+                0x00cc0020,
+            );
+        }
+    } else {
+        // SAFETY: CreateSolidBrush returns a caller-owned brush.
+        let brush = unsafe { windows_sys::Win32::Graphics::Gdi::CreateSolidBrush(0x00f0f0f0) };
+        if !brush.is_null() {
+            // SAFETY: memory DC and brush are live for this fill.
+            unsafe {
+                windows_sys::Win32::Graphics::Gdi::FillRect(
+                    memory,
+                    &windows_sys::Win32::Foundation::RECT {
+                        left: 0,
+                        top: 0,
+                        right: width,
+                        bottom: height,
+                    },
+                    brush,
+                );
+                DeleteObject(brush);
+            }
+        }
+    }
+    // SAFETY: source and destination are live device contexts and bitmap dimensions fit.
+    unsafe {
+        BitBlt(
+            hdc, rect.left, rect.top, width, height, memory, 0, 0, SRCCOPY,
+        )
+    };
+    // SAFETY: restore and delete GDI objects owned by this paint.
+    if !old.is_null() {
+        unsafe { SelectObject(memory, old) };
+    }
+    // SAFETY: the bitmap and memory DC were created by this paint and are no longer selected.
+    unsafe {
+        DeleteObject(bitmap);
+        DeleteDC(memory);
+    }
+}
+
 fn set_font(window: HWND, font: HFONT) {
     if !font.is_null() {
         // SAFETY: font is a live GDI font and window is a live child control.
         unsafe { SendMessageW(window, WM_SETFONT, font as usize, 1) };
+    }
+}
+
+fn build_spin(
+    parent: HWND,
+    instance: windows_sys::Win32::Foundation::HINSTANCE,
+    buddy: HWND,
+    placement: &Placement,
+    state: &mut DialogState,
+    spin: pdftouch_ui::dialogform::Spin,
+) {
+    let arrow_width = scale(18, 96);
+    let arrow = create_control(
+        parent,
+        instance,
+        "msctls_updown32",
+        "",
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | 0x00000004,
+        placement
+            .x
+            .saturating_add(placement.width.saturating_sub(arrow_width)),
+        placement.y,
+        arrow_width,
+        placement.height,
+    );
+    if let Some(arrow) = arrow {
+        // SAFETY: the live up/down control receives its buddy and integer limits.
+        unsafe {
+            SendMessageW(arrow, 0x0469, buddy as usize, 0);
+            SendMessageW(
+                arrow,
+                0x046f,
+                spin.min.clamp(-100000.0, 100000.0).round() as usize,
+                spin.max.clamp(-100000.0, 100000.0).round() as i32 as isize,
+            );
+        }
+        state.controls.push(Control {
+            field: placement.field,
+            option: None,
+            hwnd: arrow,
+        });
+        set_font(arrow, state.font);
     }
 }
 
@@ -946,6 +1561,26 @@ mod tests {
         assert_eq!(win_kind(Kind::Radio), WinKind::Radio);
         assert_eq!(win_kind(Kind::Button), WinKind::Button);
         assert_eq!(win_kind(Kind::Pair), WinKind::Pair);
-        assert_eq!(win_kind(Kind::Multiline), WinKind::Unsupported);
+        assert_eq!(win_kind(Kind::Multiline), WinKind::Multiline);
+        assert_eq!(win_kind(Kind::Color), WinKind::Color);
+        assert_eq!(win_kind(Kind::Picture), WinKind::Picture);
+        assert_eq!(win_kind(Kind::Steps), WinKind::Steps);
+        assert_eq!(win_kind(Kind::Progress), WinKind::Progress);
+    }
+
+    #[test]
+    fn side_fields_get_a_separate_right_column() {
+        let form = Form {
+            title: "Two columns".to_owned(),
+            fields: vec![Field::note("left")],
+            side: vec![Field::note("right")],
+            ok: "OK".to_owned(),
+            ok_enabled: true,
+            close: false,
+            width: 744.0,
+        };
+        let plan = layout(&form, 96);
+        assert_eq!(plan.placements.len(), 2);
+        assert!(plan.placements[1].x > plan.placements[0].x);
     }
 }
