@@ -189,14 +189,14 @@ Kes/kopyala/yapıştır (`sysclip`), resim yapıştırma, sağ tık menüsü (`T
 listesinden), imleç şekilleri (taşı, boyutlandır, artı).
 
 ### W3a — Form → Win32 diyalog üreticisi (temel türler)
-**Durum: alındı (kullanıcının avaresi; prompt docs/avare.md'de; avare commit etmez)**
+**Durum: bitti (bkz. WIN-W3a commit)** — yönetici denetimi bekliyor: Shortcuts, About, Password, Delete Pages, Unsaved; DPI'da ortalama
 `dialogform::Form`'dan çalışma anında diyalog kuran tek üretici (kalıcı pencere, Tab sırası,
 Enter = ok, Esc = iptal). Bu aşamada `Kind`: Note, Error, Group (GroupBox), Rule, Text,
 Password, Choice, Check, Radio, Button, Pair. Olaylar `dialogform`'un `Event`'leriyle aynı yola.
 Deneme: Help > Shortcuts, About, Password, Delete Pages, Unsaved (Save/Discard/Cancel).
 
 ### W3b — Üreticinin kalan türleri
-**Durum: boş**
+**Durum: alındı (kullanıcının avaresi; prompt docs/avare.md'de; avare commit etmez)**
 Multiline, Color (`ChooseColorW` + hazır renkler), Picture (owner-draw, sürüklenebilir),
 Steps, Progress, sayı kutusu okları (`UPDOWN_CLASS`, `Field.spin`), yan sütun (`Form.side`).
 Deneme: Add Text, Edit Object, Page Setup, Import Pages (önizlemeli), New.

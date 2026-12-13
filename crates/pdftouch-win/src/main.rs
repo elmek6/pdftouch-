@@ -3,6 +3,7 @@
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
+mod dialog;
 mod filedialog;
 mod findbar;
 mod pagestack;
@@ -14,6 +15,7 @@ mod thumbstrip;
 use pagestack::{PageStack, Sheet};
 use pdftouch_ui::action::{Action, Chord, Key};
 use pdftouch_ui::controller::{Controller, Effect};
+use pdftouch_ui::dialogform::Previews;
 use pdftouch_ui::gesture::{PageFrame as UiPageFrame, Pointer};
 use pdftouch_ui::icons::{self, IconSize};
 use pdftouch_ui::menu::{CONTEXT_MENU, Entry, Menu, Submenu};
@@ -108,6 +110,7 @@ enum TextBox {
 
 struct AppState {
     controller: Controller,
+    previews: Previews,
     actions: Vec<Action>,
     menu: HMENU,
     command_menus: CommandMenuItems,
@@ -194,6 +197,7 @@ fn run() -> Result<(), String> {
     };
     let mut state = Box::new(AppState {
         controller: Controller::new(Store::in_memory()),
+        previews: Previews::new(),
         actions,
         menu,
         command_menus,
@@ -256,6 +260,10 @@ fn run() -> Result<(), String> {
         return Err(error);
     }
     if let Err(error) = tabstrip::register(instance) {
+        destroy_resources(&mut state);
+        return Err(error);
+    }
+    if let Err(error) = dialog::register(instance) {
         destroy_resources(&mut state);
         return Err(error);
     }
@@ -2514,6 +2522,15 @@ fn refresh_views(window: HWND, state: &mut AppState, requested_fit: Option<Fit>)
     if wants_focus {
         state.find.focus();
     }
+    if let Err(error) = dialog::show(
+        window,
+        &mut state.controller,
+        &mut state.previews,
+        state.dpi,
+    ) {
+        eprintln!("PDF Touch+ Win32: {error}");
+        set_status(window, &error);
+    }
 }
 
 /// Show the find bar when Ctrl+F asked for it, seeded with the selected text when the bar was
@@ -3226,7 +3243,9 @@ unsafe extern "system" fn window_proc(
         WM_CLOSE => {
             let blocked =
                 with_state(window, |state| state.controller.close_requested()).unwrap_or(false);
-            if !blocked {
+            if blocked {
+                let _ = with_state(window, |state| refresh_views(window, state, None));
+            } else {
                 // SAFETY: the close check has completed; destruction is deferred until now.
                 unsafe { DestroyWindow(window) };
             }
