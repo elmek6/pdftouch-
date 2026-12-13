@@ -18,15 +18,15 @@ use pdftouch_ui::gesture::{PageFrame as UiPageFrame, Pointer};
 use pdftouch_ui::icons::{self, IconSize};
 use pdftouch_ui::menu::{Entry, Menu, Submenu};
 use pdftouch_ui::panelstate::{self, Choice, PropertyState};
-use pdftouch_ui::shell::{Edit, Group, GroupId, Mode, Prop, Row};
+use pdftouch_ui::shell::{Edit, Group, GroupId, Mode, Prop, Row, Tool};
 use pdftouch_ui::store::Store;
 use pdftouch_ui::view::{self, Fit};
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, CreateCompatibleBitmap,
     CreateCompatibleDC, CreateDIBSection, CreateSolidBrush, DIB_RGB_COLORS, DeleteDC, DeleteObject,
-    EndPaint, FillRect, FrameRect, InvalidateRect, PAINTSTRUCT, SRCCOPY, SelectObject,
-    StretchDIBits,
+    EndPaint, FillRect, FrameRect, InvalidateRect, LineTo, MoveToEx, PAINTSTRUCT, SRCCOPY,
+    SelectObject, StretchDIBits,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::SetScrollInfo;
@@ -45,9 +45,9 @@ use windows_sys::Win32::UI::Controls::{
 };
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_CONTROL, VK_DELETE, VK_END, VK_ESCAPE,
-    VK_F1, VK_F2, VK_F3, VK_F4, VK_F11, VK_F12, VK_HOME, VK_NEXT, VK_OEM_MINUS, VK_OEM_PLUS,
-    VK_PRIOR, VK_RETURN, VK_SHIFT, VK_TAB,
+    GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END,
+    VK_ESCAPE, VK_F1, VK_F2, VK_F3, VK_F4, VK_F11, VK_F12, VK_HOME, VK_LEFT, VK_NEXT, VK_OEM_MINUS,
+    VK_OEM_PLUS, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_TAB, VK_UP,
 };
 use windows_sys::Win32::UI::Shell::{DragAcceptFiles, HDROP};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -62,10 +62,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SB_PAGEDOWN, SB_PAGEUP, SB_THUMBPOSITION, SB_THUMBTRACK, SB_TOP, SB_VERT, SCROLLINFO, SIF_ALL,
     SIF_PAGE, SIF_POS, SIF_RANGE, SW_HIDE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW,
     SetMenu, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TranslateAcceleratorW,
-    TranslateMessage, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_HSCROLL,
-    WM_INITMENUPOPUP, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY, WM_PAINT, WM_SIZE, WM_VSCROLL, WNDCLASSEXW, WS_BORDER,
-    WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
+    TranslateMessage, WM_CAPTURECHANGED, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_DPICHANGED,
+    WM_DROPFILES, WM_HSCROLL, WM_INITMENUPOPUP, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY, WM_PAINT, WM_SIZE,
+    WM_VSCROLL, WNDCLASSEXW, WS_BORDER, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    WS_VSCROLL,
 };
 
 const CLASS_NAME: &str = "PDFTouchWinMain";
@@ -135,6 +136,8 @@ struct AppState {
     pending_scroll: bool,
     /// The window-library-independent selection gesture state for the page area.
     pointer: Pointer,
+    /// The main window owns mouse capture for a page gesture until button-up or cancellation.
+    page_captured: bool,
 }
 
 fn property_panel_width_for(state: &AppState, client_width: i32) -> i32 {
@@ -216,6 +219,7 @@ fn run() -> Result<(), String> {
         sizes: None,
         pending_scroll: false,
         pointer: Pointer::default(),
+        page_captured: false,
     });
 
     // SAFETY: a null module name asks for this process's module handle.
@@ -1875,6 +1879,48 @@ fn draw_selection_marks(
         };
         // Slint MarkView: accent #3399ff; hover is the same at 60% opacity. GDI has no alpha
         // FrameRect, so its closest stable equivalent is the same one-device-pixel outline.
+        if mark.kind == pdftouch_ui::marks::MarkKind::Ghost
+            && let Some(source) = mark.source
+        {
+            let source_left = shown
+                .left
+                .saturating_add((source.left * factor).round() as i32);
+            let source_top = shown
+                .top
+                .saturating_add((source.top * factor).round() as i32);
+            let width = rect.right.saturating_sub(rect.left).max(0);
+            let height = rect.bottom.saturating_sub(rect.top).max(0);
+            // SAFETY: hdc is the page back buffer; all source and target coordinates are bounded
+            // by the visible page frame, and BitBlt copies within that live buffer.
+            unsafe {
+                BitBlt(
+                    hdc,
+                    rect.left,
+                    rect.top,
+                    width,
+                    height,
+                    hdc,
+                    source_left,
+                    source_top,
+                    SRCCOPY,
+                )
+            };
+        }
+        if mark.kind == pdftouch_ui::marks::MarkKind::DrawLine
+            && let Some((from, to)) = mark.line
+        {
+            let from_x = shown.left.saturating_add((from.x * factor).round() as i32);
+            let from_y = shown.top.saturating_add((from.y * factor).round() as i32);
+            let to_x = shown.left.saturating_add((to.x * factor).round() as i32);
+            let to_y = shown.top.saturating_add((to.y * factor).round() as i32);
+            let mut old = POINT::default();
+            // SAFETY: hdc is the live page back buffer and old is a valid output point.
+            unsafe {
+                MoveToEx(hdc, from_x, from_y, &mut old);
+                LineTo(hdc, to_x, to_y);
+            }
+            continue;
+        }
         let color = match mark.kind {
             pdftouch_ui::marks::MarkKind::Band | pdftouch_ui::marks::MarkKind::DrawRect => 0x000000,
             pdftouch_ui::marks::MarkKind::Handle => 0x00FF_FFFF,
@@ -1943,22 +1989,45 @@ fn page_selection_event(
             state.pointer.cancel();
             return Ok(false);
         }
+        let selecting = frame.tool == Tool::Select;
         match event {
             SelectionEvent::Hover => {
-                state
-                    .pointer
-                    .hover_at(&frame, at, state.pointer.hover_wanted(&frame));
+                if state.pointer.gesture == pdftouch_ui::gesture::Gesture::Idle {
+                    state
+                        .pointer
+                        .hover_at(&frame, at, state.pointer.hover_wanted(&frame));
+                } else {
+                    state.pointer.drag_to(at);
+                }
             }
-            SelectionEvent::Press => state.pointer.press(
+            SelectionEvent::Press if selecting => state.pointer.press(
                 &mut state.controller.shell,
                 &frame,
                 at,
                 selection_modifiers(),
             ),
+            SelectionEvent::Press => state.pointer.draw_start(&frame, at),
             SelectionEvent::Release => {
-                state
-                    .pointer
-                    .release(&mut state.controller.shell, &frame, selection_modifiers())
+                if selecting {
+                    state.pointer.release(
+                        &mut state.controller.shell,
+                        &frame,
+                        selection_modifiers(),
+                    );
+                } else {
+                    let drawn = matches!(
+                        state.pointer.gesture,
+                        pdftouch_ui::gesture::Gesture::Draw { to: Some(_), .. }
+                    );
+                    state.pointer.release(
+                        &mut state.controller.shell,
+                        &frame,
+                        pdftouch_ui::view::Modifiers::default(),
+                    );
+                    if !drawn {
+                        Pointer::tool_click(&mut state.controller.shell, &frame, at);
+                    }
+                }
             }
         }
         Ok(true)
@@ -2694,7 +2763,10 @@ unsafe extern "system" fn window_proc(
                         Ok(true) => {
                             // SAFETY: this live window owns the selection drag until button-up.
                             unsafe { SetCapture(window) };
-                            let _ = with_state(window, |state| refresh_views(window, state, None));
+                            let _ = with_state(window, |state| {
+                                state.page_captured = true;
+                                refresh_views(window, state, None);
+                            });
                             return 0;
                         }
                         Ok(false) => {}
@@ -2772,14 +2844,28 @@ unsafe extern "system" fn window_proc(
             } else {
                 let x = i32::from(lparam as u16 as i16);
                 let y = i32::from((lparam >> 16) as u16 as i16);
-                match page_selection_event(window, x, y, SelectionEvent::Release) {
+                let page_captured = with_state(window, |state| {
+                    std::mem::replace(&mut state.page_captured, false)
+                })
+                .unwrap_or(false);
+                let released = page_selection_event(window, x, y, SelectionEvent::Release);
+                if page_captured {
+                    // SAFETY: release exactly the capture this page gesture acquired on button-down.
+                    unsafe { ReleaseCapture() };
+                }
+                match released {
                     Ok(true) => {
-                        // SAFETY: release the capture acquired for the page selection drag.
-                        unsafe { ReleaseCapture() };
                         let _ = with_state(window, |state| refresh_views(window, state, None));
                         return 0;
                     }
-                    Ok(false) => {}
+                    Ok(false) => {
+                        if page_captured {
+                            with_state(window, |state| state.pointer.cancel());
+                            // SAFETY: the page overlay was cancelled and needs repainting.
+                            unsafe { InvalidateRect(window, null(), 0) };
+                            return 0;
+                        }
+                    }
                     Err(error) => {
                         set_status(window, &error);
                         return 0;
@@ -2788,6 +2874,60 @@ unsafe extern "system" fn window_proc(
                 // SAFETY: unhandled mouse input belongs to the normal window procedure.
                 unsafe { DefWindowProcW(window, message, wparam, lparam) }
             }
+        }
+        WM_CAPTURECHANGED => {
+            let cancelled = with_state(window, |state| {
+                let captured = std::mem::replace(&mut state.page_captured, false);
+                if captured {
+                    state.pointer.cancel();
+                }
+                captured
+            })
+            .unwrap_or(false);
+            if cancelled {
+                // SAFETY: the live page area must remove the abandoned ghost and handles.
+                unsafe { InvalidateRect(window, null(), 0) };
+            }
+            0
+        }
+        WM_KEYDOWN => {
+            let key = wparam as u32;
+            let arrow = match key {
+                value if value == u32::from(VK_LEFT) => Some(selection::ArrowKey::Left),
+                value if value == u32::from(VK_RIGHT) => Some(selection::ArrowKey::Right),
+                value if value == u32::from(VK_UP) => Some(selection::ArrowKey::Up),
+                value if value == u32::from(VK_DOWN) => Some(selection::ArrowKey::Down),
+                _ => None,
+            };
+            let Some(arrow) = arrow else {
+                // SAFETY: non-arrow keyboard input uses the ordinary window procedure.
+                return unsafe { DefWindowProcW(window, message, wparam, lparam) };
+            };
+            // SAFETY: GetKeyState only queries this UI thread's keyboard state.
+            let shift = unsafe { GetKeyState(VK_SHIFT as i32) } < 0;
+            let moved = with_state(window, |state| {
+                let Some(frame) = UiPageFrame::of(&mut state.controller.shell) else {
+                    return false;
+                };
+                let selected = !frame.selection.is_empty() && frame.facts.editable;
+                Pointer::nudge(
+                    &mut state.controller.shell,
+                    &frame,
+                    selection::nudge_step(arrow),
+                    shift,
+                    false,
+                );
+                selected
+            })
+            .unwrap_or(false);
+            if moved {
+                let _ = with_state(window, |state| refresh_views(window, state, None));
+                // SAFETY: the selection moved and its page overlay must repaint.
+                unsafe { InvalidateRect(window, null(), 0) };
+                return 0;
+            }
+            // SAFETY: without a selection the default procedure retains normal arrow behaviour.
+            unsafe { DefWindowProcW(window, message, wparam, lparam) }
         }
         WM_HSCROLL | WM_VSCROLL => {
             let bar = if message == WM_HSCROLL {

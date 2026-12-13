@@ -44,3 +44,65 @@ ne yapılacağı + **Dokunulacak:** dosya listesi.)
 ## Takıldı
 
 (Bir iş yarıda kaldıysa buraya iki satır: hangi iş, nerede tıkandı.)
+
+## WIN geçişi — sıradaki avare prompt'u (yönetici günceller; aşağıdakini olduğu gibi ver)
+
+```
+Sen WIN geçişinde W2c aşamasını yapan avaresin. Türkçe çalış.
+
+Çalışma klasörü YALNIZCA: C:\DEPO-1\FIXED\pl\Rust\PDF Touch+\.worktrees\win (git dalı win-gecis).
+Bütün komutları orada çalıştır. Bu klasör dışında arama/okuma YASAK (find /, başka sürücü,
+üst klasör). İzinli tek istisna: C:\DEPO-1\FIXED\pl\Phyton\PDFTouch'u yalnızca okumak.
+
+Önce oku: AGENTS.md, docs/WIN_GECIS.md ("0. Önce bunu oku — kurallar" ve "W2c — Pano, sağ tık
+menüsü, imleçler"). Kurallar aynen geçerli, şu farklarla:
+- GIT COMMIT YAPMA. git add de yapma. Değişiklikleri klasörde bırak; yönetici denetleyip
+  commit eder. docs/ altındaki dosyalara dokunma (yönetici yazar).
+- Alt ajan açma. Yalnızca W2c'yi yap.
+- Fare/klavye kullanma, ekran görüntüsü alma.
+- Dosyaları baştan yazma; Edit ile yalnızca gereken yeri değiştir. Satır sonlarını (CRLF)
+  değiştirme.
+
+Başlangıç: W2a (seçim) ve W2b (taşıma, boyutlandırma, ok tuşları, ekleme araçları) bitti.
+Fare kodu crates/pdftouch-win/src/main.rs'te (page_selection_event, draw_selection_marks,
+SetCapture/WM_CAPTURECHANGED), yardımcılar crates/pdftouch-win/src/selection.rs'te. Üstüne kur.
+
+İş (crates/pdftouch-win):
+- Kes / kopyala / yapıştır: pdftouch-ui'nin sysclip modülü ve controller üzerinden (Edit menüsü
+  komutları ve Ctrl+X/C/V zaten Action; çalışmıyorsa bağla, yeniden yazma). Yapıştırma sırası
+  AGENTS.md'deki gibi: PDFTouch nesneleri > görüntü > metin. Panodaki resmin yapıştırılması.
+- Sayfa alanında sağ tık menüsü: TrackPopupMenu ile, menünün içeriği pdftouch-ui'nin menu
+  listesinden (Slint programının sağ tık menüsüyle aynı öğeler; bak: crates/pdftouch-app/src/
+  slintapp.rs, slintmenu.rs, ui/ — yalnızca oku). Availability'ye göre gri; seçilen öğe aynı
+  Action yoluna gider. Sağ tık seçili olmayan nesnedeyse önce onu seçer (Slint'teki gibi).
+- İmleçler (WM_SETCURSOR): nesne üstünde taşı (IDC_SIZEALL), tutamaçta yöne göre boyutlandır
+  (IDC_SIZENWSE/NESW/WE/NS), ekleme aracında artı (IDC_CROSS), View kipinde ok. Hangi imleç
+  olduğu pdftouch-ui'nin gesture/marks verisinden okunur.
+Pencere-bağımsız yardımcıları (ör. tutamaç → imleç türü enum'u) selection.rs'e koy,
+#[cfg(test)] testi ekle.
+
+Dokunulacak dosyalar: yalnızca crates/pdftouch-win/** (gerekirse kök Cargo.toml'da yalnızca
+windows-sys features ve Cargo.lock). Çekirdek crate'lere ve pdftouch-ui'ye dokunma; orada
+değişiklik gerekiyorsa dur ve raporda söyle.
+
+Kod kuralları: üretim kodunda unwrap/expect/panic!/unreachable!/girdiye bağlı [i] yok (get(), ?);
+string anahtar yok (enum/struct); her unsafe bloğun üstünde // SAFETY: satırı.
+
+Bitirmeden önce hepsi temiz olmalı (Bash):
+  export PATH="$USERPROFILE/.cargo/bin:$PATH"
+  cargo fmt --check
+  cargo clippy --all-targets -- -D warnings
+  cargo test
+  cmd //c ".\Derle.bat --qe --hizli < nul"
+Sonra pdftouch-w'yi aç, 5 sn sonra tasklist ile çalıştığını gör, kapat:
+  taskkill //IM pdftouch-w.exe //F ; taskkill //IM pdftouch.exe //F
+3 denemede çözemediğin hata olursa uydurma, dur ve raporda söyle.
+
+Raporun (kısa, Türkçe):
+1. Değişen dosyalar ve yaklaşık satır sayısı (git diff --stat)
+2. Ne yapıldı (madde madde)
+3. Kontrollerin sonucu ve toplam test sayısı
+4. Yönetici denetimi: fareyle elle denenecekler listesi
+5. Takıldığın / eksik kalan yer
+6. Önerilen commit mesajı: "WIN-W2c: <tek satır>"
+```

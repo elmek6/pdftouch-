@@ -2,6 +2,25 @@
 
 use pdftouch_ui::view::{Modifiers, Point};
 
+/// An arrow key that can move the selected objects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArrowKey {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+/// The logical direction consumed by [`pdftouch_ui::gesture::Pointer::nudge`].
+pub fn nudge_step(key: ArrowKey) -> (f64, f64) {
+    match key {
+        ArrowKey::Left => (-1.0, 0.0),
+        ArrowKey::Right => (1.0, 0.0),
+        ArrowKey::Up => (0.0, -1.0),
+        ArrowKey::Down => (0.0, 1.0),
+    }
+}
+
 /// Turn a device-pixel location into the logical page-view coordinates used by `gesture`.
 pub fn page_point(x: i32, y: i32, page_left: i32, page_top: i32, dpi: u32) -> Option<Point> {
     let scale = f64::from(dpi.clamp(48, 960)) / 96.0;
@@ -30,7 +49,7 @@ pub fn modifiers(ctrl: bool, shift: bool, alt: bool) -> Modifiers {
 
 #[cfg(test)]
 mod tests {
-    use super::{band_rect, modifiers, page_point};
+    use super::{ArrowKey, band_rect, modifiers, nudge_step, page_point};
 
     #[test]
     fn device_pixel_becomes_page_view_pixel() {
@@ -52,5 +71,11 @@ mod tests {
         let keys = modifiers(true, true, true);
         assert!(keys.adds());
         assert!(keys.alt);
+    }
+
+    #[test]
+    fn arrow_keys_have_point_nudge_directions() {
+        assert_eq!(nudge_step(ArrowKey::Left), (-1.0, 0.0));
+        assert_eq!(nudge_step(ArrowKey::Down), (0.0, 1.0));
     }
 }

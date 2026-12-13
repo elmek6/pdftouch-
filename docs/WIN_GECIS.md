@@ -179,12 +179,12 @@ alanda sürükleyerek kutu seçimi, Alt+tık alttaki nesne, Tab/Shift+Tab; `mark
 modülleri kullanılır, çizim sayfa alanında.
 
 ### W2b — Taşıma ve boyutlandırma
-**Durum: alındı (kullanıcının avaresi; avare commit etmez, yönetici commit eder)**
+**Durum: bitti (bkz. WIN-W2b commit)** — yönetici denetimi bekliyor: sürükle-taşı, tutamaç, Shift, ok tuşları, ekleme araçları
 Seçili nesneyi sürükleyerek taşıma (hayalet görüntü), tutamaçla boyutlandırma (Shift: oran),
 ok tuşları (Shift: 10 pt); çizgi/dikdörtgen/metin ekleme araçlarının sayfadaki fare kısmı.
 
 ### W2c — Pano, sağ tık menüsü, imleçler
-**Durum: boş**
+**Durum: alındı (kullanıcının avaresi; prompt docs/avare.md'de; avare commit etmez)**
 Kes/kopyala/yapıştır (`sysclip`), resim yapıştırma, sağ tık menüsü (`TrackPopupMenu`, `menu`
 listesinden), imleç şekilleri (taşı, boyutlandır, artı).
 
