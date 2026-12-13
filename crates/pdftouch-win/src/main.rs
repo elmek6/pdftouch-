@@ -4,9 +4,13 @@ use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
 mod filedialog;
+mod findbar;
+mod pagestack;
+mod statusbox;
 mod tabstrip;
 mod thumbstrip;
 
+use pagestack::{PageStack, Sheet};
 use pdftouch_ui::action::{Action, Chord, Key};
 use pdftouch_ui::controller::{Controller, Effect};
 use pdftouch_ui::icons::{self, IconSize};
@@ -19,7 +23,8 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, CreateCompatibleBitmap,
     CreateCompatibleDC, CreateDIBSection, CreateSolidBrush, DIB_RGB_COLORS, DeleteDC, DeleteObject,
-    EndPaint, FillRect, InvalidateRect, PAINTSTRUCT, SRCCOPY, SelectObject, StretchDIBits,
+    EndPaint, FillRect, FrameRect, InvalidateRect, PAINTSTRUCT, SRCCOPY, SelectObject,
+    StretchDIBits,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::SetScrollInfo;
@@ -31,33 +36,34 @@ use windows_sys::Win32::UI::Controls::{
     LVM_GETSUBITEMRECT, LVM_INSERTCOLUMNW, LVM_INSERTGROUP, LVM_INSERTITEMW, LVM_REMOVEALLGROUPS,
     LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMTEXTW, LVNI_SELECTED,
     LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT, LVS_REPORT, LVS_SHOWSELALWAYS, NMITEMACTIVATE,
-    NMTTDISPINFOW, SB_SETTEXTW, SBARS_SIZEGRIP, STATUSCLASSNAMEW, TB_ADDBUTTONSW,
-    TB_BUTTONSTRUCTSIZE, TB_ENABLEBUTTON, TB_SETBITMAPSIZE, TB_SETBUTTONSIZE, TB_SETIMAGELIST,
-    TBBUTTON, TBSTATE_ENABLED, TBSTYLE_FLAT, TBSTYLE_TOOLTIPS, TOOLBARCLASSNAMEW, TTN_GETDISPINFOW,
+    NMTTDISPINFOW, SB_SETPARTS, SB_SETTEXTW, SBARS_SIZEGRIP, STATUSCLASSNAMEW, TB_ADDBUTTONSW,
+    TB_BUTTONSTRUCTSIZE, TB_CHECKBUTTON, TB_ENABLEBUTTON, TB_SETBITMAPSIZE, TB_SETBUTTONSIZE,
+    TB_SETIMAGELIST, TBBUTTON, TBSTATE_ENABLED, TBSTYLE_FLAT, TBSTYLE_TOOLTIPS, TOOLBARCLASSNAMEW,
+    TTN_GETDISPINFOW,
 };
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_CONTROL, VK_DELETE, VK_END, VK_ESCAPE,
-    VK_F1, VK_F2, VK_F3, VK_F4, VK_F11, VK_HOME, VK_NEXT, VK_OEM_MINUS, VK_OEM_PLUS, VK_PRIOR,
-    VK_RETURN, VK_TAB,
+    VK_F1, VK_F2, VK_F3, VK_F4, VK_F11, VK_F12, VK_HOME, VK_NEXT, VK_OEM_MINUS, VK_OEM_PLUS,
+    VK_PRIOR, VK_RETURN, VK_SHIFT, VK_TAB,
 };
 use windows_sys::Win32::UI::Shell::{DragAcceptFiles, HDROP};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     ACCEL, AppendMenuW, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBN_KILLFOCUS, CBN_SELCHANGE,
-    CBS_DROPDOWNLIST, CW_USEDEFAULT, CreateAcceleratorTableW, CreateMenu, CreatePopupMenu,
-    CreateWindowExW, DefWindowProcW, DestroyAcceleratorTable, DestroyMenu, DestroyWindow,
-    DispatchMessageW, DrawMenuBar, EN_KILLFOCUS, ES_AUTOHSCROLL, EnableMenuItem, FALT, FCONTROL,
-    FSHIFT, FVIRTKEY, GWLP_USERDATA, GetClientRect, GetMessageW, GetScrollInfo, GetWindowLongPtrW,
-    GetWindowTextLengthW, GetWindowTextW, HACCEL, HMENU, MF_BYCOMMAND, MF_GRAYED, MF_POPUP,
-    MF_SEPARATOR, MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassExW, SB_BOTTOM,
-    SB_ENDSCROLL, SB_HORZ, SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP, SB_THUMBPOSITION,
-    SB_THUMBTRACK, SB_TOP, SB_VERT, SCROLLINFO, SIF_ALL, SIF_PAGE, SIF_POS, SIF_RANGE, SW_HIDE,
-    SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetMenu, SetWindowLongPtrW, SetWindowPos,
-    SetWindowTextW, ShowWindow, TranslateAcceleratorW, TranslateMessage, WM_CLOSE, WM_COMMAND,
-    WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_HSCROLL, WM_INITMENUPOPUP, WM_KEYDOWN,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY,
-    WM_NOTIFY, WM_PAINT, WM_SIZE, WM_VSCROLL, WNDCLASSEXW, WS_BORDER, WS_CHILD, WS_HSCROLL,
-    WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
+    CBS_DROPDOWNLIST, CW_USEDEFAULT, CheckMenuItem, CreateAcceleratorTableW, CreateMenu,
+    CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyAcceleratorTable, DestroyMenu,
+    DestroyWindow, DispatchMessageW, DrawMenuBar, EN_KILLFOCUS, ES_AUTOHSCROLL, EnableMenuItem,
+    FALT, FCONTROL, FSHIFT, FVIRTKEY, GWLP_USERDATA, GetClientRect, GetMessageW, GetScrollInfo,
+    GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, HACCEL, HMENU, MF_BYCOMMAND,
+    MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, PostMessageW,
+    PostQuitMessage, RegisterClassExW, SB_BOTTOM, SB_ENDSCROLL, SB_HORZ, SB_LINEDOWN, SB_LINEUP,
+    SB_PAGEDOWN, SB_PAGEUP, SB_THUMBPOSITION, SB_THUMBTRACK, SB_TOP, SB_VERT, SCROLLINFO, SIF_ALL,
+    SIF_PAGE, SIF_POS, SIF_RANGE, SW_HIDE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW,
+    SetMenu, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TranslateAcceleratorW,
+    TranslateMessage, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_HSCROLL,
+    WM_INITMENUPOPUP, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY, WM_PAINT, WM_SIZE, WM_VSCROLL, WNDCLASSEXW, WS_BORDER,
+    WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
 };
 
 const CLASS_NAME: &str = "PDFTouchWinMain";
@@ -70,9 +76,30 @@ const PAGE_MARGIN: i32 = 24;
 const MAX_RENDER_SIDE: usize = 8_192;
 const MAX_RENDER_PIXELS: usize = 12_000_000;
 const MAX_VIEW_SIDE: i32 = 1_000_000;
+/// The gap between two pages of a continuous scroll, in logical pixels.
+const PAGE_GAP: u32 = 12;
+/// The most pages drawn in one paint; the rest of a dense view stays blank.
+const MAX_FRAMES: usize = 12;
+/// Search hit colours: the current hit orange, the others yellow (COLORREF).
+const FIND_CURRENT_COLOR: u32 = 0x0000_80FF;
+const FIND_OTHER_COLOR: u32 = 0x0000_D8FF;
+/// The largest scroll area, in device pixels (SCROLLINFO works in 32-bit numbers).
+const MAX_CONTENT_SIDE: i32 = 1 << 30;
+/// The longest text read back from an edit box, in UTF-16 units.
+const MAX_BOX_UNITS: usize = 256;
 
 type CommandMenuItems = Vec<(HMENU, u32, Action)>;
 type ToolbarActions = Vec<(u32, Action)>;
+/// The document a size list was read for: its key, its epoch and its page count.
+type SizesKey = (u64, u64, usize);
+
+/// Which text box of the window the keyboard is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TextBox {
+    Find,
+    Page,
+    Zoom,
+}
 
 struct AppState {
     controller: Controller,
@@ -98,6 +125,12 @@ struct AppState {
     fit: Option<Fit>,
     thumbs: thumbstrip::ThumbStrip,
     tabs: tabstrip::TabStrip,
+    find: findbar::FindBar,
+    boxes: statusbox::StatusBoxes,
+    /// The page sizes in points of the document shown, read once per document state.
+    sizes: Option<(SizesKey, Vec<(f64, f64)>)>,
+    /// Set when the page or the zoom changed by a command: the view goes to the page's top.
+    pending_scroll: bool,
 }
 
 fn property_panel_width_for(state: &AppState, client_width: i32) -> i32 {
@@ -174,6 +207,10 @@ fn run() -> Result<(), String> {
         fit: None,
         thumbs: thumbstrip::ThumbStrip::new(),
         tabs: tabstrip::TabStrip::new(),
+        find: findbar::FindBar::none(),
+        boxes: statusbox::StatusBoxes::none(),
+        sizes: None,
+        pending_scroll: false,
     });
 
     // SAFETY: a null module name asks for this process's module handle.
@@ -308,6 +345,35 @@ fn run() -> Result<(), String> {
                 set_status(window, &error);
             }
             continue;
+        }
+        // the find, page and zoom boxes keep their keys: Enter and Escape are theirs, and
+        // only function keys still reach the menu's accelerators (Delete must not delete a page)
+        if message.message == WM_KEYDOWN
+            && let Some(field) =
+                with_state(window, |state| text_box_of(state, message.hwnd)).flatten()
+        {
+            let key = message.wParam;
+            if key == VK_RETURN as usize {
+                // SAFETY: GetKeyState reads the current state of a virtual key on this UI thread.
+                let backwards = unsafe { GetKeyState(VK_SHIFT as i32) } < 0;
+                with_state(window, |state| {
+                    text_box_enter(window, state, field, backwards)
+                });
+                continue;
+            }
+            if key == VK_ESCAPE as usize {
+                with_state(window, |state| text_box_escape(window, state, field));
+                continue;
+            }
+            let function_key = (VK_F1 as usize..=VK_F12 as usize).contains(&key);
+            if !function_key {
+                // SAFETY: the message was retrieved from this thread's queue.
+                unsafe {
+                    TranslateMessage(&message);
+                    DispatchMessageW(&message);
+                }
+                continue;
+            }
         }
         // SAFETY: both handles and the message belong to this UI thread.
         if unsafe { TranslateAcceleratorW(window, state.accelerators, &message) } == 0 {
@@ -507,6 +573,8 @@ fn create_child_controls(
             return Err(error);
         }
     };
+    state.find = findbar::FindBar::create(window, instance)?;
+    state.boxes = statusbox::StatusBoxes::create(window, instance)?;
     state.tabs.window = tab_strip;
     state.thumbs.window = thumb_strip;
     state.toolbar = toolbar;
@@ -744,7 +812,7 @@ fn layout_controls(window: HWND, state: &AppState) -> Result<(), String> {
     let panel_width = property_panel_width_for(state, width);
     let flags = SWP_NOZORDER | SWP_NOACTIVATE;
     // the page area, the property list and the thumbnails start under the tab row
-    let content_top = page_top(state.dpi);
+    let content_top = page_top(state);
     // SAFETY: toolbar belongs to window and remains valid during this call.
     if unsafe {
         SetWindowPos(
@@ -776,6 +844,14 @@ fn layout_controls(window: HWND, state: &AppState) -> Result<(), String> {
         return Err("SetWindowPos failed for the status bar.".to_owned());
     }
     tabstrip::place(state.tabs.window, 0, toolbar_height, width, state.dpi)?;
+    state.find.place(tabs_bottom(state), width, state.dpi)?;
+    let status_top = height.saturating_sub(status_height);
+    let edge = state
+        .boxes
+        .place(status_top, status_height.min(height), width, state.dpi)?;
+    let parts = [edge.saturating_sub(scaled(4, state.dpi)), -1];
+    // SAFETY: status_bar is live and the parts array lives through this synchronous message.
+    unsafe { SendMessageW(state.status_bar, SB_SETPARTS, 2, parts.as_ptr() as LPARAM) };
     if property_panel_visible(state) {
         // SAFETY: property_list belongs to window and remains valid during this call.
         if unsafe {
@@ -838,9 +914,15 @@ fn layout_controls(window: HWND, state: &AppState) -> Result<(), String> {
     Ok(())
 }
 
-/// The top of the page area in device pixels: under the toolbar and the tab row.
-fn page_top(dpi: u32) -> i32 {
-    scaled(40, dpi).saturating_add(tabstrip::height(dpi))
+/// The bottom of the toolbar and the tab row, in device pixels.
+fn tabs_bottom(state: &AppState) -> i32 {
+    scaled(40, state.dpi).saturating_add(tabstrip::height(state.dpi))
+}
+
+/// The top of the page area in device pixels: under the tabs and under the find bar when it
+/// shows.
+fn page_top(state: &AppState) -> i32 {
+    tabs_bottom(state).saturating_add(findbar::row_height(state.find.shown, state.dpi))
 }
 
 fn property_panel_visible(state: &AppState) -> bool {
@@ -1224,7 +1306,8 @@ struct PageFrame {
     width: i32,
     height: i32,
     bitmap: Option<PageBitmap>,
-    status: Option<String>,
+    /// The search hits on this page: whether each is the current one, and where it is.
+    finds: Vec<(bool, RECT)>,
 }
 
 struct PageBitmap {
@@ -1307,7 +1390,7 @@ fn viewport(window: HWND, state: &AppState) -> Result<Viewport, String> {
     let height = client
         .bottom
         .saturating_sub(client.top)
-        .saturating_sub(page_top(state.dpi))
+        .saturating_sub(page_top(state))
         .saturating_sub(scaled(22, state.dpi))
         .max(0);
     Ok(Viewport {
@@ -1337,11 +1420,27 @@ fn page_pixel_size(size: (f64, f64), zoom: f64, dpi: u32) -> Option<(i32, i32)> 
     Some((width.ceil() as i32, height.ceil() as i32))
 }
 
-fn content_size(page: (i32, i32)) -> (i32, i32) {
-    (
-        page.0.saturating_add(PAGE_MARGIN * 2).min(MAX_VIEW_SIDE),
-        page.1.saturating_add(PAGE_MARGIN * 2).min(MAX_VIEW_SIDE),
-    )
+/// The scroll area around a stack of pages: the stack with a margin on every side.
+fn content_of(stack: &PageStack, dpi: u32) -> (i32, i32) {
+    let margin = scaled(PAGE_MARGIN as u32, dpi);
+    let side = |size: i32| {
+        size.saturating_add(margin.saturating_mul(2))
+            .min(MAX_CONTENT_SIDE)
+    };
+    (side(stack.width()), side(stack.height()))
+}
+
+/// How far down the stack the top of the view is, in device pixels: nothing when the stack
+/// fits in the view.
+fn stack_scroll(state: &AppState, area_height: i32, view_height: i32) -> i32 {
+    if area_height > view_height {
+        state
+            .scroll_y
+            .saturating_sub(scaled(PAGE_MARGIN as u32, state.dpi))
+            .max(0)
+    } else {
+        0
+    }
 }
 
 fn render_scale(size: (f64, f64), zoom: f64, dpi: u32) -> Option<f64> {
@@ -1377,15 +1476,14 @@ fn fit_page(state: &mut AppState, fit: Fit, view: Viewport, dpi: u32) {
         }
     }
     state.fit = Some(fit);
-    state.scroll_x = 0;
-    state.scroll_y = 0;
 }
 
 fn update_scrollbars(window: HWND, state: &mut AppState) -> Result<(), String> {
     let view = viewport(window, state)?;
-    let page = page_size_points(state)
-        .and_then(|size| page_pixel_size(size, state.controller.shell.zoom(), state.dpi));
-    let content = page.map_or((view.width, view.height), content_size);
+    let content = match page_stack(state) {
+        Some(stack) => content_of(&stack, state.dpi),
+        None => (view.width, view.height),
+    };
     state.scroll_x = state
         .scroll_x
         .clamp(0, content.0.saturating_sub(view.width).max(0));
@@ -1428,53 +1526,163 @@ fn update_page_view(
     if let Some(fit) = requested_fit.or(state.fit) {
         fit_page(state, fit, view, state.dpi);
     }
+    if std::mem::take(&mut state.pending_scroll) {
+        scroll_to_current(state);
+    }
     update_scrollbars(window, state)
 }
 
-fn render_frame(state: &mut AppState, window: HWND) -> Result<Option<PageFrame>, String> {
-    let view = viewport(window, state)?;
-    let Some(layout) = state.controller.shell.layout() else {
-        return Ok(None);
+/// The pages to lay out: the current page alone, or every page when continuous scrolling is on.
+fn page_stack(state: &mut AppState) -> Option<PageStack> {
+    let (key, epoch, count, current) = {
+        let open = state.controller.shell.current()?;
+        (
+            open.key,
+            open.document.epoch(),
+            open.document.page_count(),
+            open.page,
+        )
     };
-    let size = layout.size;
-    let status = layout
-        .error
-        .map(|error| format!("Page is read-only: {error}"));
     let zoom = state.controller.shell.zoom();
-    let Some((width, height)) = page_pixel_size(size, zoom, state.dpi) else {
-        return Err("The page dimensions are invalid or too large to display.".to_owned());
-    };
-    let content = content_size((width, height));
-    let margin = scaled(PAGE_MARGIN as u32, state.dpi);
-    let left = view.left.saturating_add(if content.0 <= view.width {
-        (view.width - width) / 2
+    let dpi = state.dpi;
+    let current_points = page_size_points(state)?;
+    let continuous = state.controller.continuous;
+    let (first, end) = if continuous {
+        (0, count)
     } else {
-        margin.saturating_sub(state.scroll_x)
-    });
-    let content_top = page_top(state.dpi);
-    let top = content_top.saturating_add(if content.1 <= view.height {
-        (view.height - height) / 2
-    } else {
-        margin.saturating_sub(state.scroll_y)
-    });
-    let bitmap = match render_scale(size, zoom, state.dpi) {
-        Some(scale) => state.controller.shell.render(scale),
-        None => return Err("The page cannot be rendered at a finite size.".to_owned()),
+        (current, current.saturating_add(1).min(count))
     };
-    let bitmap = bitmap.map(|bitmap| PageBitmap {
-        data: bitmap.data,
-        width: bitmap.width,
-        height: bitmap.height,
-        stride: bitmap.stride,
+    if continuous {
+        let sizes_key: SizesKey = (key, epoch, count);
+        if state.sizes.as_ref().map(|(known, _)| *known) != Some(sizes_key) {
+            let sizes = state.controller.shell.page_sizes();
+            state.sizes = Some((sizes_key, sizes));
+        }
+    }
+    let sizes: &[(f64, f64)] = state
+        .sizes
+        .as_ref()
+        .map_or(&[], |(_, sizes)| sizes.as_slice());
+    let sheets = (first..end)
+        .map(|page| {
+            let points = if page == current {
+                current_points
+            } else {
+                sizes.get(page).copied().unwrap_or(current_points)
+            };
+            let pixels = page_pixel_size(points, zoom, dpi).unwrap_or((1, 1));
+            Sheet { points, pixels }
+        })
+        .collect();
+    Some(PageStack::new(first, sheets, scaled(PAGE_GAP, dpi)))
+}
+
+/// Put the top of the current page at the top of the view (the first page's top when the
+/// pages do not follow each other, which is the same thing).
+fn scroll_to_current(state: &mut AppState) {
+    let current = state.controller.shell.current().map(|open| open.page);
+    let top = match (page_stack(state), current) {
+        (Some(stack), Some(page)) => stack.top(page),
+        _ => None,
+    };
+    state.scroll_y = top.unwrap_or(0);
+}
+
+/// The pages to draw now (at most `MAX_FRAMES` of them, those in view) and the status line
+/// the current page gives.
+fn render_frames(
+    state: &mut AppState,
+    window: HWND,
+) -> Result<(Vec<PageFrame>, Option<String>), String> {
+    let view = viewport(window, state)?;
+    let Some(stack) = page_stack(state) else {
+        return Ok((Vec::new(), None));
+    };
+    let zoom = state.controller.shell.zoom();
+    let dpi = state.dpi;
+    let margin = scaled(PAGE_MARGIN as u32, dpi);
+    let (area_width, area_height) = content_of(&stack, dpi);
+    let offset_x = if area_width <= view.width {
+        (view.width - area_width) / 2
+    } else {
+        -state.scroll_x
+    };
+    let offset_y = if area_height <= view.height {
+        (view.height - area_height) / 2
+    } else {
+        -state.scroll_y
+    };
+    let origin_x = view.left.saturating_add(offset_x).saturating_add(margin);
+    let origin_y = page_top(state)
+        .saturating_add(offset_y)
+        .saturating_add(margin);
+    let current = state.controller.shell.current().map(|open| open.page);
+    let status = state.controller.shell.layout().and_then(|layout| {
+        layout
+            .error
+            .map(|error| format!("Page is read-only: {error}"))
     });
-    Ok(Some(PageFrame {
-        left,
-        top,
-        width,
-        height,
-        bitmap,
-        status,
-    }))
+    let finds = state.controller.shell.find_marks();
+    let to_device = state
+        .controller
+        .shell
+        .layout()
+        .map(|layout| layout.to_device);
+    let factor = f64::from(bounded_dpi(dpi)) / 96.0;
+    let scroll = stack_scroll(state, area_height, view.height);
+
+    let mut frames = Vec::new();
+    for page in stack
+        .visible(scroll, view.height)
+        .into_iter()
+        .take(MAX_FRAMES)
+    {
+        let Some(sheet) = stack.sheet(page) else {
+            continue;
+        };
+        let scale = render_scale(sheet.points, zoom, dpi)
+            .ok_or_else(|| "The page cannot be rendered at a finite size.".to_owned())?;
+        let shown = current == Some(page);
+        let bitmap = if shown {
+            state.controller.shell.render(scale)
+        } else {
+            state.controller.shell.render_page(page, scale, true)
+        };
+        let bitmap = bitmap.map(|bitmap| PageBitmap {
+            data: bitmap.data,
+            width: bitmap.width,
+            height: bitmap.height,
+            stride: bitmap.stride,
+        });
+        let (width, height) = sheet.pixels;
+        let left = origin_x.saturating_add(stack.width().saturating_sub(width) / 2);
+        let top = origin_y.saturating_add(stack.top(page).unwrap_or(0));
+        let mut hits = Vec::new();
+        if let (true, Some(matrix)) = (shown, to_device) {
+            let view_matrix = view::view_matrix(matrix, zoom);
+            for (is_current, rects) in &finds {
+                for bounds in rects {
+                    let rect = view::object_rect(view_matrix, *bounds);
+                    let scaled_rect = RECT {
+                        left: left.saturating_add((rect.left * factor) as i32),
+                        top: top.saturating_add((rect.top * factor) as i32),
+                        right: left.saturating_add((rect.right * factor) as i32),
+                        bottom: top.saturating_add((rect.bottom * factor) as i32),
+                    };
+                    hits.push((*is_current, scaled_rect));
+                }
+            }
+        }
+        frames.push(PageFrame {
+            left,
+            top,
+            width,
+            height,
+            bitmap,
+            finds: hits,
+        });
+    }
+    Ok((frames, status))
 }
 
 fn scroll_from_message(window: HWND, state: &mut AppState, bar: i32, code: u16) {
@@ -1549,12 +1757,12 @@ fn paint_page(window: HWND, hdc: windows_sys::Win32::Graphics::Gdi::HDC) -> Resu
     // SAFETY: background is a GDI brush created above and is no longer in use.
     unsafe { DeleteObject(background) };
 
-    let frame = with_state(window, |state| render_frame(state, window))
+    let (frames, status) = with_state(window, |state| render_frames(state, window))
         .ok_or_else(|| "The page window state is unavailable.".to_owned())??;
-    if let Some(frame) = frame {
-        if let Some(status) = frame.status.as_deref() {
-            set_status(window, status);
-        }
+    if let Some(status) = status.as_deref() {
+        set_status(window, status);
+    }
+    for frame in &frames {
         let page_rect = RECT {
             left: frame.left,
             top: frame.top,
@@ -1576,17 +1784,22 @@ fn paint_page(window: HWND, hdc: windows_sys::Win32::Graphics::Gdi::HDC) -> Resu
         unsafe { DeleteObject(white) };
 
         if let Some(bitmap) = frame.bitmap.as_ref() {
-            draw_bitmap(buffer.dc, &frame, bitmap)?;
+            draw_bitmap(buffer.dc, frame, bitmap)?;
         }
+        draw_finds(buffer.dc, frame)?;
     }
-    let (panel_width, dpi) = with_state(window, |state| {
-        (property_panel_width_for(state, width), state.dpi)
+    let (panel_width, top, dpi) = with_state(window, |state| {
+        (
+            property_panel_width_for(state, width),
+            page_top(state),
+            state.dpi,
+        )
     })
-    .unwrap_or((0, DEFAULT_DPI));
+    .unwrap_or((0, 0, DEFAULT_DPI));
     if panel_width > 0 {
         let separator = RECT {
             left: panel_width.saturating_sub(1),
-            top: page_top(dpi),
+            top,
             right: panel_width.saturating_add(1),
             bottom: height.saturating_sub(scaled(22, dpi)),
         };
@@ -1606,6 +1819,40 @@ fn paint_page(window: HWND, hdc: windows_sys::Win32::Graphics::Gdi::HDC) -> Resu
     // SAFETY: both device contexts and their client-sized regions are live for this copy.
     if unsafe { BitBlt(hdc, 0, 0, width, height, buffer.dc, 0, 0, SRCCOPY) } == 0 {
         return Err("Could not present the rendered page.".to_owned());
+    }
+    Ok(())
+}
+
+/// The search hits on a page: the current one in orange, the others in yellow, each framed
+/// two pixels wide.
+fn draw_finds(
+    hdc: windows_sys::Win32::Graphics::Gdi::HDC,
+    frame: &PageFrame,
+) -> Result<(), String> {
+    for (is_current, rect) in &frame.finds {
+        let color = if *is_current {
+            FIND_CURRENT_COLOR
+        } else {
+            FIND_OTHER_COLOR
+        };
+        // SAFETY: CreateSolidBrush has no pointer arguments and returns a caller-owned brush.
+        let brush = unsafe { CreateSolidBrush(color) };
+        if brush.is_null() {
+            return Err("Could not create the search highlight brush.".to_owned());
+        }
+        let inner = RECT {
+            left: rect.left.saturating_add(1),
+            top: rect.top.saturating_add(1),
+            right: rect.right.saturating_sub(1),
+            bottom: rect.bottom.saturating_sub(1),
+        };
+        // SAFETY: rect, inner and brush are valid for these synchronous GDI calls.
+        unsafe {
+            FrameRect(hdc, rect, brush);
+            FrameRect(hdc, &inner, brush);
+        }
+        // SAFETY: brush is no longer in use.
+        unsafe { DeleteObject(brush) };
     }
     Ok(())
 }
@@ -1802,6 +2049,15 @@ fn drop_selected_files(window: HWND, state: &mut AppState, files: Vec<std::path:
     complete_action(window, state, None, before, effects)
 }
 
+/// The page and document now shown, to tell whether a command went somewhere else.
+fn current_key(state: &AppState) -> Option<(u64, usize)> {
+    state
+        .controller
+        .shell
+        .current()
+        .map(|open| (open.key, open.page))
+}
+
 fn complete_action(
     window: HWND,
     state: &mut AppState,
@@ -1814,14 +2070,9 @@ fn complete_action(
         _ => None,
     });
     let requested_close = effects.contains(&Effect::CloseWindow);
-    let after = state
-        .controller
-        .shell
-        .current()
-        .map(|open| (open.key, open.page));
-    if before != after {
+    let navigated = before != current_key(state);
+    if navigated {
         state.scroll_x = 0;
-        state.scroll_y = 0;
     }
     if state
         .controller
@@ -1831,19 +2082,37 @@ fn complete_action(
     {
         requested_fit.get_or_insert(Fit::Page);
     }
-    if action.is_some_and(|action| {
+    let zoom_changed = action.is_some_and(|action| {
         matches!(
             action,
             Action::ZoomIn | Action::ZoomOut | Action::ActualSize
         )
-    }) {
+    });
+    if zoom_changed {
         state.fit = None;
         state.controller.fitted = None;
+    }
+    let layout_changed =
+        zoom_changed || action == Some(Action::ContinuousScrolling) || requested_fit.is_some();
+    if navigated || layout_changed {
+        state.pending_scroll = true;
     }
     if let Some(fit) = requested_fit {
         state.fit = Some(fit);
     }
+    refresh_views(window, state, requested_fit);
+    requested_close && !state.controller.close_requested()
+}
 
+/// Bring every part of the window up to date with the controller: the find bar, the boxes,
+/// the title, the status line, the panels, the page area, the toolbar, the menus' window list
+/// and the tabs.
+fn refresh_views(window: HWND, state: &mut AppState, requested_fit: Option<Fit>) {
+    let wants_focus = take_find_focus(state);
+    state.find.set_progress(&findbar::progress_text(
+        state.controller.shell.find_progress(),
+    ));
+    sync_boxes(state);
     if let Some(title) = state.controller.new_title() {
         let title = wide(&title);
         // SAFETY: window is live and SetWindowTextW reads the string synchronously.
@@ -1872,6 +2141,12 @@ fn complete_action(
         .map(|(id, action)| (*id, state.controller.enabled(*action)))
         .collect::<Vec<_>>();
     update_toolbar(state.toolbar, &enabled);
+    let switched = state
+        .toolbar_actions
+        .iter()
+        .filter_map(|(id, action)| state.controller.checked(*action).map(|on| (*id, on)))
+        .collect::<Vec<_>>();
+    update_toolbar_checks(state.toolbar, &switched);
     let labels = state.controller.shell.labels();
     let current = state.controller.shell.current_index();
     if let Err(error) = tabstrip::refresh_window_menu(state.menu, &labels, current) {
@@ -1882,7 +2157,161 @@ fn complete_action(
     thumbstrip::invalidate(state.thumbs.window);
     // SAFETY: window is live and the whole client area is to be painted again.
     unsafe { InvalidateRect(window, null(), 1) };
-    requested_close && !state.controller.close_requested()
+    if wants_focus {
+        state.find.focus();
+    }
+}
+
+/// Show the find bar when Ctrl+F asked for it, seeded with the selected text when the bar was
+/// not open. Returns whether the search box should take the keyboard.
+fn take_find_focus(state: &mut AppState) -> bool {
+    if !std::mem::take(&mut state.controller.focus_find) {
+        return false;
+    }
+    let seed = state.controller.find_seed.take();
+    if let Some(seed) = seed.filter(|_| !state.find.shown) {
+        state.find.set_text(&seed);
+        sync_find_from_bar(state);
+        let before = current_key(state);
+        state.controller.submit_find(false);
+        if current_key(state) != before {
+            state.pending_scroll = true;
+            state.scroll_x = 0;
+        }
+    }
+    state.find.shown = true;
+    true
+}
+
+/// Copy what the find bar shows into the controller: the text and the three switches.
+fn sync_find_from_bar(state: &mut AppState) {
+    state.controller.find_text = state.find.text();
+    let (regex, match_case, whole_word) = state.find.options();
+    state.controller.find_options.regex = regex;
+    state.controller.find_options.match_case = match_case;
+    state.controller.find_options.whole_word = whole_word;
+}
+
+/// Show the page number and the zoom in their boxes.
+fn sync_boxes(state: &mut AppState) {
+    state.controller.sync_page_box();
+    let total = format!(" / {}", state.controller.shell.page_count());
+    let zoom = state.controller.zoom_label();
+    state
+        .boxes
+        .set_texts(&state.controller.page_box, &total, &zoom);
+}
+
+/// Which text box a window is, if it is one of the three.
+fn text_box_of(state: &AppState, window: HWND) -> Option<TextBox> {
+    if window.is_null() {
+        None
+    } else if window == state.find.edit() {
+        Some(TextBox::Find)
+    } else if window == state.boxes.page {
+        Some(TextBox::Page)
+    } else if window == state.boxes.zoom {
+        Some(TextBox::Zoom)
+    } else {
+        None
+    }
+}
+
+/// Enter in a text box: search (Shift+Enter searches backwards), go to the page typed, or
+/// apply the zoom typed.
+fn text_box_enter(window: HWND, state: &mut AppState, field: TextBox, backwards: bool) {
+    let before = current_key(state);
+    let mut requested_fit = None;
+    match field {
+        TextBox::Find => {
+            sync_find_from_bar(state);
+            state.controller.submit_find(backwards);
+        }
+        TextBox::Page => {
+            state.controller.page_box = text_of(state.boxes.page, MAX_BOX_UNITS);
+            state.controller.submit_page_box();
+        }
+        TextBox::Zoom => {
+            let text = text_of(state.boxes.zoom, MAX_BOX_UNITS);
+            requested_fit = state.controller.submit_zoom_box(&text);
+            state.fit = None;
+            state.controller.fitted = None;
+            state.pending_scroll = true;
+        }
+    }
+    if let Some(fit) = requested_fit {
+        state.fit = Some(fit);
+    }
+    if current_key(state) != before {
+        state.pending_scroll = true;
+        state.scroll_x = 0;
+    }
+    refresh_views(window, state, requested_fit);
+}
+
+/// Escape in a text box: the find bar closes, the page gets the keyboard back.
+fn text_box_escape(window: HWND, state: &mut AppState, field: TextBox) {
+    // SAFETY: window is the live main window; it takes the keyboard before the box hides.
+    unsafe { SetFocus(window) };
+    if field == TextBox::Find {
+        state.find.shown = false;
+    }
+    refresh_views(window, state, None);
+}
+
+/// In continuous scrolling the page that most of is in view becomes the current page.
+fn follow_scroll(window: HWND, state: &mut AppState) -> Result<(), String> {
+    if !state.controller.continuous {
+        return Ok(());
+    }
+    let Some(stack) = page_stack(state) else {
+        return Ok(());
+    };
+    let view = viewport(window, state)?;
+    let (_, area_height) = content_of(&stack, state.dpi);
+    let most = stack.most_visible(stack_scroll(state, area_height, view.height), view.height);
+    let current = state.controller.shell.current().map(|open| open.page);
+    if let (Some(most), Some(current)) = (most, current)
+        && most != current
+    {
+        state.controller.shell.go_page(most);
+        refresh_views(window, state, None);
+    }
+    Ok(())
+}
+
+/// The text of a window, at most `limit` UTF-16 units long.
+fn text_of(window: HWND, limit: usize) -> String {
+    if window.is_null() {
+        return String::new();
+    }
+    // SAFETY: window is a live control; GetWindowTextLengthW takes no pointers.
+    let length = usize::try_from(unsafe { GetWindowTextLengthW(window) }).unwrap_or(0);
+    let units = length.min(limit);
+    let mut buffer = vec![0_u16; units.saturating_add(1)];
+    let capacity = i32::try_from(buffer.len()).unwrap_or(i32::MAX);
+    // SAFETY: buffer has room for the characters and the terminator, as capacity says.
+    let copied = unsafe { GetWindowTextW(window, buffer.as_mut_ptr(), capacity) };
+    let copied = usize::try_from(copied).unwrap_or(0).min(units);
+    String::from_utf16_lossy(buffer.get(..copied).unwrap_or(&[]))
+}
+
+/// Set the three check states of the toolbar buttons (Edit Mode and the like).
+fn update_toolbar_checks(toolbar: HWND, checked: &[(u32, bool)]) {
+    if toolbar.is_null() {
+        return;
+    }
+    for (id, on) in checked {
+        // SAFETY: toolbar and command identifiers were created together for this window.
+        unsafe {
+            SendMessageW(
+                toolbar,
+                TB_CHECKBUTTON,
+                usize::try_from(*id).unwrap_or(0),
+                if *on { 1 } else { 0 },
+            );
+        }
+    }
 }
 
 fn set_status_bar(status_bar: HWND, text: &str) {
@@ -1936,6 +2365,26 @@ unsafe extern "system" fn window_proc(
                     }
                 }
                 update_toolbar(toolbar, &toolbar_items);
+                if let Some(checks) = with_state(window, |state| {
+                    state
+                        .command_menus
+                        .iter()
+                        .filter_map(|(menu, id, action)| {
+                            state.controller.checked(*action).map(|on| (*menu, *id, on))
+                        })
+                        .collect::<Vec<_>>()
+                }) {
+                    for (menu, id, on) in checks {
+                        // SAFETY: menu and command identifier refer to an item created for this window.
+                        unsafe {
+                            CheckMenuItem(
+                                menu,
+                                id,
+                                MF_BYCOMMAND | if on { MF_CHECKED } else { MF_UNCHECKED },
+                            );
+                        }
+                    }
+                }
                 // SAFETY: window's menu has just had its state updated.
                 unsafe { DrawMenuBar(window) };
             }
@@ -2156,7 +2605,8 @@ unsafe extern "system" fn window_proc(
             let code = (wparam & 0xFFFF) as u16;
             if let Some(Err(error)) = with_state(window, |state| {
                 scroll_from_message(window, state, bar, code);
-                update_scrollbars(window, state)
+                update_scrollbars(window, state)?;
+                follow_scroll(window, state)
             }) {
                 eprintln!("PDF Touch+ Win32: {error}");
             }
@@ -2180,7 +2630,8 @@ unsafe extern "system" fn window_proc(
                             .scroll_y
                             .saturating_sub(delta.saturating_mul(scaled(48, state.dpi)));
                     }
-                    update_page_view(window, state, None)
+                    update_page_view(window, state, None)?;
+                    follow_scroll(window, state)
                 }) {
                     eprintln!("PDF Touch+ Win32: {error}");
                     set_status(window, &error);
@@ -2571,7 +3022,15 @@ mod tests {
     fn page_view_dimensions_follow_zoom_and_dpi() {
         assert_eq!(page_pixel_size((612.0, 792.0), 1.0, 96), Some((612, 792)));
         assert_eq!(page_pixel_size((612.0, 792.0), 1.0, 144), Some((918, 1188)));
-        assert_eq!(content_size((612, 792)), (660, 840));
+        let page = PageStack::new(
+            0,
+            vec![Sheet {
+                points: (612.0, 792.0),
+                pixels: (612, 792),
+            }],
+            0,
+        );
+        assert_eq!(content_of(&page, 96), (660, 840));
         assert_eq!(page_pixel_size((f64::INFINITY, 10.0), 1.0, 96), None);
     }
 
