@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::ffi::c_void;
 use std::mem::transmute_copy;
 use std::os::windows::ffi::OsStringExt;
@@ -10,6 +11,7 @@ use windows_sys::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
     CoTaskMemFree, CoUninitialize,
 };
+use windows_sys::Win32::UI::Shell::{DragFinish, DragQueryFileW, HDROP};
 use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
 use windows_sys::core::GUID;
 
@@ -346,6 +348,40 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }
 
+/// The most files one drop brings in; the rest are ignored.
+const MAX_DROPPED_FILES: u32 = 1_000;
+/// The longest path Windows hands over (characters, without the end mark).
+const MAX_DROPPED_UNITS: usize = 32_767;
+
+/// The files dropped on the window, read from the drop handle, which is released here.
+pub fn take_dropped_files(drop: HDROP) -> Vec<PathBuf> {
+    // SAFETY: drop is the handle of the WM_DROPFILES message, valid until DragFinish.
+    let count = unsafe { DragQueryFileW(drop, u32::MAX, null_mut(), 0) };
+    let mut files = Vec::new();
+    for index in 0..count.min(MAX_DROPPED_FILES) {
+        // SAFETY: drop is valid; a null buffer asks only for the length of the name.
+        let length = unsafe { DragQueryFileW(drop, index, null_mut(), 0) } as usize;
+        if length == 0 || length > MAX_DROPPED_UNITS {
+            continue;
+        }
+        let mut buffer = vec![0_u16; length + 1];
+        let capacity = u32::try_from(buffer.len()).unwrap_or(u32::MAX);
+        // SAFETY: buffer holds capacity units; Windows writes at most that many, with an end mark.
+        let copied = unsafe { DragQueryFileW(drop, index, buffer.as_mut_ptr(), capacity) };
+        if let Some(units) = buffer.get(..copied as usize) {
+            files.push(path_from_units(units));
+        }
+    }
+    // SAFETY: drop came with this message and is released once, after its names are read.
+    unsafe { DragFinish(drop) };
+    files
+}
+
+/// A path from the UTF-16 units Windows gives (no end mark).
+pub fn path_from_units(units: &[u16]) -> PathBuf {
+    PathBuf::from(OsString::from_wide(units))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -379,5 +415,13 @@ mod tests {
         let dialog =
             create_file_dialog(&[filter]).expect("the native Open dialog should initialize");
         assert!(!dialog.0.is_null());
+    }
+
+    #[test]
+    fn dropped_paths_keep_their_spaces_and_non_ascii_letters() {
+        let text = "C:\\Belgeler\\Şirket raporu ı.pdf";
+        let units: Vec<u16> = text.encode_utf16().collect();
+        assert_eq!(path_from_units(&units), PathBuf::from(text));
+        assert_eq!(path_from_units(&[]), PathBuf::new());
     }
 }

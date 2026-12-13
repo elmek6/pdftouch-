@@ -4,6 +4,7 @@ use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
 mod filedialog;
+mod tabstrip;
 mod thumbstrip;
 
 use pdftouch_ui::action::{Action, Chord, Key};
@@ -40,6 +41,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_F1, VK_F2, VK_F3, VK_F4, VK_F11, VK_HOME, VK_NEXT, VK_OEM_MINUS, VK_OEM_PLUS, VK_PRIOR,
     VK_RETURN, VK_TAB,
 };
+use windows_sys::Win32::UI::Shell::{DragAcceptFiles, HDROP};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     ACCEL, AppendMenuW, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBN_KILLFOCUS, CBN_SELCHANGE,
     CBS_DROPDOWNLIST, CW_USEDEFAULT, CreateAcceleratorTableW, CreateMenu, CreatePopupMenu,
@@ -52,10 +54,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SB_THUMBTRACK, SB_TOP, SB_VERT, SCROLLINFO, SIF_ALL, SIF_PAGE, SIF_POS, SIF_RANGE, SW_HIDE,
     SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetMenu, SetWindowLongPtrW, SetWindowPos,
     SetWindowTextW, ShowWindow, TranslateAcceleratorW, TranslateMessage, WM_CLOSE, WM_COMMAND,
-    WM_DESTROY, WM_DPICHANGED, WM_HSCROLL, WM_INITMENUPOPUP, WM_KEYDOWN, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY, WM_PAINT,
-    WM_SIZE, WM_VSCROLL, WNDCLASSEXW, WS_BORDER, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW,
-    WS_VISIBLE, WS_VSCROLL,
+    WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_HSCROLL, WM_INITMENUPOPUP, WM_KEYDOWN,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY,
+    WM_NOTIFY, WM_PAINT, WM_SIZE, WM_VSCROLL, WNDCLASSEXW, WS_BORDER, WS_CHILD, WS_HSCROLL,
+    WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
 };
 
 const CLASS_NAME: &str = "PDFTouchWinMain";
@@ -95,6 +97,7 @@ struct AppState {
     scroll_y: i32,
     fit: Option<Fit>,
     thumbs: thumbstrip::ThumbStrip,
+    tabs: tabstrip::TabStrip,
 }
 
 fn property_panel_width_for(state: &AppState, client_width: i32) -> i32 {
@@ -170,6 +173,7 @@ fn run() -> Result<(), String> {
         scroll_y: 0,
         fit: None,
         thumbs: thumbstrip::ThumbStrip::new(),
+        tabs: tabstrip::TabStrip::new(),
     });
 
     // SAFETY: a null module name asks for this process's module handle.
@@ -200,6 +204,10 @@ fn run() -> Result<(), String> {
         return Err("RegisterClassExW failed.".to_owned());
     }
     if let Err(error) = thumbstrip::register(instance) {
+        destroy_resources(&mut state);
+        return Err(error);
+    }
+    if let Err(error) = tabstrip::register(instance) {
         destroy_resources(&mut state);
         return Err(error);
     }
@@ -249,8 +257,9 @@ fn run() -> Result<(), String> {
         return Err("SetMenu failed.".to_owned());
     }
 
-    // SAFETY: window is live.
+    // SAFETY: window is live; it accepts files dragged from Explorer (WM_DROPFILES).
     unsafe {
+        DragAcceptFiles(window, 1);
         ShowWindow(window, SW_SHOW);
         DrawMenuBar(window);
     }
@@ -484,6 +493,21 @@ fn create_child_controls(
             return Err(error);
         }
     };
+    let tab_strip = match tabstrip::create(window, instance) {
+        Ok(strip) => strip,
+        Err(error) => {
+            // SAFETY: the controls are live children and the image list is process-owned.
+            unsafe {
+                DestroyWindow(thumb_strip);
+                DestroyWindow(status_bar);
+                DestroyWindow(property_list);
+                DestroyWindow(toolbar);
+                ImageList_Destroy(image_list);
+            }
+            return Err(error);
+        }
+    };
+    state.tabs.window = tab_strip;
     state.thumbs.window = thumb_strip;
     state.toolbar = toolbar;
     state.property_list = property_list;
@@ -719,6 +743,8 @@ fn layout_controls(window: HWND, state: &AppState) -> Result<(), String> {
     let status_height = scaled(22, state.dpi);
     let panel_width = property_panel_width_for(state, width);
     let flags = SWP_NOZORDER | SWP_NOACTIVATE;
+    // the page area, the property list and the thumbnails start under the tab row
+    let content_top = page_top(state.dpi);
     // SAFETY: toolbar belongs to window and remains valid during this call.
     if unsafe {
         SetWindowPos(
@@ -749,6 +775,7 @@ fn layout_controls(window: HWND, state: &AppState) -> Result<(), String> {
     {
         return Err("SetWindowPos failed for the status bar.".to_owned());
     }
+    tabstrip::place(state.tabs.window, 0, toolbar_height, width, state.dpi)?;
     if property_panel_visible(state) {
         // SAFETY: property_list belongs to window and remains valid during this call.
         if unsafe {
@@ -756,9 +783,9 @@ fn layout_controls(window: HWND, state: &AppState) -> Result<(), String> {
                 state.property_list,
                 null_mut(),
                 0,
-                toolbar_height,
+                content_top,
                 panel_width,
-                height.saturating_sub(toolbar_height + status_height).max(0),
+                height.saturating_sub(content_top + status_height).max(0),
                 flags,
             )
         } == 0
@@ -781,11 +808,11 @@ fn layout_controls(window: HWND, state: &AppState) -> Result<(), String> {
         unsafe { ShowWindow(state.property_list, SW_HIDE) };
     }
     let strip_width = thumbstrip::panel_width_for(state, width);
-    let strip_height = height.saturating_sub(toolbar_height + status_height).max(0);
+    let strip_height = height.saturating_sub(content_top + status_height).max(0);
     thumbstrip::place(
         state.thumbs.window,
         width.saturating_sub(strip_width),
-        toolbar_height,
+        content_top,
         strip_width,
         strip_height,
     )?;
@@ -809,6 +836,11 @@ fn layout_controls(window: HWND, state: &AppState) -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+/// The top of the page area in device pixels: under the toolbar and the tab row.
+fn page_top(dpi: u32) -> i32 {
+    scaled(40, dpi).saturating_add(tabstrip::height(dpi))
 }
 
 fn property_panel_visible(state: &AppState) -> bool {
@@ -1275,7 +1307,8 @@ fn viewport(window: HWND, state: &AppState) -> Result<Viewport, String> {
     let height = client
         .bottom
         .saturating_sub(client.top)
-        .saturating_sub(scaled(40 + 22, state.dpi))
+        .saturating_sub(page_top(state.dpi))
+        .saturating_sub(scaled(22, state.dpi))
         .max(0);
     Ok(Viewport {
         left,
@@ -1418,8 +1451,8 @@ fn render_frame(state: &mut AppState, window: HWND) -> Result<Option<PageFrame>,
     } else {
         margin.saturating_sub(state.scroll_x)
     });
-    let toolbar_top = scaled(40, state.dpi);
-    let top = toolbar_top.saturating_add(if content.1 <= view.height {
+    let content_top = page_top(state.dpi);
+    let top = content_top.saturating_add(if content.1 <= view.height {
         (view.height - height) / 2
     } else {
         margin.saturating_sub(state.scroll_y)
@@ -1553,7 +1586,7 @@ fn paint_page(window: HWND, hdc: windows_sys::Win32::Graphics::Gdi::HDC) -> Resu
     if panel_width > 0 {
         let separator = RECT {
             left: panel_width.saturating_sub(1),
-            top: scaled(40, dpi),
+            top: page_top(dpi),
             right: panel_width.saturating_add(1),
             bottom: height.saturating_sub(scaled(22, dpi)),
         };
@@ -1744,7 +1777,7 @@ fn perform_action(window: HWND, state: &mut AppState, action: Action) -> bool {
         .map(|open| (open.key, open.page));
     state.controller.perform(action);
     let effects = state.controller.take_effects();
-    complete_action(window, state, action, before, effects)
+    complete_action(window, state, Some(action), before, effects)
 }
 
 fn open_selected_files(window: HWND, state: &mut AppState, files: Vec<std::path::PathBuf>) -> bool {
@@ -1755,13 +1788,24 @@ fn open_selected_files(window: HWND, state: &mut AppState, files: Vec<std::path:
         .map(|open| (open.key, open.page));
     state.controller.open_files(files);
     let effects = state.controller.take_effects();
-    complete_action(window, state, Action::Open, before, effects)
+    complete_action(window, state, Some(Action::Open), before, effects)
+}
+
+fn drop_selected_files(window: HWND, state: &mut AppState, files: Vec<std::path::PathBuf>) -> bool {
+    let before = state
+        .controller
+        .shell
+        .current()
+        .map(|open| (open.key, open.page));
+    state.controller.drop_files(files);
+    let effects = state.controller.take_effects();
+    complete_action(window, state, None, before, effects)
 }
 
 fn complete_action(
     window: HWND,
     state: &mut AppState,
-    action: Action,
+    action: Option<Action>,
     before: Option<(u64, usize)>,
     effects: Vec<Effect>,
 ) -> bool {
@@ -1787,10 +1831,12 @@ fn complete_action(
     {
         requested_fit.get_or_insert(Fit::Page);
     }
-    if matches!(
-        action,
-        Action::ZoomIn | Action::ZoomOut | Action::ActualSize
-    ) {
+    if action.is_some_and(|action| {
+        matches!(
+            action,
+            Action::ZoomIn | Action::ZoomOut | Action::ActualSize
+        )
+    }) {
         state.fit = None;
         state.controller.fitted = None;
     }
@@ -1826,6 +1872,13 @@ fn complete_action(
         .map(|(id, action)| (*id, state.controller.enabled(*action)))
         .collect::<Vec<_>>();
     update_toolbar(state.toolbar, &enabled);
+    let labels = state.controller.shell.labels();
+    let current = state.controller.shell.current_index();
+    if let Err(error) = tabstrip::refresh_window_menu(state.menu, &labels, current) {
+        eprintln!("PDF Touch+ Win32: {error}");
+        set_status_bar(state.status_bar, &error);
+    }
+    tabstrip::invalidate(state.tabs.window);
     thumbstrip::invalidate(state.thumbs.window);
     // SAFETY: window is live and the whole client area is to be painted again.
     unsafe { InvalidateRect(window, null(), 1) };
@@ -1960,6 +2013,17 @@ unsafe extern "system" fn window_proc(
                 return 0;
             }
             let command = (wparam & 0xFFFF) as u32;
+            if let Some(index) = tabstrip::document_of_command(command) {
+                let close = with_state(window, |state| {
+                    tabstrip::show_document(window, state, index)
+                })
+                .unwrap_or(false);
+                if close {
+                    // SAFETY: queue a close after the controller borrow has ended.
+                    unsafe { PostMessageW(window, WM_CLOSE, 0, 0) };
+                }
+                return 0;
+            }
             let action = with_state(window, |state| {
                 let action = action_for_id(&state.actions, command)?;
                 state.controller.enabled(action).then_some(action)
@@ -2199,6 +2263,16 @@ unsafe extern "system" fn window_proc(
             }
             // SAFETY: window is live and its DPI-dependent page area changed.
             unsafe { InvalidateRect(window, null(), 1) };
+            0
+        }
+        WM_DROPFILES => {
+            let files = filedialog::take_dropped_files(wparam as HDROP);
+            let close = with_state(window, |state| drop_selected_files(window, state, files))
+                .unwrap_or(false);
+            if close {
+                // SAFETY: queue a close after the controller borrow has ended.
+                unsafe { PostMessageW(window, WM_CLOSE, 0, 0) };
+            }
             0
         }
         WM_CLOSE => {
