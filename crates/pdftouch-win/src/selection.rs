@@ -1,6 +1,36 @@
 //! Small, window-independent conversions used by the Win32 page selection bridge.
 
-use pdftouch_ui::view::{Modifiers, Point};
+use pdftouch_ui::gesture::Cursor as GestureCursor;
+use pdftouch_ui::shell::Tool;
+use pdftouch_ui::view::{Modifiers, Point, ResizeCursor};
+
+/// A native Windows cursor selected from the window-library-independent gesture state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowCursor {
+    Arrow,
+    Hand,
+    Crosshair,
+    SizeAll,
+    SizeNWSE,
+    SizeNESW,
+    SizeWE,
+    SizeNS,
+}
+
+/// Map the shared gesture's pointer shape and active tool to a native cursor.
+pub fn window_cursor(cursor: Option<GestureCursor>, tool: Tool) -> WindowCursor {
+    match cursor {
+        Some(GestureCursor::Move | GestureCursor::Grabbing) => WindowCursor::SizeAll,
+        Some(GestureCursor::PointingHand) => WindowCursor::Hand,
+        Some(GestureCursor::Crosshair) => WindowCursor::Crosshair,
+        Some(GestureCursor::Resize(ResizeCursor::DiagonalDown)) => WindowCursor::SizeNWSE,
+        Some(GestureCursor::Resize(ResizeCursor::DiagonalUp)) => WindowCursor::SizeNESW,
+        Some(GestureCursor::Resize(ResizeCursor::Horizontal)) => WindowCursor::SizeWE,
+        Some(GestureCursor::Resize(ResizeCursor::Vertical)) => WindowCursor::SizeNS,
+        None if tool != Tool::Select => WindowCursor::Crosshair,
+        None => WindowCursor::Arrow,
+    }
+}
 
 /// An arrow key that can move the selected objects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,7 +79,12 @@ pub fn modifiers(ctrl: bool, shift: bool, alt: bool) -> Modifiers {
 
 #[cfg(test)]
 mod tests {
-    use super::{ArrowKey, band_rect, modifiers, nudge_step, page_point};
+    use super::{
+        ArrowKey, WindowCursor, band_rect, modifiers, nudge_step, page_point, window_cursor,
+    };
+    use pdftouch_ui::gesture::Cursor;
+    use pdftouch_ui::shell::Tool;
+    use pdftouch_ui::view::ResizeCursor;
 
     #[test]
     fn device_pixel_becomes_page_view_pixel() {
@@ -77,5 +112,22 @@ mod tests {
     fn arrow_keys_have_point_nudge_directions() {
         assert_eq!(nudge_step(ArrowKey::Left), (-1.0, 0.0));
         assert_eq!(nudge_step(ArrowKey::Down), (0.0, 1.0));
+    }
+
+    #[test]
+    fn gesture_cursor_maps_to_native_size_and_tool_shapes() {
+        assert_eq!(
+            window_cursor(Some(Cursor::Move), Tool::Select),
+            WindowCursor::SizeAll
+        );
+        assert_eq!(
+            window_cursor(
+                Some(Cursor::Resize(ResizeCursor::DiagonalDown)),
+                Tool::Select,
+            ),
+            WindowCursor::SizeNWSE
+        );
+        assert_eq!(window_cursor(None, Tool::Line), WindowCursor::Crosshair);
+        assert_eq!(window_cursor(None, Tool::Select), WindowCursor::Arrow);
     }
 }

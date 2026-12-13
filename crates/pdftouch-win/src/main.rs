@@ -16,7 +16,7 @@ use pdftouch_ui::action::{Action, Chord, Key};
 use pdftouch_ui::controller::{Controller, Effect};
 use pdftouch_ui::gesture::{PageFrame as UiPageFrame, Pointer};
 use pdftouch_ui::icons::{self, IconSize};
-use pdftouch_ui::menu::{Entry, Menu, Submenu};
+use pdftouch_ui::menu::{CONTEXT_MENU, Entry, Menu, Submenu};
 use pdftouch_ui::panelstate::{self, Choice, PropertyState};
 use pdftouch_ui::shell::{Edit, Group, GroupId, Mode, Prop, Row, Tool};
 use pdftouch_ui::store::Store;
@@ -55,18 +55,20 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     CBS_DROPDOWNLIST, CW_USEDEFAULT, CheckMenuItem, CreateAcceleratorTableW, CreateMenu,
     CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyAcceleratorTable, DestroyMenu,
     DestroyWindow, DispatchMessageW, DrawMenuBar, EN_KILLFOCUS, ES_AUTOHSCROLL, EnableMenuItem,
-    FALT, FCONTROL, FSHIFT, FVIRTKEY, GWLP_USERDATA, GetClientRect, GetMessageW, GetScrollInfo,
-    GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, HACCEL, HMENU, MF_BYCOMMAND,
-    MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, PostMessageW,
-    PostQuitMessage, RegisterClassExW, SB_BOTTOM, SB_ENDSCROLL, SB_HORZ, SB_LINEDOWN, SB_LINEUP,
-    SB_PAGEDOWN, SB_PAGEUP, SB_THUMBPOSITION, SB_THUMBTRACK, SB_TOP, SB_VERT, SCROLLINFO, SIF_ALL,
-    SIF_PAGE, SIF_POS, SIF_RANGE, SW_HIDE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW,
-    SetMenu, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TranslateAcceleratorW,
-    TranslateMessage, WM_CAPTURECHANGED, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_DPICHANGED,
-    WM_DROPFILES, WM_HSCROLL, WM_INITMENUPOPUP, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY, WM_PAINT, WM_SIZE,
-    WM_VSCROLL, WNDCLASSEXW, WS_BORDER, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
-    WS_VSCROLL,
+    FALT, FCONTROL, FSHIFT, FVIRTKEY, GWLP_USERDATA, GetClientRect, GetCursorPos, GetMessageW,
+    GetScrollInfo, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, HACCEL, HMENU,
+    IDC_ARROW, IDC_CROSS, IDC_HAND, IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE,
+    IDC_SIZEWE, LoadCursorW, MF_BYCOMMAND, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR,
+    MF_STRING, MF_UNCHECKED, MSG, PostMessageW, PostQuitMessage, RegisterClassExW, SB_BOTTOM,
+    SB_ENDSCROLL, SB_HORZ, SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP, SB_THUMBPOSITION,
+    SB_THUMBTRACK, SB_TOP, SB_VERT, SCROLLINFO, SIF_ALL, SIF_PAGE, SIF_POS, SIF_RANGE, SW_HIDE,
+    SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetCursor, SetMenu, SetWindowLongPtrW,
+    SetWindowPos, SetWindowTextW, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
+    TranslateAcceleratorW, TranslateMessage, WM_CAPTURECHANGED, WM_CLOSE, WM_COMMAND, WM_DESTROY,
+    WM_DPICHANGED, WM_DROPFILES, WM_HSCROLL, WM_INITMENUPOPUP, WM_KEYDOWN, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY, WM_PAINT,
+    WM_RBUTTONUP, WM_SIZE, WM_VSCROLL, WNDCLASSEXW, WS_BORDER, WS_CHILD, WS_HSCROLL,
+    WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
 };
 
 const CLASS_NAME: &str = "PDFTouchWinMain";
@@ -1954,6 +1956,7 @@ enum SelectionEvent {
     Hover,
     Press,
     Release,
+    Secondary,
 }
 
 fn page_selection_event(
@@ -2000,6 +2003,9 @@ fn page_selection_event(
                     state.pointer.drag_to(at);
                 }
             }
+            SelectionEvent::Secondary => {
+                Pointer::secondary_click(&mut state.controller.shell, &frame, at);
+            }
             SelectionEvent::Press if selecting => state.pointer.press(
                 &mut state.controller.shell,
                 &frame,
@@ -2033,6 +2039,142 @@ fn page_selection_event(
         Ok(true)
     })
     .unwrap_or(Ok(false))
+}
+
+fn set_page_cursor(window: HWND, x: i32, y: i32) -> Result<(), String> {
+    with_state(window, |state| {
+        let frames = render_frames(state, window)?.0;
+        let Some(shown) = frames.iter().find(|frame| {
+            x >= frame.left
+                && x < frame.left.saturating_add(frame.width)
+                && y >= frame.top
+                && y < frame.top.saturating_add(frame.height)
+        }) else {
+            state.pointer.leave();
+            return set_native_cursor(selection::WindowCursor::Arrow);
+        };
+        let current = state.controller.shell.current().map(|open| open.page);
+        if current != Some(shown.page) {
+            return set_native_cursor(selection::WindowCursor::Arrow);
+        }
+        let Some(at) = selection::page_point(x, y, shown.left, shown.top, state.dpi) else {
+            return set_native_cursor(selection::WindowCursor::Arrow);
+        };
+        let Some(frame) = UiPageFrame::of(&mut state.controller.shell) else {
+            return set_native_cursor(selection::WindowCursor::Arrow);
+        };
+        if !frame.facts.editable {
+            return set_native_cursor(selection::WindowCursor::Arrow);
+        }
+        let cursor = if state.pointer.gesture == pdftouch_ui::gesture::Gesture::Idle {
+            state
+                .pointer
+                .hover_at(&frame, at, state.pointer.hover_wanted(&frame))
+        } else {
+            state.pointer.drag_to(at)
+        };
+        set_native_cursor(selection::window_cursor(cursor, frame.tool))
+    })
+    .unwrap_or(Ok(()))
+}
+
+fn set_native_cursor(cursor: selection::WindowCursor) -> Result<(), String> {
+    let name = match cursor {
+        selection::WindowCursor::Arrow => IDC_ARROW,
+        selection::WindowCursor::Hand => IDC_HAND,
+        selection::WindowCursor::Crosshair => IDC_CROSS,
+        selection::WindowCursor::SizeAll => IDC_SIZEALL,
+        selection::WindowCursor::SizeNWSE => IDC_SIZENWSE,
+        selection::WindowCursor::SizeNESW => IDC_SIZENESW,
+        selection::WindowCursor::SizeWE => IDC_SIZEWE,
+        selection::WindowCursor::SizeNS => IDC_SIZENS,
+    };
+    // SAFETY: LoadCursorW loads a system cursor by a standard Windows cursor name.
+    let handle = unsafe { LoadCursorW(null_mut(), name) };
+    if handle.is_null() {
+        return Err("Could not load the native page cursor.".to_owned());
+    }
+    // SAFETY: the returned system cursor is valid and SetCursor changes only the current shape.
+    unsafe { SetCursor(handle) };
+    Ok(())
+}
+
+fn show_context_menu(window: HWND, x: i32, y: i32) -> Result<(), String> {
+    // SAFETY: CreatePopupMenu creates an owned menu for this synchronous call.
+    let popup = unsafe { CreatePopupMenu() };
+    if popup.is_null() {
+        return Err("Could not create the page context menu.".to_owned());
+    }
+    let built = with_state(window, |state| {
+        append_context_entries(popup, CONTEXT_MENU, state);
+        let mut point = POINT { x, y };
+        // SAFETY: point is writable and GetCursorPos fills it for the current mouse position.
+        if unsafe { GetCursorPos(&mut point) } == 0 {
+            return Err("Could not place the page context menu.".to_owned());
+        }
+        // SAFETY: popup and window are live for the synchronous popup call.
+        let command = unsafe {
+            TrackPopupMenu(
+                popup,
+                TPM_RIGHTBUTTON | TPM_RETURNCMD,
+                point.x,
+                point.y,
+                0,
+                window,
+                null(),
+            )
+        };
+        if command == 0 {
+            return Ok(());
+        }
+        let action = action_for_id(&state.actions, command as u32);
+        if let Some(action) = action.filter(|action| state.controller.enabled(*action)) {
+            perform_action(window, state, action);
+        }
+        Ok(())
+    })
+    .unwrap_or(Ok(()));
+    // SAFETY: popup was created for this call and is no longer needed.
+    unsafe { DestroyMenu(popup) };
+    built
+}
+
+fn append_context_entries(menu: HMENU, entries: &[Entry], state: &mut AppState) {
+    for entry in entries {
+        match entry {
+            Entry::Separator => {
+                // SAFETY: menu is live and a separator has no string or command.
+                unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, null()) };
+            }
+            Entry::Command(action) => {
+                let Some(id) = command_id(&state.actions, *action) else {
+                    continue;
+                };
+                let label = wide(&action.label());
+                let enabled = state.controller.enabled(*action);
+                let flags = MF_STRING | if enabled { 0 } else { MF_GRAYED };
+                // SAFETY: menu is live, id belongs to this action table, and label is alive for call.
+                unsafe { AppendMenuW(menu, flags, id as usize, label.as_ptr()) };
+            }
+            Entry::Submenu(submenu) => {
+                // SAFETY: CreatePopupMenu creates an owned submenu for this synchronous menu build.
+                let child = unsafe { CreatePopupMenu() };
+                if child.is_null() {
+                    continue;
+                }
+                append_context_entries(child, submenu.entries(), state);
+                let label = wide(submenu.label());
+                // SAFETY: both menus are live and AppendMenuW copies the submenu label.
+                if unsafe {
+                    AppendMenuW(menu, MF_STRING | MF_POPUP, child as usize, label.as_ptr())
+                } == 0
+                {
+                    // SAFETY: child was not attached and is no longer needed.
+                    unsafe { DestroyMenu(child) };
+                }
+            }
+        }
+    }
 }
 
 /// The search hits on a page: the current one in orange, the others in yellow, each framed
@@ -2814,6 +2956,10 @@ unsafe extern "system" fn window_proc(
                         Ok(true) => {
                             // SAFETY: the live page area must repaint its hover overlay.
                             unsafe { InvalidateRect(window, null(), 0) };
+                            let y = i32::from((lparam >> 16) as u16 as i16);
+                            if let Err(error) = set_page_cursor(window, x, y) {
+                                set_status(window, &error);
+                            }
                             return 0;
                         }
                         Ok(false) => {}
@@ -2889,6 +3035,24 @@ unsafe extern "system" fn window_proc(
                 unsafe { InvalidateRect(window, null(), 0) };
             }
             0
+        }
+        WM_RBUTTONUP => {
+            let x = i32::from(lparam as u16 as i16);
+            let y = i32::from((lparam >> 16) as u16 as i16);
+            match page_selection_event(window, x, y, SelectionEvent::Secondary) {
+                Ok(true) => {
+                    let _ = with_state(window, |state| refresh_views(window, state, None));
+                    if let Err(error) = show_context_menu(window, x, y) {
+                        set_status(window, &error);
+                    }
+                    0
+                }
+                Ok(false) => 0,
+                Err(error) => {
+                    set_status(window, &error);
+                    0
+                }
+            }
         }
         WM_KEYDOWN => {
             let key = wparam as u32;

@@ -184,12 +184,12 @@ Seçili nesneyi sürükleyerek taşıma (hayalet görüntü), tutamaçla boyutla
 ok tuşları (Shift: 10 pt); çizgi/dikdörtgen/metin ekleme araçlarının sayfadaki fare kısmı.
 
 ### W2c — Pano, sağ tık menüsü, imleçler
-**Durum: alındı (kullanıcının avaresi; prompt docs/avare.md'de; avare commit etmez)**
+**Durum: bitti (bkz. WIN-W2c commit)** — yönetici denetimi bekliyor: Ctrl+X/C/V, resim/metin yapıştırma, sağ tık menüsü, imleçler
 Kes/kopyala/yapıştır (`sysclip`), resim yapıştırma, sağ tık menüsü (`TrackPopupMenu`, `menu`
 listesinden), imleç şekilleri (taşı, boyutlandır, artı).
 
 ### W3a — Form → Win32 diyalog üreticisi (temel türler)
-**Durum: boş**
+**Durum: alındı (kullanıcının avaresi; prompt docs/avare.md'de; avare commit etmez)**
 `dialogform::Form`'dan çalışma anında diyalog kuran tek üretici (kalıcı pencere, Tab sırası,
 Enter = ok, Esc = iptal). Bu aşamada `Kind`: Note, Error, Group (GroupBox), Rule, Text,
 Password, Choice, Check, Radio, Button, Pair. Olaylar `dialogform`'un `Event`'leriyle aynı yola.
