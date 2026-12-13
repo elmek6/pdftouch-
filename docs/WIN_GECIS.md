@@ -236,9 +236,9 @@ Kod yazma (küçük düzeltme dışında). Slint programındaki her menü komutu
 
 | Ölçüm | pdftouch-app (Slint) | pdftouch-win (Win32) |
 |---|---|---|
-| release exe (MB) | 29 (2026-12-10) | |
-| temiz release derleme (dk) | | |
-| bir satır sonrası derleme (sn) | | |
+| release exe (MiB; bayt) | 27,85; 29.200.384 (2026-12-13) | 4,54; 4.764.160 (2026-12-13) |
+| temiz release derleme | 12 dk 55 sn | 3 dk 32 sn |
+| bir satır sonrası derleme | 3 dk 47 sn | 37 sn (bağımlılıklar ısındı) |
 
 ## 4. Takıldı
 
