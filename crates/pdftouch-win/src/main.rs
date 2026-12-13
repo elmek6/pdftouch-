@@ -3,16 +3,22 @@
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
+mod filedialog;
+
 use pdftouch_ui::action::{Action, Chord, Key};
 use pdftouch_ui::controller::{Controller, Effect};
 use pdftouch_ui::icons::{self, IconSize};
 use pdftouch_ui::menu::{Entry, Menu, Submenu};
 use pdftouch_ui::store::Store;
+use pdftouch_ui::view::{self, Fit};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateDIBSection, DIB_RGB_COLORS, DeleteObject,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, CreateCompatibleBitmap,
+    CreateCompatibleDC, CreateDIBSection, CreateSolidBrush, DIB_RGB_COLORS, DeleteDC, DeleteObject,
+    EndPaint, FillRect, InvalidateRect, PAINTSTRUCT, SRCCOPY, SelectObject, StretchDIBits,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::Controls::SetScrollInfo;
 use windows_sys::Win32::UI::Controls::{
     BTNS_BUTTON, CCS_TOP, ICC_BAR_CLASSES, ILC_COLOR32, INITCOMMONCONTROLSEX, ImageList_Add,
     ImageList_Create, ImageList_Destroy, InitCommonControlsEx, NMTTDISPINFOW, SB_SETTEXTW,
@@ -22,19 +28,22 @@ use windows_sys::Win32::UI::Controls::{
 };
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    VK_DELETE, VK_END, VK_ESCAPE, VK_F1, VK_F2, VK_F3, VK_F4, VK_F11, VK_HOME, VK_NEXT,
-    VK_OEM_MINUS, VK_OEM_PLUS, VK_PRIOR, VK_TAB,
+    GetKeyState, VK_CONTROL, VK_DELETE, VK_END, VK_ESCAPE, VK_F1, VK_F2, VK_F3, VK_F4, VK_F11,
+    VK_HOME, VK_NEXT, VK_OEM_MINUS, VK_OEM_PLUS, VK_PRIOR, VK_TAB,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     ACCEL, AppendMenuW, CW_USEDEFAULT, CreateAcceleratorTableW, CreateMenu, CreatePopupMenu,
     CreateWindowExW, DefWindowProcW, DestroyAcceleratorTable, DestroyMenu, DestroyWindow,
     DispatchMessageW, DrawMenuBar, EnableMenuItem, FALT, FCONTROL, FSHIFT, FVIRTKEY, GWLP_USERDATA,
-    GetClientRect, GetMessageW, GetWindowLongPtrW, HACCEL, HMENU, MF_BYCOMMAND, MF_GRAYED,
-    MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassExW,
-    SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetMenu, SetWindowLongPtrW, SetWindowPos,
-    ShowWindow, TranslateAcceleratorW, TranslateMessage, WM_CLOSE, WM_COMMAND, WM_DESTROY,
-    WM_DPICHANGED, WM_INITMENUPOPUP, WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY, WM_SIZE, WNDCLASSEXW,
-    WS_CHILD, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    GetClientRect, GetMessageW, GetScrollInfo, GetWindowLongPtrW, HACCEL, HMENU, MF_BYCOMMAND,
+    MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, PostQuitMessage,
+    RegisterClassExW, SB_BOTTOM, SB_ENDSCROLL, SB_HORZ, SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN,
+    SB_PAGEUP, SB_THUMBPOSITION, SB_THUMBTRACK, SB_TOP, SB_VERT, SCROLLINFO, SIF_ALL, SIF_PAGE,
+    SIF_POS, SIF_RANGE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetMenu,
+    SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TranslateAcceleratorW,
+    TranslateMessage, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_DPICHANGED, WM_HSCROLL,
+    WM_INITMENUPOPUP, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY, WM_PAINT, WM_SIZE,
+    WM_VSCROLL, WNDCLASSEXW, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
 };
 
 const CLASS_NAME: &str = "PDFTouchWinMain";
@@ -43,6 +52,10 @@ const WINDOW_WIDTH: i32 = 1_100;
 const WINDOW_HEIGHT: i32 = 760;
 const DEFAULT_DPI: u32 = 96;
 const MAX_DPI: u32 = 960;
+const PAGE_MARGIN: i32 = 24;
+const MAX_RENDER_SIDE: usize = 8_192;
+const MAX_RENDER_PIXELS: usize = 12_000_000;
+const MAX_VIEW_SIDE: i32 = 1_000_000;
 
 type CommandMenuItems = Vec<(HMENU, u32, Action)>;
 type ToolbarActions = Vec<(u32, Action)>;
@@ -59,6 +72,9 @@ struct AppState {
     toolbar_actions: ToolbarActions,
     tooltips: Vec<(u32, Vec<u16>)>,
     dpi: u32,
+    scroll_x: i32,
+    scroll_y: i32,
+    fit: Option<Fit>,
 }
 
 fn main() {
@@ -69,6 +85,7 @@ fn main() {
 }
 
 fn run() -> Result<(), String> {
+    let _com_apartment = filedialog::ComApartment::initialize()?;
     let controls = INITCOMMONCONTROLSEX {
         dwSize: std::mem::size_of::<INITCOMMONCONTROLSEX>() as u32,
         dwICC: ICC_BAR_CLASSES,
@@ -100,6 +117,9 @@ fn run() -> Result<(), String> {
         toolbar_actions: Vec::new(),
         tooltips: Vec::new(),
         dpi: DEFAULT_DPI,
+        scroll_x: 0,
+        scroll_y: 0,
+        fit: None,
     });
 
     // SAFETY: a null module name asks for this process's module handle.
@@ -138,7 +158,7 @@ fn run() -> Result<(), String> {
             0,
             class_name.as_ptr(),
             title.as_ptr(),
-            WS_OVERLAPPEDWINDOW,
+            WS_OVERLAPPEDWINDOW | WS_HSCROLL | WS_VSCROLL,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             WINDOW_WIDTH,
@@ -153,7 +173,6 @@ fn run() -> Result<(), String> {
         destroy_resources(&mut state);
         return Err("CreateWindowExW failed.".to_owned());
     }
-
     // SAFETY: window is live and GetDpiForWindow accepts any valid HWND.
     let dpi = unsafe { GetDpiForWindow(window) };
     state.dpi = if dpi == 0 {
@@ -339,7 +358,7 @@ fn create_child_controls(
         .map(|(id, action)| (*id, wide(&action.tip())))
         .collect();
     // SAFETY: status_bar is live and SendMessageW copies this text synchronously.
-    let ready = wide("Ready");
+    let ready = wide(state.controller.shell.status());
     unsafe {
         SendMessageW(status_bar, SB_SETTEXTW, 0, ready.as_ptr() as LPARAM);
     }
@@ -538,6 +557,475 @@ fn layout_controls(window: HWND, toolbar: HWND, status_bar: HWND, dpi: u32) -> R
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+struct Viewport {
+    width: i32,
+    height: i32,
+}
+
+struct PageFrame {
+    left: i32,
+    top: i32,
+    width: i32,
+    height: i32,
+    bitmap: Option<PageBitmap>,
+    status: Option<String>,
+}
+
+struct PageBitmap {
+    data: Vec<u8>,
+    width: usize,
+    height: usize,
+    stride: usize,
+}
+
+struct PaintBuffer {
+    dc: windows_sys::Win32::Graphics::Gdi::HDC,
+    bitmap: windows_sys::Win32::Graphics::Gdi::HBITMAP,
+    previous: windows_sys::Win32::Graphics::Gdi::HGDIOBJ,
+}
+
+impl PaintBuffer {
+    fn new(
+        target: windows_sys::Win32::Graphics::Gdi::HDC,
+        width: i32,
+        height: i32,
+    ) -> Result<Self, String> {
+        // SAFETY: target is the live device context returned by BeginPaint.
+        let dc = unsafe { CreateCompatibleDC(target) };
+        if dc.is_null() {
+            return Err("Could not create the page back buffer.".to_owned());
+        }
+        // SAFETY: target is live and width and height are positive client dimensions.
+        let bitmap = unsafe { CreateCompatibleBitmap(target, width, height) };
+        if bitmap.is_null() {
+            // SAFETY: dc was created above and has no selected bitmap.
+            unsafe { DeleteDC(dc) };
+            return Err("Could not allocate the page back buffer.".to_owned());
+        }
+        // SAFETY: bitmap is a GDI bitmap and dc is the compatible memory context above.
+        let previous = unsafe { SelectObject(dc, bitmap) };
+        if previous.is_null() || previous as isize == -1 {
+            // SAFETY: bitmap was created above and selection failed.
+            unsafe { DeleteObject(bitmap) };
+            // SAFETY: dc was created above and owns no selected bitmap.
+            unsafe { DeleteDC(dc) };
+            return Err("Could not select the page back buffer.".to_owned());
+        }
+        Ok(Self {
+            dc,
+            bitmap,
+            previous,
+        })
+    }
+}
+
+impl Drop for PaintBuffer {
+    fn drop(&mut self) {
+        // SAFETY: restore the original object before deleting the selected bitmap.
+        unsafe { SelectObject(self.dc, self.previous) };
+        // SAFETY: bitmap is owned by this back buffer and is no longer selected.
+        unsafe { DeleteObject(self.bitmap) };
+        // SAFETY: dc was created for this back buffer and has no selected owned bitmap now.
+        unsafe { DeleteDC(self.dc) };
+    }
+}
+
+fn viewport(window: HWND, dpi: u32) -> Result<Viewport, String> {
+    let mut client = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    // SAFETY: client is a valid out parameter and window is a live HWND.
+    if unsafe { GetClientRect(window, &mut client) } == 0 {
+        return Err("GetClientRect failed while sizing the page area.".to_owned());
+    }
+    let width = client.right.saturating_sub(client.left).max(0);
+    let height = client
+        .bottom
+        .saturating_sub(client.top)
+        .saturating_sub(scaled(40 + 22, dpi))
+        .max(0);
+    Ok(Viewport { width, height })
+}
+
+fn page_size_points(state: &mut AppState) -> Option<(f64, f64)> {
+    state.controller.shell.layout().map(|layout| layout.size)
+}
+
+fn page_pixel_size(size: (f64, f64), zoom: f64, dpi: u32) -> Option<(i32, i32)> {
+    let factor = f64::from(bounded_dpi(dpi)) / 96.0;
+    let width = size.0 * zoom * factor;
+    let height = size.1 * zoom * factor;
+    if !width.is_finite()
+        || !height.is_finite()
+        || width <= 0.0
+        || height <= 0.0
+        || width > f64::from(MAX_VIEW_SIDE - PAGE_MARGIN * 2)
+        || height > f64::from(MAX_VIEW_SIDE - PAGE_MARGIN * 2)
+    {
+        return None;
+    }
+    Some((width.ceil() as i32, height.ceil() as i32))
+}
+
+fn content_size(page: (i32, i32)) -> (i32, i32) {
+    (
+        page.0.saturating_add(PAGE_MARGIN * 2).min(MAX_VIEW_SIDE),
+        page.1.saturating_add(PAGE_MARGIN * 2).min(MAX_VIEW_SIDE),
+    )
+}
+
+fn render_scale(size: (f64, f64), zoom: f64, dpi: u32) -> Option<f64> {
+    if !size.0.is_finite() || !size.1.is_finite() || size.0 <= 0.0 || size.1 <= 0.0 {
+        return None;
+    }
+    let base = zoom * f64::from(bounded_dpi(dpi)) / 96.0;
+    if !base.is_finite() || base <= 0.0 {
+        return None;
+    }
+    let side_limit = (MAX_RENDER_SIDE as f64 / size.0).min(MAX_RENDER_SIDE as f64 / size.1);
+    let area_limit = (MAX_RENDER_PIXELS as f64 / (size.0 * size.1)).sqrt();
+    let scale = base.min(side_limit).min(area_limit);
+    (scale.is_finite() && scale > 0.0).then_some(scale)
+}
+
+fn fit_page(state: &mut AppState, fit: Fit, view: Viewport, dpi: u32) {
+    let Some(size) = page_size_points(state) else {
+        state.fit = Some(fit);
+        return;
+    };
+    let factor = f64::from(bounded_dpi(dpi)) / 96.0;
+    let margin = f64::from(scaled(PAGE_MARGIN as u32, dpi)) * 2.0;
+    let room = (
+        (f64::from(view.width) - margin).max(1.0) / factor,
+        (f64::from(view.height) - margin).max(1.0) / factor,
+    );
+    if let Some(zoom) = view::zoom_fitting(size, room, fit == Fit::Width) {
+        state.controller.shell.set_zoom(zoom);
+        state.controller.fitted = Some((fit, zoom));
+        if let Some(open) = state.controller.shell.current_mut() {
+            open.fitted = true;
+        }
+    }
+    state.fit = Some(fit);
+    state.scroll_x = 0;
+    state.scroll_y = 0;
+}
+
+fn update_scrollbars(window: HWND, state: &mut AppState) -> Result<(), String> {
+    let view = viewport(window, state.dpi)?;
+    let page = page_size_points(state)
+        .and_then(|size| page_pixel_size(size, state.controller.shell.zoom(), state.dpi));
+    let content = page.map_or((view.width, view.height), content_size);
+    state.scroll_x = state
+        .scroll_x
+        .clamp(0, content.0.saturating_sub(view.width).max(0));
+    state.scroll_y = state
+        .scroll_y
+        .clamp(0, content.1.saturating_sub(view.height).max(0));
+
+    let horizontal = SCROLLINFO {
+        cbSize: std::mem::size_of::<SCROLLINFO>() as u32,
+        fMask: SIF_RANGE | SIF_PAGE | SIF_POS,
+        nMin: 0,
+        nMax: content.0.saturating_sub(1),
+        nPage: u32::try_from(view.width.max(0)).unwrap_or(0),
+        nPos: state.scroll_x,
+        nTrackPos: 0,
+    };
+    let vertical = SCROLLINFO {
+        cbSize: std::mem::size_of::<SCROLLINFO>() as u32,
+        fMask: SIF_RANGE | SIF_PAGE | SIF_POS,
+        nMin: 0,
+        nMax: content.1.saturating_sub(1),
+        nPage: u32::try_from(view.height.max(0)).unwrap_or(0),
+        nPos: state.scroll_y,
+        nTrackPos: 0,
+    };
+    // SAFETY: both descriptors are valid and window owns standard horizontal and vertical bars.
+    unsafe {
+        SetScrollInfo(window, SB_HORZ, &horizontal, 1);
+        SetScrollInfo(window, SB_VERT, &vertical, 1);
+    }
+    Ok(())
+}
+
+fn update_page_view(
+    window: HWND,
+    state: &mut AppState,
+    requested_fit: Option<Fit>,
+) -> Result<(), String> {
+    let view = viewport(window, state.dpi)?;
+    if let Some(fit) = requested_fit.or(state.fit) {
+        fit_page(state, fit, view, state.dpi);
+    }
+    update_scrollbars(window, state)
+}
+
+fn render_frame(state: &mut AppState, window: HWND) -> Result<Option<PageFrame>, String> {
+    let view = viewport(window, state.dpi)?;
+    let Some(layout) = state.controller.shell.layout() else {
+        return Ok(None);
+    };
+    let size = layout.size;
+    let status = layout
+        .error
+        .map(|error| format!("Page is read-only: {error}"));
+    let zoom = state.controller.shell.zoom();
+    let Some((width, height)) = page_pixel_size(size, zoom, state.dpi) else {
+        return Err("The page dimensions are invalid or too large to display.".to_owned());
+    };
+    let content = content_size((width, height));
+    let margin = scaled(PAGE_MARGIN as u32, state.dpi);
+    let left = if content.0 <= view.width {
+        (view.width - width) / 2
+    } else {
+        margin.saturating_sub(state.scroll_x)
+    };
+    let toolbar_top = scaled(40, state.dpi);
+    let top = toolbar_top.saturating_add(if content.1 <= view.height {
+        (view.height - height) / 2
+    } else {
+        margin.saturating_sub(state.scroll_y)
+    });
+    let bitmap = match render_scale(size, zoom, state.dpi) {
+        Some(scale) => state.controller.shell.render(scale),
+        None => return Err("The page cannot be rendered at a finite size.".to_owned()),
+    };
+    let bitmap = bitmap.map(|bitmap| PageBitmap {
+        data: bitmap.data,
+        width: bitmap.width,
+        height: bitmap.height,
+        stride: bitmap.stride,
+    });
+    Ok(Some(PageFrame {
+        left,
+        top,
+        width,
+        height,
+        bitmap,
+        status,
+    }))
+}
+
+fn scroll_from_message(window: HWND, state: &mut AppState, bar: i32, code: u16) {
+    let mut info = SCROLLINFO {
+        cbSize: std::mem::size_of::<SCROLLINFO>() as u32,
+        fMask: SIF_ALL,
+        nMin: 0,
+        nMax: 0,
+        nPage: 0,
+        nPos: 0,
+        nTrackPos: 0,
+    };
+    // SAFETY: info is a valid output descriptor and bar selects a standard window scrollbar.
+    if unsafe { GetScrollInfo(window, bar, &mut info) } == 0 {
+        return;
+    }
+    let horizontal = bar == SB_HORZ;
+    let current = if horizontal {
+        state.scroll_x
+    } else {
+        state.scroll_y
+    };
+    let line = scaled(48, state.dpi);
+    let page = i32::try_from(info.nPage).unwrap_or(i32::MAX);
+    let next = match i32::from(code) {
+        SB_LINEUP => current.saturating_sub(line),
+        SB_LINEDOWN => current.saturating_add(line),
+        SB_PAGEUP => current.saturating_sub(page),
+        SB_PAGEDOWN => current.saturating_add(page),
+        SB_THUMBPOSITION | SB_THUMBTRACK => info.nTrackPos,
+        SB_TOP => 0,
+        SB_BOTTOM => info.nMax,
+        SB_ENDSCROLL => current,
+        _ => return,
+    };
+    let limit = info.nMax.saturating_sub(page.saturating_sub(1)).max(0);
+    if horizontal {
+        state.scroll_x = next.clamp(0, limit);
+    } else {
+        state.scroll_y = next.clamp(0, limit);
+    }
+}
+
+fn paint_page(window: HWND, hdc: windows_sys::Win32::Graphics::Gdi::HDC) -> Result<(), String> {
+    let mut client = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    // SAFETY: client is a valid out parameter and window is live.
+    if unsafe { GetClientRect(window, &mut client) } == 0 {
+        return Err("GetClientRect failed while painting the page.".to_owned());
+    }
+    let width = client.right.saturating_sub(client.left).max(0);
+    let height = client.bottom.saturating_sub(client.top).max(0);
+    if width == 0 || height == 0 {
+        return Ok(());
+    }
+    let buffer = PaintBuffer::new(hdc, width, height)?;
+    // SAFETY: CreateSolidBrush has no pointer arguments and returns a caller-owned brush.
+    let background = unsafe { CreateSolidBrush(0x00F0_F0F0) };
+    if background.is_null() {
+        return Err("Could not create the page-area background brush.".to_owned());
+    }
+    // SAFETY: client and background are valid for this synchronous GDI call.
+    if unsafe { FillRect(buffer.dc, &client, background) } == 0 {
+        // SAFETY: background is a GDI brush created above and is no longer in use.
+        unsafe { DeleteObject(background) };
+        return Err("Could not clear the page back buffer.".to_owned());
+    }
+    // SAFETY: background is a GDI brush created above and is no longer in use.
+    unsafe { DeleteObject(background) };
+
+    let frame = with_state(window, |state| render_frame(state, window))
+        .ok_or_else(|| "The page window state is unavailable.".to_owned())??;
+    if let Some(frame) = frame {
+        if let Some(status) = frame.status.as_deref() {
+            set_status(window, status);
+        }
+        let page_rect = RECT {
+            left: frame.left,
+            top: frame.top,
+            right: frame.left.saturating_add(frame.width),
+            bottom: frame.top.saturating_add(frame.height),
+        };
+        // SAFETY: CreateSolidBrush has no pointer arguments and returns a caller-owned brush.
+        let white = unsafe { CreateSolidBrush(0x00FF_FFFF) };
+        if white.is_null() {
+            return Err("Could not create the page background brush.".to_owned());
+        }
+        // SAFETY: page_rect and white are valid for this synchronous GDI call.
+        if unsafe { FillRect(buffer.dc, &page_rect, white) } == 0 {
+            // SAFETY: white is a GDI brush created above and is no longer in use.
+            unsafe { DeleteObject(white) };
+            return Err("Could not clear the page background.".to_owned());
+        }
+        // SAFETY: white is a GDI brush created above and is no longer in use.
+        unsafe { DeleteObject(white) };
+
+        if let Some(bitmap) = frame.bitmap.as_ref() {
+            draw_bitmap(buffer.dc, &frame, bitmap)?;
+        }
+    }
+    // SAFETY: both device contexts and their client-sized regions are live for this copy.
+    if unsafe { BitBlt(hdc, 0, 0, width, height, buffer.dc, 0, 0, SRCCOPY) } == 0 {
+        return Err("Could not present the rendered page.".to_owned());
+    }
+    Ok(())
+}
+
+fn draw_bitmap(
+    hdc: windows_sys::Win32::Graphics::Gdi::HDC,
+    frame: &PageFrame,
+    bitmap: &PageBitmap,
+) -> Result<(), String> {
+    let pixel_count = bitmap
+        .width
+        .checked_mul(bitmap.height)
+        .ok_or_else(|| "Rendered page dimensions overflow.".to_owned())?;
+    let source_row = bitmap
+        .width
+        .checked_mul(3)
+        .ok_or_else(|| "Rendered page row size overflow.".to_owned())?;
+    let source_len = bitmap
+        .stride
+        .checked_mul(bitmap.height)
+        .ok_or_else(|| "Rendered page buffer size overflow.".to_owned())?;
+    let output_len = pixel_count
+        .checked_mul(4)
+        .ok_or_else(|| "Rendered page display buffer size overflow.".to_owned())?;
+    if bitmap.width == 0
+        || bitmap.height == 0
+        || bitmap.width > MAX_RENDER_SIDE
+        || bitmap.height > MAX_RENDER_SIDE
+        || pixel_count > MAX_RENDER_PIXELS
+        || bitmap.stride < source_row
+        || bitmap.data.len() < source_len
+        || output_len > MAX_RENDER_PIXELS * 4
+    {
+        return Err("PDFium returned a page bitmap with invalid dimensions.".to_owned());
+    }
+    let width =
+        i32::try_from(bitmap.width).map_err(|_| "Rendered page width is too large.".to_owned())?;
+    let height = i32::try_from(bitmap.height)
+        .map_err(|_| "Rendered page height is too large.".to_owned())?;
+    let image_size = u32::try_from(output_len)
+        .map_err(|_| "Rendered page bitmap is too large for Windows.".to_owned())?;
+    let mut pixels = vec![0_u8; output_len];
+    for y in 0..bitmap.height {
+        for x in 0..bitmap.width {
+            let source_offset = y * bitmap.stride + x * 3;
+            let target_offset = (y * bitmap.width + x) * 4;
+            let Some(source) = bitmap.data.get(source_offset..source_offset + 3) else {
+                return Err("PDFium returned incomplete page pixels.".to_owned());
+            };
+            let Some(target) = pixels.get_mut(target_offset..target_offset + 4) else {
+                return Err("The page display buffer is incomplete.".to_owned());
+            };
+            target.copy_from_slice(&[source[2], source[1], source[0], 0]);
+        }
+    }
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width,
+            biHeight: -height,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB,
+            biSizeImage: image_size,
+            biXPelsPerMeter: 0,
+            biYPelsPerMeter: 0,
+            biClrUsed: 0,
+            biClrImportant: 0,
+        },
+        bmiColors: [windows_sys::Win32::Graphics::Gdi::RGBQUAD {
+            rgbBlue: 0,
+            rgbGreen: 0,
+            rgbRed: 0,
+            rgbReserved: 0,
+        }],
+    };
+    // SAFETY: pixels and info describe a valid top-down 32-bit DIB for this GDI call.
+    let result = unsafe {
+        StretchDIBits(
+            hdc,
+            frame.left,
+            frame.top,
+            frame.width,
+            frame.height,
+            0,
+            0,
+            width,
+            height,
+            pixels.as_ptr().cast(),
+            &info,
+            DIB_RGB_COLORS,
+            SRCCOPY,
+        )
+    };
+    if result == -1 {
+        return Err("Windows could not draw the rendered PDF page.".to_owned());
+    }
+    Ok(())
+}
+
+fn set_status(window: HWND, text: &str) {
+    let status_bar = with_state(window, |state| state.status_bar).unwrap_or(null_mut());
+    if status_bar.is_null() {
+        return;
+    }
+    let text = wide(text);
+    // SAFETY: status_bar is live and SendMessageW copies the UTF-16 text synchronously.
+    unsafe { SendMessageW(status_bar, SB_SETTEXTW, 0, text.as_ptr() as LPARAM) };
+}
+
 fn scaled(logical: u32, dpi: u32) -> i32 {
     let value = u64::from(logical)
         .saturating_mul(u64::from(bounded_dpi(dpi)))
@@ -589,6 +1077,102 @@ fn destroy_resources(state: &mut AppState) {
         unsafe { DestroyAcceleratorTable(state.accelerators) };
         state.accelerators = null_mut();
     }
+}
+
+fn perform_action(window: HWND, state: &mut AppState, action: Action) -> bool {
+    let before = state
+        .controller
+        .shell
+        .current()
+        .map(|open| (open.key, open.page));
+    state.controller.perform(action);
+    let effects = state.controller.take_effects();
+    complete_action(window, state, action, before, effects)
+}
+
+fn open_selected_files(window: HWND, state: &mut AppState, files: Vec<std::path::PathBuf>) -> bool {
+    let before = state
+        .controller
+        .shell
+        .current()
+        .map(|open| (open.key, open.page));
+    state.controller.open_files(files);
+    let effects = state.controller.take_effects();
+    complete_action(window, state, Action::Open, before, effects)
+}
+
+fn complete_action(
+    window: HWND,
+    state: &mut AppState,
+    action: Action,
+    before: Option<(u64, usize)>,
+    effects: Vec<Effect>,
+) -> bool {
+    let mut requested_fit = effects.iter().find_map(|effect| match effect {
+        Effect::Fit(fit) => Some(*fit),
+        _ => None,
+    });
+    let requested_close = effects.contains(&Effect::CloseWindow);
+    let after = state
+        .controller
+        .shell
+        .current()
+        .map(|open| (open.key, open.page));
+    if before != after {
+        state.scroll_x = 0;
+        state.scroll_y = 0;
+    }
+    if state
+        .controller
+        .shell
+        .current()
+        .is_some_and(|open| !open.fitted)
+    {
+        requested_fit.get_or_insert(Fit::Page);
+    }
+    if matches!(
+        action,
+        Action::ZoomIn | Action::ZoomOut | Action::ActualSize
+    ) {
+        state.fit = None;
+        state.controller.fitted = None;
+    }
+    if let Some(fit) = requested_fit {
+        state.fit = Some(fit);
+    }
+
+    if let Some(title) = state.controller.new_title() {
+        let title = wide(&title);
+        // SAFETY: window is live and SetWindowTextW reads the string synchronously.
+        unsafe { SetWindowTextW(window, title.as_ptr()) };
+    }
+    let status = state.controller.shell.status().to_owned();
+    set_status_bar(
+        state.status_bar,
+        if status.is_empty() { "Ready" } else { &status },
+    );
+    if let Err(error) = update_page_view(window, state, requested_fit) {
+        eprintln!("PDF Touch+ Win32: {error}");
+        set_status_bar(state.status_bar, &error);
+    }
+    let enabled = state
+        .toolbar_actions
+        .iter()
+        .map(|(id, action)| (*id, state.controller.enabled(*action)))
+        .collect::<Vec<_>>();
+    update_toolbar(state.toolbar, &enabled);
+    // SAFETY: window is live and the whole client area is to be painted again.
+    unsafe { InvalidateRect(window, null(), 1) };
+    requested_close && !state.controller.close_requested()
+}
+
+fn set_status_bar(status_bar: HWND, text: &str) {
+    if status_bar.is_null() {
+        return;
+    }
+    let text = wide(text);
+    // SAFETY: status_bar is live and SendMessageW copies the UTF-16 text synchronously.
+    unsafe { SendMessageW(status_bar, SB_SETTEXTW, 0, text.as_ptr() as LPARAM) };
 }
 
 unsafe extern "system" fn window_proc(
@@ -673,31 +1257,22 @@ unsafe extern "system" fn window_proc(
         }
         WM_COMMAND => {
             let command = (wparam & 0xFFFF) as u32;
-            let (close, toolbar, enabled) = with_state(window, |state| {
-                let Some(action) = action_for_id(&state.actions, command) else {
-                    return (false, state.toolbar, Vec::new());
-                };
-                if !state.controller.enabled(action) {
-                    return (false, state.toolbar, Vec::new());
-                }
-                state.controller.perform(action);
-                let requested_close = state
-                    .controller
-                    .take_effects()
-                    .contains(&Effect::CloseWindow);
-                let enabled = state
-                    .toolbar_actions
-                    .iter()
-                    .map(|(id, action)| (*id, state.controller.enabled(*action)))
-                    .collect::<Vec<_>>();
-                (
-                    requested_close && !state.controller.close_requested(),
-                    state.toolbar,
-                    enabled,
-                )
+            let action = with_state(window, |state| {
+                let action = action_for_id(&state.actions, command)?;
+                state.controller.enabled(action).then_some(action)
             })
-            .unwrap_or((false, null_mut(), Vec::new()));
-            update_toolbar(toolbar, &enabled);
+            .flatten();
+            let close = match action {
+                Some(Action::Open) => filedialog::WinFileDialogs::new(window)
+                    .open_documents()
+                    .and_then(|files| {
+                        with_state(window, |state| open_selected_files(window, state, files))
+                    })
+                    .unwrap_or(false),
+                Some(action) => with_state(window, |state| perform_action(window, state, action))
+                    .unwrap_or(false),
+                None => false,
+            };
             if close {
                 // SAFETY: queue a close after the controller borrow has ended.
                 unsafe { PostMessageW(window, WM_CLOSE, 0, 0) };
@@ -705,14 +1280,76 @@ unsafe extern "system" fn window_proc(
             0
         }
         WM_SIZE => {
-            if let Some((toolbar, status_bar, dpi)) =
-                with_state(window, |state| (state.toolbar, state.status_bar, state.dpi))
-                && !toolbar.is_null()
-                && !status_bar.is_null()
-                && let Err(error) = layout_controls(window, toolbar, status_bar, dpi)
-            {
+            if let Some(Err(error)) = with_state(window, |state| {
+                if state.toolbar.is_null() || state.status_bar.is_null() {
+                    return Ok(());
+                }
+                layout_controls(window, state.toolbar, state.status_bar, state.dpi)?;
+                update_page_view(window, state, None)
+            }) {
+                eprintln!("PDF Touch+ Win32: {error}");
+                set_status(window, &error);
+            }
+            // SAFETY: window is live and its client dimensions have changed.
+            unsafe { InvalidateRect(window, null(), 1) };
+            0
+        }
+        WM_HSCROLL | WM_VSCROLL => {
+            let bar = if message == WM_HSCROLL {
+                SB_HORZ
+            } else {
+                SB_VERT
+            };
+            let code = (wparam & 0xFFFF) as u16;
+            if let Some(Err(error)) = with_state(window, |state| {
+                scroll_from_message(window, state, bar, code);
+                update_scrollbars(window, state)
+            }) {
                 eprintln!("PDF Touch+ Win32: {error}");
             }
+            // SAFETY: window is live and the scroll position changed.
+            unsafe { InvalidateRect(window, null(), 1) };
+            0
+        }
+        WM_MOUSEWHEEL => {
+            let delta = i32::from(((wparam >> 16) & 0xFFFF) as u16 as i16) / 120;
+            if delta != 0 {
+                // SAFETY: GetKeyState reads the current state of a virtual key on this UI thread.
+                let control = unsafe { GetKeyState(VK_CONTROL as i32) } < 0;
+                if let Some(Err(error)) = with_state(window, |state| {
+                    if control {
+                        let zoom = view::zoom_stepped(state.controller.shell.zoom(), delta);
+                        state.controller.shell.set_zoom(zoom);
+                        state.fit = None;
+                        state.controller.fitted = None;
+                    } else {
+                        state.scroll_y = state
+                            .scroll_y
+                            .saturating_sub(delta.saturating_mul(scaled(48, state.dpi)));
+                    }
+                    update_page_view(window, state, None)
+                }) {
+                    eprintln!("PDF Touch+ Win32: {error}");
+                    set_status(window, &error);
+                }
+                // SAFETY: window is live and the zoom or scroll position changed.
+                unsafe { InvalidateRect(window, null(), 1) };
+            }
+            0
+        }
+        WM_PAINT => {
+            let mut paint = PAINTSTRUCT::default();
+            // SAFETY: paint is a valid out parameter and window is in its paint cycle.
+            let hdc = unsafe { BeginPaint(window, &mut paint) };
+            if hdc.is_null() {
+                return 0;
+            }
+            if let Err(error) = paint_page(window, hdc) {
+                eprintln!("PDF Touch+ Win32: {error}");
+                set_status(window, &error);
+            }
+            // SAFETY: BeginPaint succeeded for this window and paint descriptor.
+            unsafe { EndPaint(window, &paint) };
             0
         }
         WM_DPICHANGED => {
@@ -760,14 +1397,18 @@ unsafe extern "system" fn window_proc(
                     eprintln!("PDF Touch+ Win32: SetWindowPos failed for WM_DPICHANGED.");
                 }
             }
-            if let Some((toolbar, status_bar, dpi)) =
-                with_state(window, |state| (state.toolbar, state.status_bar, state.dpi))
-                && !toolbar.is_null()
-                && !status_bar.is_null()
-                && let Err(error) = layout_controls(window, toolbar, status_bar, dpi)
-            {
+            if let Some(Err(error)) = with_state(window, |state| {
+                if state.toolbar.is_null() || state.status_bar.is_null() {
+                    return Ok(());
+                }
+                layout_controls(window, state.toolbar, state.status_bar, state.dpi)?;
+                update_page_view(window, state, None)
+            }) {
                 eprintln!("PDF Touch+ Win32: {error}");
+                set_status(window, &error);
             }
+            // SAFETY: window is live and its DPI-dependent page area changed.
+            unsafe { InvalidateRect(window, null(), 1) };
             0
         }
         WM_CLOSE => {
@@ -1060,5 +1701,24 @@ mod tests {
         assert_eq!(scaled(24, 144), 36);
         assert_eq!(scaled(22, 120), 28);
         assert_eq!(scaled(24, u32::MAX), 240);
+    }
+
+    #[test]
+    fn page_view_dimensions_follow_zoom_and_dpi() {
+        assert_eq!(page_pixel_size((612.0, 792.0), 1.0, 96), Some((612, 792)));
+        assert_eq!(page_pixel_size((612.0, 792.0), 1.0, 144), Some((918, 1188)));
+        assert_eq!(content_size((612, 792)), (660, 840));
+        assert_eq!(page_pixel_size((f64::INFINITY, 10.0), 1.0, 96), None);
+    }
+
+    #[test]
+    fn render_scale_caps_hostile_page_bitmaps() {
+        let scale = render_scale((100_000.0, 100_000.0), 4.0, 96);
+        assert!(scale.is_some_and(|scale| {
+            scale.is_finite()
+                && 100_000.0 * scale <= MAX_RENDER_SIDE as f64
+                && 100_000.0 * 100_000.0 * scale * scale <= MAX_RENDER_PIXELS as f64
+        }));
+        assert_eq!(render_scale((0.0, 10.0), 1.0, 96), None);
     }
 }
