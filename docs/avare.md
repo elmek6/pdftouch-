@@ -50,7 +50,7 @@ ne yapılacağı + **Dokunulacak:** dosya listesi.)
 ```
 Sen WIN geçişinde W3a aşamasını yapan avaresin. Türkçe çalış.
 
-Çalışma klasörü YALNIZCA: C:\DEPO-1\FIXED\pl\Rust\PDF Touch+\.worktrees\win (git dalı win-gecis).
+Çalışma klasörü YALNIZCA: C:/DEPO-1/FIXED/pl/Rust/PDF Touch+/.worktrees/win (ters bölüyle: C:\DEPO-1\FIXED\pl\Rust\PDF Touch+\.worktrees\win; ".worktrees" önünde bölü işareti VAR) (git dalı win-gecis).
 Bütün komutları orada çalıştır. Bu klasör dışında arama/okuma YASAK (find /, başka sürücü,
 üst klasör). İzinli tek istisna: C:\DEPO-1\FIXED\pl\Phyton\PDFTouch'u yalnızca okumak.
 
