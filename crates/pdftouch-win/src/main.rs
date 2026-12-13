@@ -4,6 +4,7 @@ use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
 mod filedialog;
+mod thumbstrip;
 
 use pdftouch_ui::action::{Action, Chord, Key};
 use pdftouch_ui::controller::{Controller, Effect};
@@ -93,6 +94,7 @@ struct AppState {
     scroll_x: i32,
     scroll_y: i32,
     fit: Option<Fit>,
+    thumbs: thumbstrip::ThumbStrip,
 }
 
 fn property_panel_width_for(state: &AppState, client_width: i32) -> i32 {
@@ -167,6 +169,7 @@ fn run() -> Result<(), String> {
         scroll_x: 0,
         scroll_y: 0,
         fit: None,
+        thumbs: thumbstrip::ThumbStrip::new(),
     });
 
     // SAFETY: a null module name asks for this process's module handle.
@@ -195,6 +198,10 @@ fn run() -> Result<(), String> {
     if unsafe { RegisterClassExW(&window_class) } == 0 {
         destroy_resources(&mut state);
         return Err("RegisterClassExW failed.".to_owned());
+    }
+    if let Err(error) = thumbstrip::register(instance) {
+        destroy_resources(&mut state);
+        return Err(error);
     }
 
     let title = wide(&state.controller.title);
@@ -464,6 +471,20 @@ fn create_child_controls(
         return Err("Could not create the status bar.".to_owned());
     }
 
+    let thumb_strip = match thumbstrip::create(window, instance) {
+        Ok(strip) => strip,
+        Err(error) => {
+            // SAFETY: the controls are live children and the image list is process-owned.
+            unsafe {
+                DestroyWindow(status_bar);
+                DestroyWindow(property_list);
+                DestroyWindow(toolbar);
+                ImageList_Destroy(image_list);
+            }
+            return Err(error);
+        }
+    };
+    state.thumbs.window = thumb_strip;
     state.toolbar = toolbar;
     state.property_list = property_list;
     state.status_bar = status_bar;
@@ -759,6 +780,16 @@ fn layout_controls(window: HWND, state: &AppState) -> Result<(), String> {
         // SAFETY: property_list is a live child of the window.
         unsafe { ShowWindow(state.property_list, SW_HIDE) };
     }
+    let strip_width = thumbstrip::panel_width_for(state, width);
+    let strip_height = height.saturating_sub(toolbar_height + status_height).max(0);
+    thumbstrip::place(
+        state.thumbs.window,
+        width.saturating_sub(strip_width),
+        toolbar_height,
+        strip_width,
+        strip_height,
+    )?;
+    thumbstrip::show(state.thumbs.window, thumbstrip::visible(state));
     // SAFETY: toolbar is live; the packed button dimensions are scaled for the current monitor.
     unsafe {
         SendMessageW(
@@ -1234,11 +1265,12 @@ fn viewport(window: HWND, state: &AppState) -> Result<Viewport, String> {
     if unsafe { GetClientRect(window, &mut client) } == 0 {
         return Err("GetClientRect failed while sizing the page area.".to_owned());
     }
-    let left = property_panel_width_for(state, client.right.saturating_sub(client.left).max(0));
-    let width = client
-        .right
-        .saturating_sub(client.left)
+    let client_width = client.right.saturating_sub(client.left).max(0);
+    let left = property_panel_width_for(state, client_width);
+    let strip = thumbstrip::panel_width_for(state, client_width);
+    let width = client_width
         .saturating_sub(left)
+        .saturating_sub(strip)
         .max(0);
     let height = client
         .bottom
@@ -1794,6 +1826,7 @@ fn complete_action(
         .map(|(id, action)| (*id, state.controller.enabled(*action)))
         .collect::<Vec<_>>();
     update_toolbar(state.toolbar, &enabled);
+    thumbstrip::invalidate(state.thumbs.window);
     // SAFETY: window is live and the whole client area is to be painted again.
     unsafe { InvalidateRect(window, null(), 1) };
     requested_close && !state.controller.close_requested()
