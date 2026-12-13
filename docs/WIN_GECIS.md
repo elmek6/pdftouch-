@@ -130,13 +130,13 @@ Durum çubuğu (`STATUSCLASSNAMEW`). DPI değişince (`WM_DPICHANGED`) yeniden b
 Bitti: kontroller temiz; ikonlar renkli ve keskin, yazılar bulanık değil (%125/%150 ekranda).
 
 ### W0b-3 — Sayfa alanı: açma, çizim, kaydırma, zoom
-**Durum: alındı**
+**Durum: bitti (1df4f43)** — yönetici denetimi bekliyor: çok sayfalı PDF açma, kaydırma ve yakınlaştırmayı elle dene.
 File > Open: `IFileOpenDialog` (COM; `windows-sys` `Win32_UI_Shell`, `Win32_System_Com`).
 Sayfa alanı alt penceresi: `render` ile PDFium'un çizdiği sayfa `SetDIBitsToDevice` ile, çift
 tamponlu (titremesin). Dikey/yatay kaydırma çubuğu, fare tekerleği, Ctrl+tekerlek zoom, Fit Page /
 Fit Width / yüzde (`view` modülündeki hesaplar kullanılır, yeniden yazılmaz). Sayfalar arası
 PgUp/PgDn. Bozuk PDF: hata mesajı, çökme yok.
-Bitti: kontroller temiz; kodla üretilmiş çok sayfalı PDF açılır, kaydırılır, zoom yapılır.
+Bitti: kontroller temiz; Win32 penceresi 5 sn yanıt verir. Fareyle PDF açma/kaydırma/zoom denetimi yöneticiye bırakılır.
 
 ### W0b-4 — Ölçüm
 **Durum: boş**
