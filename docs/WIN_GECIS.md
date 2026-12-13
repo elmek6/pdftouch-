@@ -157,7 +157,7 @@ Sol panel: `Property | Value` (ListView rapor görünümü), grup başlıkları 
 controller'a gider. Panel ile sayfa arasında sürüklenebilir ayırıcı.
 
 ### W1b — Küçük resim şeridi
-**Durum: alındı**
+**Durum: bitti (32c9456)** — yönetici denetimi bekliyor: şeridi tıklayarak sayfa geçişini, kaydırmayı ve View > Page Thumbnails açma/kapamayı elle dene.
 Sağ panel: sayfa küçük resimleri (`thumbs`; owner-draw ListView ya da kendi çizimimiz), tıklama
 sayfaya gider, geçerli sayfa vurgulu, önbellek anahtarı `page_version` (4. değişmez).
 
