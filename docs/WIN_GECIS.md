@@ -162,7 +162,7 @@ Sağ panel: sayfa küçük resimleri (`thumbs`; owner-draw ListView ya da kendi 
 sayfaya gider, geçerli sayfa vurgulu, önbellek anahtarı `page_version` (4. değişmez).
 
 ### W1c — Belge sekmeleri ve Window menüsü
-**Durum: alındı**
+**Durum: bitti (1cee720)** — yönetici denetimi bekliyor: sekmeye tıklama, çarpıyla kapatma, tekerlekle kaydırma, Window menüsü, sürükle-bırak; dikey sekme listesi yok (W5a).
 Birden çok belge: sekme şeridi (Tab Control, kapatma düğmesi, Ctrl+Tab), `tabs` modülü;
 Window menüsü. Sürükle-bırak dosya açma (`DragAcceptFiles` / `WM_DROPFILES`).
 
