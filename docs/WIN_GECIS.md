@@ -130,7 +130,7 @@ Durum çubuğu (`STATUSCLASSNAMEW`). DPI değişince (`WM_DPICHANGED`) yeniden b
 Bitti: kontroller temiz; ikonlar renkli ve keskin, yazılar bulanık değil (%125/%150 ekranda).
 
 ### W0b-3 — Sayfa alanı: açma, çizim, kaydırma, zoom
-**Durum: boş**
+**Durum: alındı**
 File > Open: `IFileOpenDialog` (COM; `windows-sys` `Win32_UI_Shell`, `Win32_System_Com`).
 Sayfa alanı alt penceresi: `render` ile PDFium'un çizdiği sayfa `SetDIBitsToDevice` ile, çift
 tamponlu (titremesin). Dikey/yatay kaydırma çubuğu, fare tekerleği, Ctrl+tekerlek zoom, Fit Page /
