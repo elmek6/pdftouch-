@@ -173,13 +173,13 @@ sürekli kaydırma (bütün sayfalar alt alta); View/Edit kipi düğmesi ve F2; 
 kutusu `1 / N` ve zoom kutusu.
 
 ### W2a — Seçim ve işaretler
-**Durum: alındı (kullanıcının avaresi; avare commit etmez, yönetici commit eder)**
+**Durum: bitti (bkz. WIN-W2a commit)** — yönetici denetimi bekliyor: fareyle hover, tık, Ctrl/Shift, kutu, Alt+tık, Tab
 Edit kipinde nesne üstüne gelince vurgu, tıklayınca seçim, Ctrl/Shift ile çoklu seçim, boş
 alanda sürükleyerek kutu seçimi, Alt+tık alttaki nesne, Tab/Shift+Tab; `marks` ve `gesture`
 modülleri kullanılır, çizim sayfa alanında.
 
 ### W2b — Taşıma ve boyutlandırma
-**Durum: boş**
+**Durum: alındı (kullanıcının avaresi; avare commit etmez, yönetici commit eder)**
 Seçili nesneyi sürükleyerek taşıma (hayalet görüntü), tutamaçla boyutlandırma (Shift: oran),
 ok tuşları (Shift: 10 pt); çizgi/dikdörtgen/metin ekleme araçlarının sayfadaki fare kısmı.
 

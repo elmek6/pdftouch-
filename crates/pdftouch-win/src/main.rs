@@ -6,6 +6,7 @@ use std::ptr::{null, null_mut};
 mod filedialog;
 mod findbar;
 mod pagestack;
+mod selection;
 mod statusbox;
 mod tabstrip;
 mod thumbstrip;
@@ -13,6 +14,7 @@ mod thumbstrip;
 use pagestack::{PageStack, Sheet};
 use pdftouch_ui::action::{Action, Chord, Key};
 use pdftouch_ui::controller::{Controller, Effect};
+use pdftouch_ui::gesture::{PageFrame as UiPageFrame, Pointer};
 use pdftouch_ui::icons::{self, IconSize};
 use pdftouch_ui::menu::{Entry, Menu, Submenu};
 use pdftouch_ui::panelstate::{self, Choice, PropertyState};
@@ -131,6 +133,8 @@ struct AppState {
     sizes: Option<(SizesKey, Vec<(f64, f64)>)>,
     /// Set when the page or the zoom changed by a command: the view goes to the page's top.
     pending_scroll: bool,
+    /// The window-library-independent selection gesture state for the page area.
+    pointer: Pointer,
 }
 
 fn property_panel_width_for(state: &AppState, client_width: i32) -> i32 {
@@ -211,6 +215,7 @@ fn run() -> Result<(), String> {
         boxes: statusbox::StatusBoxes::none(),
         sizes: None,
         pending_scroll: false,
+        pointer: Pointer::default(),
     });
 
     // SAFETY: a null module name asks for this process's module handle.
@@ -1301,6 +1306,7 @@ struct Viewport {
 }
 
 struct PageFrame {
+    page: usize,
     left: i32,
     top: i32,
     width: i32,
@@ -1674,6 +1680,7 @@ fn render_frames(
             }
         }
         frames.push(PageFrame {
+            page,
             left,
             top,
             width,
@@ -1787,6 +1794,7 @@ fn paint_page(window: HWND, hdc: windows_sys::Win32::Graphics::Gdi::HDC) -> Resu
             draw_bitmap(buffer.dc, frame, bitmap)?;
         }
         draw_finds(buffer.dc, frame)?;
+        draw_selection_marks(window, buffer.dc, frame)?;
     }
     let (panel_width, top, dpi) = with_state(window, |state| {
         (
@@ -1821,6 +1829,141 @@ fn paint_page(window: HWND, hdc: windows_sys::Win32::Graphics::Gdi::HDC) -> Resu
         return Err("Could not present the rendered page.".to_owned());
     }
     Ok(())
+}
+
+/// Paint the shared gesture overlay into the same back buffer as the PDF pixels.
+fn draw_selection_marks(
+    window: HWND,
+    hdc: windows_sys::Win32::Graphics::Gdi::HDC,
+    shown: &PageFrame,
+) -> Result<(), String> {
+    let (marks, dpi) = with_state(window, |state| {
+        let current = state.controller.shell.current().map(|open| open.page);
+        if current != Some(shown.page) {
+            return (Vec::new(), state.dpi);
+        }
+        let Some(frame) = UiPageFrame::of(&mut state.controller.shell) else {
+            return (Vec::new(), state.dpi);
+        };
+        (
+            pdftouch_ui::marks::marks(
+                &state.pointer.overlay(&frame, selection_modifiers()),
+                (
+                    f64::from(shown.width) * 96.0 / f64::from(state.dpi.max(1)),
+                    f64::from(shown.height) * 96.0 / f64::from(state.dpi.max(1)),
+                ),
+            ),
+            state.dpi,
+        )
+    })
+    .unwrap_or((Vec::new(), DEFAULT_DPI));
+    let factor = f64::from(bounded_dpi(dpi)) / 96.0;
+    for mark in marks {
+        let rect = RECT {
+            left: shown
+                .left
+                .saturating_add((mark.rect.left * factor).round() as i32),
+            top: shown
+                .top
+                .saturating_add((mark.rect.top * factor).round() as i32),
+            right: shown
+                .left
+                .saturating_add((mark.rect.right * factor).round() as i32),
+            bottom: shown
+                .top
+                .saturating_add((mark.rect.bottom * factor).round() as i32),
+        };
+        // Slint MarkView: accent #3399ff; hover is the same at 60% opacity. GDI has no alpha
+        // FrameRect, so its closest stable equivalent is the same one-device-pixel outline.
+        let color = match mark.kind {
+            pdftouch_ui::marks::MarkKind::Band | pdftouch_ui::marks::MarkKind::DrawRect => 0x000000,
+            pdftouch_ui::marks::MarkKind::Handle => 0x00FF_FFFF,
+            _ => 0x00FF_9933,
+        };
+        // SAFETY: CreateSolidBrush has no pointer arguments and returns a caller-owned brush.
+        let brush = unsafe { CreateSolidBrush(color) };
+        if brush.is_null() {
+            return Err("Could not create a selection mark brush.".to_owned());
+        }
+        // SAFETY: rect is derived from the live page frame and brush remains live for this call.
+        unsafe { FrameRect(hdc, &rect, brush) };
+        // SAFETY: brush is no longer in use.
+        unsafe { DeleteObject(brush) };
+    }
+    Ok(())
+}
+
+fn selection_modifiers() -> pdftouch_ui::view::Modifiers {
+    // SAFETY: GetKeyState only queries the calling thread's keyboard state.
+    let ctrl = unsafe { GetKeyState(VK_CONTROL as i32) } < 0;
+    // SAFETY: GetKeyState only queries the calling thread's keyboard state.
+    let shift = unsafe { GetKeyState(VK_SHIFT as i32) } < 0;
+    // SAFETY: GetKeyState only queries the calling thread's keyboard state.
+    let alt = unsafe { GetKeyState(0x12) } < 0;
+    selection::modifiers(ctrl, shift, alt)
+}
+
+#[derive(Clone, Copy)]
+enum SelectionEvent {
+    Hover,
+    Press,
+    Release,
+}
+
+fn page_selection_event(
+    window: HWND,
+    x: i32,
+    y: i32,
+    event: SelectionEvent,
+) -> Result<bool, String> {
+    with_state(window, |state| {
+        let frames = render_frames(state, window)?.0;
+        let Some(shown) = frames.iter().find(|frame| {
+            x >= frame.left
+                && x < frame.left.saturating_add(frame.width)
+                && y >= frame.top
+                && y < frame.top.saturating_add(frame.height)
+        }) else {
+            if matches!(event, SelectionEvent::Hover) {
+                state.pointer.leave();
+            }
+            return Ok(false);
+        };
+        let current = state.controller.shell.current().map(|open| open.page);
+        if current != Some(shown.page) {
+            return Ok(false);
+        }
+        let Some(at) = selection::page_point(x, y, shown.left, shown.top, state.dpi) else {
+            return Ok(false);
+        };
+        let Some(frame) = UiPageFrame::of(&mut state.controller.shell) else {
+            return Ok(false);
+        };
+        if !frame.facts.editable {
+            state.pointer.cancel();
+            return Ok(false);
+        }
+        match event {
+            SelectionEvent::Hover => {
+                state
+                    .pointer
+                    .hover_at(&frame, at, state.pointer.hover_wanted(&frame));
+            }
+            SelectionEvent::Press => state.pointer.press(
+                &mut state.controller.shell,
+                &frame,
+                at,
+                selection_modifiers(),
+            ),
+            SelectionEvent::Release => {
+                state
+                    .pointer
+                    .release(&mut state.controller.shell, &frame, selection_modifiers())
+            }
+        }
+        Ok(true)
+    })
+    .unwrap_or(Ok(false))
 }
 
 /// The search hits on a page: the current one in orange, the others in yellow, each framed
@@ -2542,6 +2685,24 @@ unsafe extern "system" fn window_proc(
                     0
                 }
                 Some(Ok(false)) | None => {
+                    match page_selection_event(
+                        window,
+                        x,
+                        i32::from((lparam >> 16) as u16 as i16),
+                        SelectionEvent::Press,
+                    ) {
+                        Ok(true) => {
+                            // SAFETY: this live window owns the selection drag until button-up.
+                            unsafe { SetCapture(window) };
+                            let _ = with_state(window, |state| refresh_views(window, state, None));
+                            return 0;
+                        }
+                        Ok(false) => {}
+                        Err(error) => {
+                            set_status(window, &error);
+                            return 0;
+                        }
+                    }
                     // SAFETY: unhandled mouse input belongs to the normal window procedure.
                     unsafe { DefWindowProcW(window, message, wparam, lparam) }
                 }
@@ -2572,6 +2733,23 @@ unsafe extern "system" fn window_proc(
                     0
                 }
                 Some(Ok(false)) | None => {
+                    match page_selection_event(
+                        window,
+                        x,
+                        i32::from((lparam >> 16) as u16 as i16),
+                        SelectionEvent::Hover,
+                    ) {
+                        Ok(true) => {
+                            // SAFETY: the live page area must repaint its hover overlay.
+                            unsafe { InvalidateRect(window, null(), 0) };
+                            return 0;
+                        }
+                        Ok(false) => {}
+                        Err(error) => {
+                            set_status(window, &error);
+                            return 0;
+                        }
+                    }
                     // SAFETY: unhandled mouse movement belongs to the normal window procedure.
                     unsafe { DefWindowProcW(window, message, wparam, lparam) }
                 }
@@ -2592,6 +2770,21 @@ unsafe extern "system" fn window_proc(
                 unsafe { ReleaseCapture() };
                 0
             } else {
+                let x = i32::from(lparam as u16 as i16);
+                let y = i32::from((lparam >> 16) as u16 as i16);
+                match page_selection_event(window, x, y, SelectionEvent::Release) {
+                    Ok(true) => {
+                        // SAFETY: release the capture acquired for the page selection drag.
+                        unsafe { ReleaseCapture() };
+                        let _ = with_state(window, |state| refresh_views(window, state, None));
+                        return 0;
+                    }
+                    Ok(false) => {}
+                    Err(error) => {
+                        set_status(window, &error);
+                        return 0;
+                    }
+                }
                 // SAFETY: unhandled mouse input belongs to the normal window procedure.
                 unsafe { DefWindowProcW(window, message, wparam, lparam) }
             }
