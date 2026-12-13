@@ -173,7 +173,7 @@ sürekli kaydırma (bütün sayfalar alt alta); View/Edit kipi düğmesi ve F2; 
 kutusu `1 / N` ve zoom kutusu.
 
 ### W2a — Seçim ve işaretler
-**Durum: boş**
+**Durum: alındı (kullanıcının avaresi; avare commit etmez, yönetici commit eder)**
 Edit kipinde nesne üstüne gelince vurgu, tıklayınca seçim, Ctrl/Shift ile çoklu seçim, boş
 alanda sürükleyerek kutu seçimi, Alt+tık alttaki nesne, Tab/Shift+Tab; `marks` ve `gesture`
 modülleri kullanılır, çizim sayfa alanında.
@@ -241,6 +241,8 @@ Kod yazma (küçük düzeltme dışında). Slint programındaki her menü komutu
 | bir satır sonrası derleme | 3 dk 47 sn | 37 sn (bağımlılıklar ısındı) |
 
 ## 4. Takıldı
+
+- W1d sınırları (yönetici denetimi 2026-12-13): sürekli kaydırmada sayfa render önbelleği yok (yavaş olabilir); zoom kutusu ComboBox değil düz kutu; arama vurgusu yalnızca geçerli sayfada. W1b şeridi çift tamponsuz. Kirli sekme kapatma diyaloğu W3a'ya kadar yok.
 
 - W0b-1: `cargo check -p pdftouch-win`, `crates/pdftouch-ui/src/sysclip.rs:232`'de `clipboard-win/std` kapalı olduğu için derlenemiyor.
 - Gerekli düzeltme `crates/pdftouch-ui/Cargo.toml`'da; bu dosya W0b-1'in izinli dosya listesinde değil.
