@@ -3620,6 +3620,7 @@ version = "0.1.0"
 dependencies = [
  "pdftouch-ui",
  "windows-sys 0.61.2",
+ "winresource",
 ]
 
 [[package]]

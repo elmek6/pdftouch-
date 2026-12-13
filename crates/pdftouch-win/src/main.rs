@@ -5,10 +5,22 @@ use std::ptr::{null, null_mut};
 
 use pdftouch_ui::action::{Action, Chord, Key};
 use pdftouch_ui::controller::{Controller, Effect};
+use pdftouch_ui::icons::{self, IconSize};
 use pdftouch_ui::menu::{Entry, Menu, Submenu};
 use pdftouch_ui::store::Store;
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows_sys::Win32::Graphics::Gdi::{
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateDIBSection, DIB_RGB_COLORS, DeleteObject,
+};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::Controls::{
+    BTNS_BUTTON, CCS_TOP, ICC_BAR_CLASSES, ILC_COLOR32, INITCOMMONCONTROLSEX, ImageList_Add,
+    ImageList_Create, ImageList_Destroy, InitCommonControlsEx, NMTTDISPINFOW, SB_SETTEXTW,
+    SBARS_SIZEGRIP, STATUSCLASSNAMEW, TB_ADDBUTTONSW, TB_BUTTONSTRUCTSIZE, TB_ENABLEBUTTON,
+    TB_SETBITMAPSIZE, TB_SETBUTTONSIZE, TB_SETIMAGELIST, TBBUTTON, TBSTATE_ENABLED, TBSTYLE_FLAT,
+    TBSTYLE_TOOLTIPS, TOOLBARCLASSNAMEW, TTN_GETDISPINFOW,
+};
+use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_DELETE, VK_END, VK_ESCAPE, VK_F1, VK_F2, VK_F3, VK_F4, VK_F11, VK_HOME, VK_NEXT,
     VK_OEM_MINUS, VK_OEM_PLUS, VK_PRIOR, VK_TAB,
@@ -17,18 +29,23 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     ACCEL, AppendMenuW, CW_USEDEFAULT, CreateAcceleratorTableW, CreateMenu, CreatePopupMenu,
     CreateWindowExW, DefWindowProcW, DestroyAcceleratorTable, DestroyMenu, DestroyWindow,
     DispatchMessageW, DrawMenuBar, EnableMenuItem, FALT, FCONTROL, FSHIFT, FVIRTKEY, GWLP_USERDATA,
-    GetMessageW, GetWindowLongPtrW, HACCEL, HMENU, MF_BYCOMMAND, MF_GRAYED, MF_POPUP, MF_SEPARATOR,
-    MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassExW, SW_SHOW, SetMenu,
-    SetWindowLongPtrW, ShowWindow, TranslateAcceleratorW, TranslateMessage, WM_CLOSE, WM_COMMAND,
-    WM_DESTROY, WM_INITMENUPOPUP, WM_NCCREATE, WM_NCDESTROY, WNDCLASSEXW, WS_OVERLAPPEDWINDOW,
+    GetClientRect, GetMessageW, GetWindowLongPtrW, HACCEL, HMENU, MF_BYCOMMAND, MF_GRAYED,
+    MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassExW,
+    SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetMenu, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, TranslateAcceleratorW, TranslateMessage, WM_CLOSE, WM_COMMAND, WM_DESTROY,
+    WM_DPICHANGED, WM_INITMENUPOPUP, WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY, WM_SIZE, WNDCLASSEXW,
+    WS_CHILD, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
 };
 
 const CLASS_NAME: &str = "PDFTouchWinMain";
 const BASE_COMMAND_ID: u32 = 1_000;
 const WINDOW_WIDTH: i32 = 1_100;
 const WINDOW_HEIGHT: i32 = 760;
+const DEFAULT_DPI: u32 = 96;
+const MAX_DPI: u32 = 960;
 
 type CommandMenuItems = Vec<(HMENU, u32, Action)>;
+type ToolbarActions = Vec<(u32, Action)>;
 
 struct AppState {
     controller: Controller,
@@ -36,6 +53,12 @@ struct AppState {
     menu: HMENU,
     command_menus: CommandMenuItems,
     accelerators: HACCEL,
+    toolbar: HWND,
+    status_bar: HWND,
+    image_list: windows_sys::Win32::UI::Controls::HIMAGELIST,
+    toolbar_actions: ToolbarActions,
+    tooltips: Vec<(u32, Vec<u16>)>,
+    dpi: u32,
 }
 
 fn main() {
@@ -46,6 +69,15 @@ fn main() {
 }
 
 fn run() -> Result<(), String> {
+    let controls = INITCOMMONCONTROLSEX {
+        dwSize: std::mem::size_of::<INITCOMMONCONTROLSEX>() as u32,
+        dwICC: ICC_BAR_CLASSES,
+    };
+    // SAFETY: controls points to a valid initialization descriptor for the toolbar and status bar.
+    if unsafe { InitCommonControlsEx(&controls) } == 0 {
+        return Err("InitCommonControlsEx failed.".to_owned());
+    }
+
     let actions = Action::all();
     let (menu, command_menus) = build_menu(&actions)?;
     let accelerators = match build_accelerators(&actions) {
@@ -62,16 +94,18 @@ fn run() -> Result<(), String> {
         menu,
         command_menus,
         accelerators,
+        toolbar: null_mut(),
+        status_bar: null_mut(),
+        image_list: 0,
+        toolbar_actions: Vec::new(),
+        tooltips: Vec::new(),
+        dpi: DEFAULT_DPI,
     });
 
     // SAFETY: a null module name asks for this process's module handle.
     let instance = unsafe { GetModuleHandleW(null()) };
     if instance.is_null() {
-        // SAFETY: these handles were created successfully and are not attached to a window.
-        unsafe {
-            DestroyMenu(state.menu);
-            DestroyAcceleratorTable(state.accelerators);
-        }
+        destroy_resources(&mut state);
         return Err("GetModuleHandleW failed.".to_owned());
     }
 
@@ -92,11 +126,7 @@ fn run() -> Result<(), String> {
     };
     // SAFETY: the class descriptor and its UTF-16 name remain alive through this call.
     if unsafe { RegisterClassExW(&window_class) } == 0 {
-        // SAFETY: these handles are still owned by this process and are not attached to a window.
-        unsafe {
-            DestroyMenu(state.menu);
-            DestroyAcceleratorTable(state.accelerators);
-        }
+        destroy_resources(&mut state);
         return Err("RegisterClassExW failed.".to_owned());
     }
 
@@ -120,23 +150,29 @@ fn run() -> Result<(), String> {
         )
     };
     if window.is_null() {
-        // SAFETY: no window owns these handles when creation fails.
-        unsafe {
-            DestroyMenu(state.menu);
-            DestroyAcceleratorTable(state.accelerators);
-        }
+        destroy_resources(&mut state);
         return Err("CreateWindowExW failed.".to_owned());
+    }
+
+    // SAFETY: window is live and GetDpiForWindow accepts any valid HWND.
+    let dpi = unsafe { GetDpiForWindow(window) };
+    state.dpi = if dpi == 0 {
+        DEFAULT_DPI
+    } else {
+        bounded_dpi(dpi)
+    };
+    if let Err(error) = create_child_controls(window, instance, &mut state) {
+        // SAFETY: the live top-level window owns any child controls created before the failure.
+        unsafe { DestroyWindow(window) };
+        destroy_resources(&mut state);
+        return Err(error);
     }
 
     // SAFETY: window is a live top-level window and menu was created by this process.
     if unsafe { SetMenu(window, state.menu) } == 0 {
         // SAFETY: window is live; destroying it also clears the state pointer in WM_NCDESTROY.
         unsafe { DestroyWindow(window) };
-        // SAFETY: the loop did not take ownership of these handles.
-        unsafe {
-            DestroyMenu(state.menu);
-            DestroyAcceleratorTable(state.accelerators);
-        }
+        destroy_resources(&mut state);
         return Err("SetMenu failed.".to_owned());
     }
 
@@ -154,11 +190,9 @@ fn run() -> Result<(), String> {
             break;
         }
         if result == -1 {
-            // SAFETY: the window and its resources are no longer in use by the queue loop.
-            unsafe {
-                DestroyMenu(state.menu);
-                DestroyAcceleratorTable(state.accelerators);
-            }
+            // SAFETY: the message loop has failed; close the window before releasing its controls.
+            unsafe { DestroyWindow(window) };
+            destroy_resources(&mut state);
             return Err("GetMessageW failed.".to_owned());
         }
         // SAFETY: both handles and the message belong to this UI thread.
@@ -171,12 +205,390 @@ fn run() -> Result<(), String> {
         }
     }
 
-    // SAFETY: the window has been destroyed and no longer uses either handle.
+    destroy_resources(&mut state);
+    Ok(())
+}
+
+fn create_child_controls(
+    window: HWND,
+    instance: windows_sys::Win32::Foundation::HINSTANCE,
+    state: &mut AppState,
+) -> Result<(), String> {
+    let (image_list, toolbar_actions) = create_image_list(&state.actions, state.dpi)?;
+    // SAFETY: window is a live parent and the class is registered by InitCommonControlsEx.
+    let toolbar = unsafe {
+        CreateWindowExW(
+            0,
+            TOOLBARCLASSNAMEW,
+            null(),
+            WS_CHILD | WS_VISIBLE | TBSTYLE_FLAT | TBSTYLE_TOOLTIPS | CCS_TOP as u32,
+            0,
+            0,
+            0,
+            0,
+            window,
+            null_mut(),
+            instance,
+            null(),
+        )
+    };
+    if toolbar.is_null() {
+        // SAFETY: the image list was created above and is not attached to any control.
+        unsafe { ImageList_Destroy(image_list) };
+        return Err("Could not create the toolbar.".to_owned());
+    }
+
+    // SAFETY: toolbar is a live common-control toolbar and image_list belongs to this process.
     unsafe {
-        DestroyMenu(state.menu);
-        DestroyAcceleratorTable(state.accelerators);
+        SendMessageW(
+            toolbar,
+            TB_BUTTONSTRUCTSIZE,
+            std::mem::size_of::<TBBUTTON>(),
+            0,
+        );
+        SendMessageW(toolbar, TB_SETIMAGELIST, 0, image_list as LPARAM);
+    }
+    let mut buttons = Vec::with_capacity(toolbar_actions.len());
+    for (index, (id, action)) in toolbar_actions.iter().copied().enumerate() {
+        let Some(bitmap_index) = i32::try_from(index).ok() else {
+            // SAFETY: both controls are children owned by the live window.
+            unsafe {
+                DestroyWindow(toolbar);
+                ImageList_Destroy(image_list);
+            }
+            return Err("The toolbar has too many icons.".to_owned());
+        };
+        let Some(command_id) = i32::try_from(id).ok() else {
+            // SAFETY: both controls are children owned by the live window.
+            unsafe {
+                DestroyWindow(toolbar);
+                ImageList_Destroy(image_list);
+            }
+            return Err(format!(
+                "Invalid toolbar command id for {}.",
+                action.label()
+            ));
+        };
+        buttons.push(TBBUTTON {
+            iBitmap: bitmap_index,
+            idCommand: command_id,
+            fsState: if state.controller.enabled(action) {
+                TBSTATE_ENABLED as u8
+            } else {
+                0
+            },
+            fsStyle: BTNS_BUTTON as u8,
+            bReserved: [0; 6],
+            dwData: 0,
+            iString: 0,
+        });
+    }
+    if !buttons.is_empty() {
+        // SAFETY: buttons is a valid array for the duration of this synchronous message.
+        let added = unsafe {
+            SendMessageW(
+                toolbar,
+                TB_ADDBUTTONSW,
+                buttons.len(),
+                buttons.as_ptr() as LPARAM,
+            )
+        };
+        if added == 0 {
+            // SAFETY: both controls are children owned by the live window.
+            unsafe {
+                DestroyWindow(toolbar);
+                ImageList_Destroy(image_list);
+            }
+            return Err("Could not add toolbar buttons.".to_owned());
+        }
+    }
+
+    // SAFETY: window is a live parent and the status-bar class is initialized.
+    let status_bar = unsafe {
+        CreateWindowExW(
+            0,
+            STATUSCLASSNAMEW,
+            null(),
+            WS_CHILD | WS_VISIBLE | SBARS_SIZEGRIP,
+            0,
+            0,
+            0,
+            0,
+            window,
+            null_mut(),
+            instance,
+            null(),
+        )
+    };
+    if status_bar.is_null() {
+        // SAFETY: toolbar is a live child and its image list is no longer needed.
+        unsafe {
+            DestroyWindow(toolbar);
+            ImageList_Destroy(image_list);
+        }
+        return Err("Could not create the status bar.".to_owned());
+    }
+
+    state.toolbar = toolbar;
+    state.status_bar = status_bar;
+    state.image_list = image_list;
+    state.toolbar_actions = toolbar_actions;
+    state.tooltips = state
+        .toolbar_actions
+        .iter()
+        .map(|(id, action)| (*id, wide(&action.tip())))
+        .collect();
+    // SAFETY: status_bar is live and SendMessageW copies this text synchronously.
+    let ready = wide("Ready");
+    unsafe {
+        SendMessageW(status_bar, SB_SETTEXTW, 0, ready.as_ptr() as LPARAM);
+    }
+    layout_controls(window, toolbar, status_bar, state.dpi)?;
+    Ok(())
+}
+
+fn create_image_list(
+    actions: &[Action],
+    dpi: u32,
+) -> Result<(windows_sys::Win32::UI::Controls::HIMAGELIST, ToolbarActions), String> {
+    let mut icons = Vec::new();
+    for action in actions.iter().copied() {
+        let Some(name) = action.icon() else {
+            continue;
+        };
+        let pixels = icons::load(name, IconSize::Tool)
+            .ok_or_else(|| format!("Could not load toolbar icon {name}."))?;
+        let id = command_id(actions, action)
+            .ok_or_else(|| format!("Missing toolbar command id for {}.", action.label()))?;
+        icons.push((id, action, pixels));
+    }
+    if icons.is_empty() {
+        return Err("No toolbar icons are defined.".to_owned());
+    }
+    let count = i32::try_from(icons.len()).map_err(|_| "Too many toolbar icons.".to_owned())?;
+    let side = scaled(IconSize::Tool.pixels(), dpi);
+    // SAFETY: dimensions and initial capacity are positive and bounded.
+    let image_list = unsafe { ImageList_Create(side, side, ILC_COLOR32, count, 4) };
+    if image_list == 0 {
+        return Err("Could not create the 32-bit toolbar image list.".to_owned());
+    }
+    for (_, action, pixels) in &icons {
+        let bitmap = match icon_bitmap(pixels, side) {
+            Ok(bitmap) => bitmap,
+            Err(error) => {
+                // SAFETY: image_list is valid and no control owns it yet.
+                unsafe { ImageList_Destroy(image_list) };
+                return Err(error);
+            }
+        };
+        // SAFETY: bitmap and image_list are valid; the list copies the bitmap pixels.
+        let index = unsafe { ImageList_Add(image_list, bitmap, null_mut()) };
+        // SAFETY: icon_bitmap created bitmap as a GDI object owned by this call.
+        unsafe { DeleteObject(bitmap) };
+        if index < 0 {
+            // SAFETY: image_list is valid and no control owns it yet.
+            unsafe { ImageList_Destroy(image_list) };
+            return Err(format!(
+                "Could not add the {} toolbar icon.",
+                action.label()
+            ));
+        }
+    }
+    let toolbar_actions = icons
+        .into_iter()
+        .map(|(id, action, _)| (id, action))
+        .collect();
+    Ok((image_list, toolbar_actions))
+}
+
+fn icon_bitmap(
+    pixels: &icons::Pixels,
+    side: i32,
+) -> Result<windows_sys::Win32::Graphics::Gdi::HBITMAP, String> {
+    let source_len = pixels
+        .width
+        .checked_mul(pixels.height)
+        .and_then(|length| length.checked_mul(4))
+        .ok_or_else(|| "Toolbar icon dimensions overflow.".to_owned())?;
+    if pixels.width == 0 || pixels.height == 0 || pixels.rgba.len() != source_len || side <= 0 {
+        return Err("Toolbar icon data has invalid dimensions.".to_owned());
+    }
+    let side_usize = usize::try_from(side).map_err(|_| "Invalid toolbar icon size.".to_owned())?;
+    let byte_len = side_usize
+        .checked_mul(side_usize)
+        .and_then(|length| length.checked_mul(4))
+        .ok_or_else(|| "Scaled toolbar icon size overflow.".to_owned())?;
+    let header = BITMAPINFOHEADER {
+        biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+        biWidth: side,
+        biHeight: -side,
+        biPlanes: 1,
+        biBitCount: 32,
+        biCompression: BI_RGB,
+        biSizeImage: u32::try_from(byte_len).unwrap_or(u32::MAX),
+        biXPelsPerMeter: 0,
+        biYPelsPerMeter: 0,
+        biClrUsed: 0,
+        biClrImportant: 0,
+    };
+    let info = BITMAPINFO {
+        bmiHeader: header,
+        bmiColors: [windows_sys::Win32::Graphics::Gdi::RGBQUAD {
+            rgbBlue: 0,
+            rgbGreen: 0,
+            rgbRed: 0,
+            rgbReserved: 0,
+        }],
+    };
+    let mut bits = null_mut();
+    // SAFETY: info describes a top-down 32-bit DIB; bits is a valid output pointer.
+    let bitmap =
+        unsafe { CreateDIBSection(null_mut(), &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0) };
+    if bitmap.is_null() || bits.is_null() {
+        if !bitmap.is_null() {
+            // SAFETY: bitmap was returned by CreateDIBSection.
+            unsafe { DeleteObject(bitmap) };
+        }
+        return Err("Could not allocate a toolbar icon bitmap.".to_owned());
+    }
+    // SAFETY: bits points to the byte_len bytes allocated by CreateDIBSection above.
+    let destination = unsafe { std::slice::from_raw_parts_mut(bits.cast::<u8>(), byte_len) };
+    for y in 0..side_usize {
+        let source_y = y.saturating_mul(pixels.height) / side_usize;
+        for x in 0..side_usize {
+            let source_x = x.saturating_mul(pixels.width) / side_usize;
+            let source_offset = (source_y * pixels.width + source_x) * 4;
+            let Some(source) = pixels.rgba.get(source_offset..source_offset + 4) else {
+                // SAFETY: bitmap is a GDI object created above and is not yet attached.
+                unsafe { DeleteObject(bitmap) };
+                return Err("Toolbar icon pixel data is truncated.".to_owned());
+            };
+            let destination_offset = (y * side_usize + x) * 4;
+            let Some(target) = destination.get_mut(destination_offset..destination_offset + 4)
+            else {
+                // SAFETY: bitmap is a GDI object created above and is not yet attached.
+                unsafe { DeleteObject(bitmap) };
+                return Err("Scaled toolbar icon buffer is too small.".to_owned());
+            };
+            let alpha = u16::from(source[3]);
+            target.copy_from_slice(&[
+                (u16::from(source[2]) * alpha / 255) as u8,
+                (u16::from(source[1]) * alpha / 255) as u8,
+                (u16::from(source[0]) * alpha / 255) as u8,
+                source[3],
+            ]);
+        }
+    }
+    Ok(bitmap)
+}
+
+fn layout_controls(window: HWND, toolbar: HWND, status_bar: HWND, dpi: u32) -> Result<(), String> {
+    let mut client = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    // SAFETY: client is a valid out parameter and window is a live HWND.
+    if unsafe { GetClientRect(window, &mut client) } == 0 {
+        return Err("GetClientRect failed while laying out the toolbar.".to_owned());
+    }
+    let width = client.right.saturating_sub(client.left).max(0);
+    let height = client.bottom.saturating_sub(client.top).max(0);
+    let toolbar_height = scaled(40, dpi);
+    let status_height = scaled(22, dpi);
+    let flags = SWP_NOZORDER | SWP_NOACTIVATE;
+    // SAFETY: both child controls belong to window and remain valid during this call.
+    if unsafe { SetWindowPos(toolbar, null_mut(), 0, 0, width, toolbar_height, flags) } == 0 {
+        return Err("SetWindowPos failed for the toolbar.".to_owned());
+    }
+    // SAFETY: both child controls belong to window and remain valid during this call.
+    if unsafe {
+        SetWindowPos(
+            status_bar,
+            null_mut(),
+            0,
+            height.saturating_sub(status_height),
+            width,
+            status_height.min(height),
+            flags,
+        )
+    } == 0
+    {
+        return Err("SetWindowPos failed for the status bar.".to_owned());
+    }
+    // SAFETY: toolbar is live; the packed button dimensions are scaled for the current monitor.
+    unsafe {
+        SendMessageW(
+            toolbar,
+            TB_SETBITMAPSIZE,
+            0,
+            packed_size(
+                scaled(IconSize::Tool.pixels(), dpi),
+                scaled(IconSize::Tool.pixels(), dpi),
+            ),
+        );
+        SendMessageW(
+            toolbar,
+            TB_SETBUTTONSIZE,
+            0,
+            packed_size(scaled(32, dpi), scaled(32, dpi)),
+        );
     }
     Ok(())
+}
+
+fn scaled(logical: u32, dpi: u32) -> i32 {
+    let value = u64::from(logical)
+        .saturating_mul(u64::from(bounded_dpi(dpi)))
+        .saturating_add(48)
+        / 96;
+    i32::try_from(value.clamp(1, 32_767)).unwrap_or(32_767)
+}
+
+fn bounded_dpi(dpi: u32) -> u32 {
+    dpi.clamp(48, MAX_DPI)
+}
+
+fn packed_size(width: i32, height: i32) -> LPARAM {
+    let width = u32::try_from(width.clamp(1, 32_767)).unwrap_or(32_767);
+    let height = u32::try_from(height.clamp(1, 32_767)).unwrap_or(32_767);
+    ((height << 16) | width) as LPARAM
+}
+
+fn update_toolbar(toolbar: HWND, enabled: &[(u32, bool)]) {
+    if toolbar.is_null() {
+        return;
+    }
+    for (id, is_enabled) in enabled {
+        // SAFETY: toolbar and command identifiers were created together for this window.
+        unsafe {
+            SendMessageW(
+                toolbar,
+                TB_ENABLEBUTTON,
+                usize::try_from(*id).unwrap_or(0),
+                if *is_enabled { 1 } else { 0 },
+            );
+        }
+    }
+}
+
+fn destroy_resources(state: &mut AppState) {
+    if state.image_list != 0 {
+        // SAFETY: the window and its child controls have already been destroyed or never created.
+        unsafe { ImageList_Destroy(state.image_list) };
+        state.image_list = 0;
+    }
+    if !state.menu.is_null() {
+        // SAFETY: menu is owned by this process and no longer attached to a live window.
+        unsafe { DestroyMenu(state.menu) };
+        state.menu = null_mut();
+    }
+    if !state.accelerators.is_null() {
+        // SAFETY: accelerator table is owned by this process and the message loop has ended.
+        unsafe { DestroyAcceleratorTable(state.accelerators) };
+        state.accelerators = null_mut();
+    }
 }
 
 unsafe extern "system" fn window_proc(
@@ -197,14 +609,20 @@ unsafe extern "system" fn window_proc(
             unsafe { DefWindowProcW(window, message, wparam, lparam) }
         }
         WM_INITMENUPOPUP => {
-            if let Some(enabled) = with_state(window, |state| {
-                state
+            if let Some((menu_items, toolbar, toolbar_items)) = with_state(window, |state| {
+                let menu_items = state
                     .command_menus
                     .iter()
                     .map(|(menu, id, action)| (*menu, *id, state.controller.enabled(*action)))
-                    .collect::<Vec<_>>()
+                    .collect::<Vec<_>>();
+                let toolbar_items = state
+                    .toolbar_actions
+                    .iter()
+                    .map(|(id, action)| (*id, state.controller.enabled(*action)))
+                    .collect::<Vec<_>>();
+                (menu_items, state.toolbar, toolbar_items)
             }) {
-                for (menu, id, is_enabled) in enabled {
+                for (menu, id, is_enabled) in menu_items {
                     // SAFETY: menu and command identifier refer to an item created for this window.
                     unsafe {
                         EnableMenuItem(
@@ -214,32 +632,141 @@ unsafe extern "system" fn window_proc(
                         );
                     }
                 }
+                update_toolbar(toolbar, &toolbar_items);
                 // SAFETY: window's menu has just had its state updated.
                 unsafe { DrawMenuBar(window) };
             }
             // SAFETY: default processing handles the native popup-menu lifecycle.
             unsafe { DefWindowProcW(window, message, wparam, lparam) }
         }
+        WM_NOTIFY => {
+            if lparam != 0 {
+                // SAFETY: WM_NOTIFY passes a valid NMHDR pointer in lparam.
+                let header =
+                    unsafe { &*(lparam as *const windows_sys::Win32::UI::Controls::NMHDR) };
+                if header.code == TTN_GETDISPINFOW {
+                    let id = u32::try_from(header.idFrom).ok();
+                    let supplied = with_state(window, |state| {
+                        let Some(id) = id else {
+                            return false;
+                        };
+                        let Some((_, text)) = state
+                            .tooltips
+                            .iter()
+                            .find(|(candidate, _)| *candidate == id)
+                        else {
+                            return false;
+                        };
+                        // SAFETY: the toolbar's notification points to a live tooltip structure.
+                        let info = unsafe { &mut *(lparam as *mut NMTTDISPINFOW) };
+                        info.lpszText = text.as_ptr() as *mut u16;
+                        true
+                    })
+                    .unwrap_or(false);
+                    if supplied {
+                        return 0;
+                    }
+                }
+            }
+            // SAFETY: other notifications are delegated to the standard window procedure.
+            unsafe { DefWindowProcW(window, message, wparam, lparam) }
+        }
         WM_COMMAND => {
             let command = (wparam & 0xFFFF) as u32;
-            let close = with_state(window, |state| {
+            let (close, toolbar, enabled) = with_state(window, |state| {
                 let Some(action) = action_for_id(&state.actions, command) else {
-                    return false;
+                    return (false, state.toolbar, Vec::new());
                 };
                 if !state.controller.enabled(action) {
-                    return false;
+                    return (false, state.toolbar, Vec::new());
                 }
                 state.controller.perform(action);
                 let requested_close = state
                     .controller
                     .take_effects()
                     .contains(&Effect::CloseWindow);
-                requested_close && !state.controller.close_requested()
+                let enabled = state
+                    .toolbar_actions
+                    .iter()
+                    .map(|(id, action)| (*id, state.controller.enabled(*action)))
+                    .collect::<Vec<_>>();
+                (
+                    requested_close && !state.controller.close_requested(),
+                    state.toolbar,
+                    enabled,
+                )
             })
-            .unwrap_or(false);
+            .unwrap_or((false, null_mut(), Vec::new()));
+            update_toolbar(toolbar, &enabled);
             if close {
                 // SAFETY: queue a close after the controller borrow has ended.
                 unsafe { PostMessageW(window, WM_CLOSE, 0, 0) };
+            }
+            0
+        }
+        WM_SIZE => {
+            if let Some((toolbar, status_bar, dpi)) =
+                with_state(window, |state| (state.toolbar, state.status_bar, state.dpi))
+                && !toolbar.is_null()
+                && !status_bar.is_null()
+                && let Err(error) = layout_controls(window, toolbar, status_bar, dpi)
+            {
+                eprintln!("PDF Touch+ Win32: {error}");
+            }
+            0
+        }
+        WM_DPICHANGED => {
+            let dpi = bounded_dpi(u32::try_from(wparam & 0xFFFF).unwrap_or(DEFAULT_DPI));
+            if let Some((actions, toolbar, old_image_list)) = with_state(window, |state| {
+                state.dpi = dpi;
+                (state.actions.clone(), state.toolbar, state.image_list)
+            }) {
+                match create_image_list(&actions, dpi) {
+                    Ok((image_list, _)) => {
+                        // SAFETY: toolbar and image list are live and owned by this process.
+                        unsafe {
+                            SendMessageW(toolbar, TB_SETIMAGELIST, 0, image_list as LPARAM);
+                        }
+                        if let Some(()) = with_state(window, |state| state.image_list = image_list)
+                        {
+                            if old_image_list != 0 {
+                                // SAFETY: toolbar now uses the replacement image list.
+                                unsafe { ImageList_Destroy(old_image_list) };
+                            }
+                        } else {
+                            // SAFETY: the new list was not installed into a live application state.
+                            unsafe { ImageList_Destroy(image_list) };
+                        }
+                    }
+                    Err(error) => eprintln!("PDF Touch+ Win32: {error}"),
+                }
+            }
+            if lparam != 0 {
+                // SAFETY: WM_DPICHANGED supplies the suggested window bounds in lparam.
+                let suggested = unsafe { &*(lparam as *const RECT) };
+                // SAFETY: window is live; these bounds are the system's suggested DPI adjustment.
+                if unsafe {
+                    SetWindowPos(
+                        window,
+                        null_mut(),
+                        suggested.left,
+                        suggested.top,
+                        suggested.right.saturating_sub(suggested.left),
+                        suggested.bottom.saturating_sub(suggested.top),
+                        SWP_NOZORDER | SWP_NOACTIVATE,
+                    )
+                } == 0
+                {
+                    eprintln!("PDF Touch+ Win32: SetWindowPos failed for WM_DPICHANGED.");
+                }
+            }
+            if let Some((toolbar, status_bar, dpi)) =
+                with_state(window, |state| (state.toolbar, state.status_bar, state.dpi))
+                && !toolbar.is_null()
+                && !status_bar.is_null()
+                && let Err(error) = layout_controls(window, toolbar, status_bar, dpi)
+            {
+                eprintln!("PDF Touch+ Win32: {error}");
             }
             0
         }
@@ -525,5 +1052,13 @@ mod tests {
         }));
         assert_eq!(virtual_key(Key::Tab), Some(VK_TAB));
         assert_eq!(virtual_key(Key::Plus), Some(VK_OEM_PLUS));
+    }
+
+    #[test]
+    fn toolbar_dimensions_follow_monitor_dpi() {
+        assert_eq!(scaled(24, 96), 24);
+        assert_eq!(scaled(24, 144), 36);
+        assert_eq!(scaled(22, 120), 28);
+        assert_eq!(scaled(24, u32::MAX), 240);
     }
 }
