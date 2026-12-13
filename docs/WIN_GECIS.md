@@ -139,7 +139,7 @@ PgUp/PgDn. Bozuk PDF: hata mesajı, çökme yok.
 Bitti: kontroller temiz; Win32 penceresi 5 sn yanıt verir. Fareyle PDF açma/kaydırma/zoom denetimi yöneticiye bırakılır.
 
 ### W0b-4 — Ölçüm
-**Durum: alındı (ölçüm)**
+**Durum: bitti (4b5661d)**
 Kod yazma. Aşağıdaki "Ölçümler" tablosunu doldur: `cargo build --release -p pdftouch-win` ve
 `-p pdftouch-app` exe boyutları; `cargo clean` sonrası iki release derlemesinin süresi; `slintapp.rs`
 ile `pdftouch-win`'in ana dosyasına birer boş satır ekleyip (sonra geri al) yeniden derleme
