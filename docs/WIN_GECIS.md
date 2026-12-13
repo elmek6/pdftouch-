@@ -167,7 +167,7 @@ Birden çok belge: sekme şeridi (Tab Control, kapatma düğmesi, Ctrl+Tab), `ta
 Window menüsü. Sürükle-bırak dosya açma (`DragAcceptFiles` / `WM_DROPFILES`).
 
 ### W1d — Bul çubuğu, sürekli kaydırma, View/Edit kipi
-**Durum: alındı**
+**Durum: bitti (54a8764)** — yönetici denetimi bekliyor: bul çubuğu (Ctrl+F, Enter, Esc), sürekli kaydırma, View/Edit (F2) ve sayfa/zoom kutuları elle denensin; zoom kutusu açılır liste değil düz kutu.
 Bul çubuğu (Edit + Regex/Match case/Whole words düğmeleri, Enter = sonraki, sonuç vurgusu);
 sürekli kaydırma (bütün sayfalar alt alta); View/Edit kipi düğmesi ve F2; durum çubuğunda sayfa
 kutusu `1 / N` ve zoom kutusu.
