@@ -151,7 +151,7 @@ Bu satır `onaylandı` değilse sonraki aşamaya başlama.
 **Durum: onaylandı (2026-12-13)**
 
 ### W1a — Özellik paneli
-**Durum: alındı**
+**Durum: bitti (fff0581)** — yönetici denetimi bekliyor: belge açıp panel gruplarını, metin/seçim düzenlemesini ve ayırıcı sürüklemeyi elle dene.
 Sol panel: `Property | Value` (ListView rapor görünümü), grup başlıkları (ListView gruplar),
 `panelstate` verisi. Değere çift tık / F2 → yerinde düzenleme (Edit ya da ComboBox), değişiklik
 controller'a gider. Panel ile sayfa arasında sürüklenebilir ayırıcı.
