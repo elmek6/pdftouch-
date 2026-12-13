@@ -9,6 +9,8 @@ use pdftouch_ui::action::{Action, Chord, Key};
 use pdftouch_ui::controller::{Controller, Effect};
 use pdftouch_ui::icons::{self, IconSize};
 use pdftouch_ui::menu::{Entry, Menu, Submenu};
+use pdftouch_ui::panelstate::{self, Choice, PropertyState};
+use pdftouch_ui::shell::{Edit, Group, GroupId, Mode, Prop, Row};
 use pdftouch_ui::store::Store;
 use pdftouch_ui::view::{self, Fit};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -20,30 +22,39 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::SetScrollInfo;
 use windows_sys::Win32::UI::Controls::{
-    BTNS_BUTTON, CCS_TOP, ICC_BAR_CLASSES, ILC_COLOR32, INITCOMMONCONTROLSEX, ImageList_Add,
-    ImageList_Create, ImageList_Destroy, InitCommonControlsEx, NMTTDISPINFOW, SB_SETTEXTW,
-    SBARS_SIZEGRIP, STATUSCLASSNAMEW, TB_ADDBUTTONSW, TB_BUTTONSTRUCTSIZE, TB_ENABLEBUTTON,
-    TB_SETBITMAPSIZE, TB_SETBUTTONSIZE, TB_SETIMAGELIST, TBBUTTON, TBSTATE_ENABLED, TBSTYLE_FLAT,
-    TBSTYLE_TOOLTIPS, TOOLBARCLASSNAMEW, TTN_GETDISPINFOW,
+    BTNS_BUTTON, CCS_TOP, ICC_BAR_CLASSES, ICC_LISTVIEW_CLASSES, ILC_COLOR32, INITCOMMONCONTROLSEX,
+    ImageList_Add, ImageList_Create, ImageList_Destroy, InitCommonControlsEx, LVCF_TEXT,
+    LVCF_WIDTH, LVCOLUMNW, LVGF_GROUPID, LVGF_HEADER, LVGROUP, LVIF_GROUPID, LVIF_PARAM, LVIF_TEXT,
+    LVIR_BOUNDS, LVITEMW, LVM_DELETEALLITEMS, LVM_ENABLEGROUPVIEW, LVM_GETNEXTITEM,
+    LVM_GETSUBITEMRECT, LVM_INSERTCOLUMNW, LVM_INSERTGROUP, LVM_INSERTITEMW, LVM_REMOVEALLGROUPS,
+    LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMTEXTW, LVNI_SELECTED,
+    LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT, LVS_REPORT, LVS_SHOWSELALWAYS, NMITEMACTIVATE,
+    NMTTDISPINFOW, SB_SETTEXTW, SBARS_SIZEGRIP, STATUSCLASSNAMEW, TB_ADDBUTTONSW,
+    TB_BUTTONSTRUCTSIZE, TB_ENABLEBUTTON, TB_SETBITMAPSIZE, TB_SETBUTTONSIZE, TB_SETIMAGELIST,
+    TBBUTTON, TBSTATE_ENABLED, TBSTYLE_FLAT, TBSTYLE_TOOLTIPS, TOOLBARCLASSNAMEW, TTN_GETDISPINFOW,
 };
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, VK_CONTROL, VK_DELETE, VK_END, VK_ESCAPE, VK_F1, VK_F2, VK_F3, VK_F4, VK_F11,
-    VK_HOME, VK_NEXT, VK_OEM_MINUS, VK_OEM_PLUS, VK_PRIOR, VK_TAB,
+    GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_CONTROL, VK_DELETE, VK_END, VK_ESCAPE,
+    VK_F1, VK_F2, VK_F3, VK_F4, VK_F11, VK_HOME, VK_NEXT, VK_OEM_MINUS, VK_OEM_PLUS, VK_PRIOR,
+    VK_RETURN, VK_TAB,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    ACCEL, AppendMenuW, CW_USEDEFAULT, CreateAcceleratorTableW, CreateMenu, CreatePopupMenu,
+    ACCEL, AppendMenuW, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBN_KILLFOCUS, CBN_SELCHANGE,
+    CBS_DROPDOWNLIST, CW_USEDEFAULT, CreateAcceleratorTableW, CreateMenu, CreatePopupMenu,
     CreateWindowExW, DefWindowProcW, DestroyAcceleratorTable, DestroyMenu, DestroyWindow,
-    DispatchMessageW, DrawMenuBar, EnableMenuItem, FALT, FCONTROL, FSHIFT, FVIRTKEY, GWLP_USERDATA,
-    GetClientRect, GetMessageW, GetScrollInfo, GetWindowLongPtrW, HACCEL, HMENU, MF_BYCOMMAND,
-    MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, PostQuitMessage,
-    RegisterClassExW, SB_BOTTOM, SB_ENDSCROLL, SB_HORZ, SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN,
-    SB_PAGEUP, SB_THUMBPOSITION, SB_THUMBTRACK, SB_TOP, SB_VERT, SCROLLINFO, SIF_ALL, SIF_PAGE,
-    SIF_POS, SIF_RANGE, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetMenu,
-    SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TranslateAcceleratorW,
-    TranslateMessage, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_DPICHANGED, WM_HSCROLL,
-    WM_INITMENUPOPUP, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY, WM_PAINT, WM_SIZE,
-    WM_VSCROLL, WNDCLASSEXW, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
+    DispatchMessageW, DrawMenuBar, EN_KILLFOCUS, ES_AUTOHSCROLL, EnableMenuItem, FALT, FCONTROL,
+    FSHIFT, FVIRTKEY, GWLP_USERDATA, GetClientRect, GetMessageW, GetScrollInfo, GetWindowLongPtrW,
+    GetWindowTextLengthW, GetWindowTextW, HACCEL, HMENU, MF_BYCOMMAND, MF_GRAYED, MF_POPUP,
+    MF_SEPARATOR, MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassExW, SB_BOTTOM,
+    SB_ENDSCROLL, SB_HORZ, SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP, SB_THUMBPOSITION,
+    SB_THUMBTRACK, SB_TOP, SB_VERT, SCROLLINFO, SIF_ALL, SIF_PAGE, SIF_POS, SIF_RANGE, SW_HIDE,
+    SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetMenu, SetWindowLongPtrW, SetWindowPos,
+    SetWindowTextW, ShowWindow, TranslateAcceleratorW, TranslateMessage, WM_CLOSE, WM_COMMAND,
+    WM_DESTROY, WM_DPICHANGED, WM_HSCROLL, WM_INITMENUPOPUP, WM_KEYDOWN, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY, WM_PAINT,
+    WM_SIZE, WM_VSCROLL, WNDCLASSEXW, WS_BORDER, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW,
+    WS_VISIBLE, WS_VSCROLL,
 };
 
 const CLASS_NAME: &str = "PDFTouchWinMain";
@@ -67,6 +78,13 @@ struct AppState {
     command_menus: CommandMenuItems,
     accelerators: HACCEL,
     toolbar: HWND,
+    property_list: HWND,
+    property_state: PropertyState,
+    property_groups: Vec<Group>,
+    property_rows: Vec<Row>,
+    property_editor: Option<PropertyEditor>,
+    property_width: i32,
+    dragging_split: bool,
     status_bar: HWND,
     image_list: windows_sys::Win32::UI::Controls::HIMAGELIST,
     toolbar_actions: ToolbarActions,
@@ -76,6 +94,28 @@ struct AppState {
     scroll_y: i32,
     fit: Option<Fit>,
 }
+
+fn property_panel_width_for(state: &AppState, client_width: i32) -> i32 {
+    property_panel_width(state).min(client_width.saturating_sub(scaled(160, state.dpi)).max(0))
+}
+
+struct PropertyEditor {
+    window: HWND,
+    prop: Prop,
+    numeric: bool,
+    choices: Vec<Choice>,
+}
+
+const PROPERTY_EDIT_ID: usize = 10;
+const PROPERTY_COMBO_ID: usize = 11;
+const PROPERTY_PANEL_WIDTH: i32 = 280;
+const PROPERTY_MIN_WIDTH: i32 = 180;
+const PROPERTY_MAX_WIDTH: i32 = 480;
+const PROPERTY_ROW_HEIGHT: i32 = 22;
+const SPLITTER_HIT_WIDTH: i32 = 5;
+const MAX_PROPERTY_ROWS: usize = 4_096;
+const MAX_PROPERTY_TEXT_UNITS: usize = 16_384;
+const MAX_PROPERTY_CHOICES: usize = 256;
 
 fn main() {
     if let Err(error) = run() {
@@ -88,7 +128,7 @@ fn run() -> Result<(), String> {
     let _com_apartment = filedialog::ComApartment::initialize()?;
     let controls = INITCOMMONCONTROLSEX {
         dwSize: std::mem::size_of::<INITCOMMONCONTROLSEX>() as u32,
-        dwICC: ICC_BAR_CLASSES,
+        dwICC: ICC_BAR_CLASSES | ICC_LISTVIEW_CLASSES,
     };
     // SAFETY: controls points to a valid initialization descriptor for the toolbar and status bar.
     if unsafe { InitCommonControlsEx(&controls) } == 0 {
@@ -112,6 +152,13 @@ fn run() -> Result<(), String> {
         command_menus,
         accelerators,
         toolbar: null_mut(),
+        property_list: null_mut(),
+        property_state: PropertyState::new(),
+        property_groups: Vec::new(),
+        property_rows: Vec::new(),
+        property_editor: None,
+        property_width: PROPERTY_PANEL_WIDTH,
+        dragging_split: false,
         status_bar: null_mut(),
         image_list: 0,
         toolbar_actions: Vec::new(),
@@ -213,6 +260,38 @@ fn run() -> Result<(), String> {
             unsafe { DestroyWindow(window) };
             destroy_resources(&mut state);
             return Err("GetMessageW failed.".to_owned());
+        }
+        let is_property_editor_key = message.message == WM_KEYDOWN
+            && with_state(window, |state| {
+                state
+                    .property_editor
+                    .as_ref()
+                    .is_some_and(|editor| editor.window == message.hwnd)
+            })
+            .unwrap_or(false);
+        let is_settle_key =
+            message.wParam == VK_ESCAPE as usize || message.wParam == VK_RETURN as usize;
+        if is_property_editor_key && is_settle_key {
+            let commit = message.wParam == VK_RETURN as usize;
+            with_state(window, |state| {
+                finish_property_editor(window, state, commit)
+            });
+            continue;
+        }
+        if message.message == WM_KEYDOWN
+            && message.wParam == VK_F2 as usize
+            && message.hwnd == state.property_list
+        {
+            if let Some(Err(error)) = with_state(window, |state| {
+                let Some(index) = selected_property_index(state) else {
+                    return Ok(());
+                };
+                begin_property_editor(window, state, index)
+            }) {
+                eprintln!("PDF Touch+ Win32: {error}");
+                set_status(window, &error);
+            }
+            continue;
         }
         // SAFETY: both handles and the message belong to this UI thread.
         if unsafe { TranslateAcceleratorW(window, state.accelerators, &message) } == 0 {
@@ -322,6 +401,42 @@ fn create_child_controls(
         }
     }
 
+    let property_class = wide("SysListView32");
+    // SAFETY: window is live and the common-controls classes were initialized above.
+    let property_list = unsafe {
+        CreateWindowExW(
+            0,
+            property_class.as_ptr(),
+            null(),
+            WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_SHOWSELALWAYS,
+            0,
+            0,
+            0,
+            0,
+            window,
+            null_mut(),
+            instance,
+            null(),
+        )
+    };
+    if property_list.is_null() {
+        // SAFETY: toolbar is a live child and image_list is process-owned.
+        unsafe {
+            DestroyWindow(toolbar);
+            ImageList_Destroy(image_list);
+        }
+        return Err("Could not create the property list.".to_owned());
+    }
+    if let Err(error) = initialize_property_list(property_list, state.dpi) {
+        // SAFETY: both controls are live children and image_list is process-owned.
+        unsafe {
+            DestroyWindow(property_list);
+            DestroyWindow(toolbar);
+            ImageList_Destroy(image_list);
+        }
+        return Err(error);
+    }
+
     // SAFETY: window is a live parent and the status-bar class is initialized.
     let status_bar = unsafe {
         CreateWindowExW(
@@ -340,8 +455,9 @@ fn create_child_controls(
         )
     };
     if status_bar.is_null() {
-        // SAFETY: toolbar is a live child and its image list is no longer needed.
+        // SAFETY: the controls are live children and the image list is process-owned.
         unsafe {
+            DestroyWindow(property_list);
             DestroyWindow(toolbar);
             ImageList_Destroy(image_list);
         }
@@ -349,6 +465,7 @@ fn create_child_controls(
     }
 
     state.toolbar = toolbar;
+    state.property_list = property_list;
     state.status_bar = status_bar;
     state.image_list = image_list;
     state.toolbar_actions = toolbar_actions;
@@ -362,7 +479,70 @@ fn create_child_controls(
     unsafe {
         SendMessageW(status_bar, SB_SETTEXTW, 0, ready.as_ptr() as LPARAM);
     }
-    layout_controls(window, toolbar, status_bar, state.dpi)?;
+    refresh_property_panel(state)?;
+    layout_controls(window, state)?;
+    Ok(())
+}
+
+fn initialize_property_list(property_list: HWND, dpi: u32) -> Result<(), String> {
+    // SAFETY: property_list is a live SysListView32 control created for this window.
+    unsafe {
+        SendMessageW(
+            property_list,
+            LVM_SETEXTENDEDLISTVIEWSTYLE,
+            (LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER) as WPARAM,
+            (LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER) as LPARAM,
+        );
+    }
+    // SAFETY: property_list is live and supports native group view in the common-controls manifest.
+    if unsafe { SendMessageW(property_list, LVM_ENABLEGROUPVIEW, 1, 0) } == 0 {
+        return Err("Could not enable property groups.".to_owned());
+    }
+    let label = wide("Property");
+    let label_column = LVCOLUMNW {
+        mask: LVCF_TEXT | LVCF_WIDTH,
+        fmt: 0,
+        cx: scaled(116, dpi),
+        pszText: label.as_ptr() as *mut u16,
+        cchTextMax: 0,
+        iSubItem: 0,
+        iImage: 0,
+        iOrder: 0,
+        cxMin: 0,
+        cxDefault: 0,
+        cxIdeal: 0,
+    };
+    // SAFETY: the control is live and copies the column descriptor synchronously.
+    if unsafe {
+        SendMessageW(
+            property_list,
+            LVM_INSERTCOLUMNW,
+            0,
+            &label_column as *const _ as LPARAM,
+        )
+    } < 0
+    {
+        return Err("Could not add the property column.".to_owned());
+    }
+    let value = wide("Value");
+    let value_column = LVCOLUMNW {
+        pszText: value.as_ptr() as *mut u16,
+        cx: scaled(140, dpi),
+        iSubItem: 1,
+        ..label_column
+    };
+    // SAFETY: the control is live and copies the column descriptor synchronously.
+    if unsafe {
+        SendMessageW(
+            property_list,
+            LVM_INSERTCOLUMNW,
+            1,
+            &value_column as *const _ as LPARAM,
+        )
+    } < 0
+    {
+        return Err("Could not add the property value column.".to_owned());
+    }
     Ok(())
 }
 
@@ -501,7 +681,7 @@ fn icon_bitmap(
     Ok(bitmap)
 }
 
-fn layout_controls(window: HWND, toolbar: HWND, status_bar: HWND, dpi: u32) -> Result<(), String> {
+fn layout_controls(window: HWND, state: &AppState) -> Result<(), String> {
     let mut client = RECT {
         left: 0,
         top: 0,
@@ -514,17 +694,29 @@ fn layout_controls(window: HWND, toolbar: HWND, status_bar: HWND, dpi: u32) -> R
     }
     let width = client.right.saturating_sub(client.left).max(0);
     let height = client.bottom.saturating_sub(client.top).max(0);
-    let toolbar_height = scaled(40, dpi);
-    let status_height = scaled(22, dpi);
+    let toolbar_height = scaled(40, state.dpi);
+    let status_height = scaled(22, state.dpi);
+    let panel_width = property_panel_width_for(state, width);
     let flags = SWP_NOZORDER | SWP_NOACTIVATE;
-    // SAFETY: both child controls belong to window and remain valid during this call.
-    if unsafe { SetWindowPos(toolbar, null_mut(), 0, 0, width, toolbar_height, flags) } == 0 {
-        return Err("SetWindowPos failed for the toolbar.".to_owned());
-    }
-    // SAFETY: both child controls belong to window and remain valid during this call.
+    // SAFETY: toolbar belongs to window and remains valid during this call.
     if unsafe {
         SetWindowPos(
-            status_bar,
+            state.toolbar,
+            null_mut(),
+            0,
+            0,
+            width,
+            toolbar_height,
+            flags,
+        )
+    } == 0
+    {
+        return Err("SetWindowPos failed for the toolbar.".to_owned());
+    }
+    // SAFETY: status_bar belongs to window and remains valid during this call.
+    if unsafe {
+        SetWindowPos(
+            state.status_bar,
             null_mut(),
             0,
             height.saturating_sub(status_height),
@@ -536,29 +728,429 @@ fn layout_controls(window: HWND, toolbar: HWND, status_bar: HWND, dpi: u32) -> R
     {
         return Err("SetWindowPos failed for the status bar.".to_owned());
     }
+    if property_panel_visible(state) {
+        // SAFETY: property_list belongs to window and remains valid during this call.
+        if unsafe {
+            SetWindowPos(
+                state.property_list,
+                null_mut(),
+                0,
+                toolbar_height,
+                panel_width,
+                height.saturating_sub(toolbar_height + status_height).max(0),
+                flags,
+            )
+        } == 0
+        {
+            return Err("SetWindowPos failed for the property list.".to_owned());
+        }
+        // SAFETY: the list view is live and receives the new column width synchronously.
+        unsafe {
+            SendMessageW(
+                state.property_list,
+                LVM_SETCOLUMNWIDTH,
+                1,
+                panel_width.saturating_sub(scaled(116, state.dpi)).max(40) as LPARAM,
+            );
+        }
+        // SAFETY: the list view is a live child and should be visible in Edit mode.
+        unsafe { ShowWindow(state.property_list, SW_SHOW) };
+    } else {
+        // SAFETY: property_list is a live child of the window.
+        unsafe { ShowWindow(state.property_list, SW_HIDE) };
+    }
     // SAFETY: toolbar is live; the packed button dimensions are scaled for the current monitor.
     unsafe {
         SendMessageW(
-            toolbar,
+            state.toolbar,
             TB_SETBITMAPSIZE,
             0,
             packed_size(
-                scaled(IconSize::Tool.pixels(), dpi),
-                scaled(IconSize::Tool.pixels(), dpi),
+                scaled(IconSize::Tool.pixels(), state.dpi),
+                scaled(IconSize::Tool.pixels(), state.dpi),
             ),
         );
         SendMessageW(
-            toolbar,
+            state.toolbar,
             TB_SETBUTTONSIZE,
             0,
-            packed_size(scaled(32, dpi), scaled(32, dpi)),
+            packed_size(scaled(32, state.dpi), scaled(32, state.dpi)),
         );
     }
     Ok(())
 }
 
+fn property_panel_visible(state: &AppState) -> bool {
+    state.controller.show_props
+        && state.controller.shell.current().is_some()
+        && state.controller.shell.mode() == Mode::Edit
+}
+
+fn property_panel_width(state: &AppState) -> i32 {
+    if property_panel_visible(state) {
+        scaled(
+            u32::try_from(
+                state
+                    .property_width
+                    .clamp(PROPERTY_MIN_WIDTH, PROPERTY_MAX_WIDTH),
+            )
+            .unwrap_or(PROPERTY_PANEL_WIDTH as u32),
+            state.dpi,
+        )
+    } else {
+        0
+    }
+}
+
+fn refresh_property_panel(state: &mut AppState) -> Result<(), String> {
+    if !property_panel_visible(state) {
+        state.property_state.editing = None;
+        if let Some(editor) = state.property_editor.take() {
+            // SAFETY: the editor is a child control owned by this window.
+            unsafe { DestroyWindow(editor.window) };
+        }
+        return Ok(());
+    }
+
+    state.property_state.begin(&state.controller.shell);
+    if state.property_state.editing.is_none()
+        && let Some(editor) = state.property_editor.take()
+    {
+        // SAFETY: the editor is a child control owned by this window.
+        unsafe { DestroyWindow(editor.window) };
+    }
+    let groups = state.controller.shell.properties();
+    if groups == state.property_groups {
+        return Ok(());
+    }
+    let total_rows = groups
+        .iter()
+        .try_fold(0_usize, |count, group| count.checked_add(group.rows.len()));
+    if total_rows.is_none_or(|count| count > MAX_PROPERTY_ROWS) {
+        return Err("The property list contains too many rows.".to_owned());
+    }
+    if groups.iter().flat_map(|group| &group.rows).any(|row| {
+        row.label.encode_utf16().count() > MAX_PROPERTY_TEXT_UNITS
+            || row.shown.encode_utf16().count() > MAX_PROPERTY_TEXT_UNITS
+    }) {
+        return Err("A property value is too long to display.".to_owned());
+    }
+
+    // SAFETY: property_list is a live SysListView32 control.
+    unsafe {
+        SendMessageW(state.property_list, LVM_DELETEALLITEMS, 0, 0);
+        SendMessageW(state.property_list, LVM_REMOVEALLGROUPS, 0, 0);
+    }
+    let mut rows = Vec::with_capacity(total_rows.unwrap_or(0));
+    for group in &groups {
+        let header = wide(group.title);
+        let group_id = native_group_id(group.id);
+        let group_info = LVGROUP {
+            cbSize: std::mem::size_of::<LVGROUP>() as u32,
+            mask: LVGF_HEADER | LVGF_GROUPID,
+            pszHeader: header.as_ptr() as *mut u16,
+            cchHeader: i32::try_from(header.len().saturating_sub(1)).unwrap_or(i32::MAX),
+            iGroupId: group_id,
+            ..LVGROUP::default()
+        };
+        // SAFETY: the list view copies group_info and the header before this call returns.
+        if unsafe {
+            SendMessageW(
+                state.property_list,
+                LVM_INSERTGROUP,
+                usize::MAX,
+                &group_info as *const _ as LPARAM,
+            )
+        } < 0
+        {
+            return Err(format!("Could not add the {} property group.", group.title));
+        }
+        for row in &group.rows {
+            let item_index = rows.len();
+            let label = wide(&row.label);
+            let item = LVITEMW {
+                mask: LVIF_TEXT | LVIF_GROUPID | LVIF_PARAM,
+                iItem: i32::try_from(item_index)
+                    .map_err(|_| "The property list index is too large.".to_owned())?,
+                iSubItem: 0,
+                pszText: label.as_ptr() as *mut u16,
+                iGroupId: group_id,
+                lParam: item_index as LPARAM,
+                ..LVITEMW::default()
+            };
+            // SAFETY: the list view copies the item and its label synchronously.
+            if unsafe {
+                SendMessageW(
+                    state.property_list,
+                    LVM_INSERTITEMW,
+                    0,
+                    &item as *const _ as LPARAM,
+                )
+            } < 0
+            {
+                return Err("Could not add a property row.".to_owned());
+            }
+            let shown = wide(&row.shown);
+            let value = LVITEMW {
+                iItem: i32::try_from(item_index)
+                    .map_err(|_| "The property list index is too large.".to_owned())?,
+                iSubItem: 1,
+                pszText: shown.as_ptr() as *mut u16,
+                ..LVITEMW::default()
+            };
+            // SAFETY: the list view copies the value text synchronously.
+            if unsafe {
+                SendMessageW(
+                    state.property_list,
+                    LVM_SETITEMTEXTW,
+                    item_index,
+                    &value as *const _ as LPARAM,
+                )
+            } == 0
+            {
+                return Err("Could not add a property value.".to_owned());
+            }
+            rows.push(row.clone());
+        }
+    }
+    state.property_rows = rows;
+    state.property_groups = groups;
+    Ok(())
+}
+
+fn native_group_id(group: GroupId) -> i32 {
+    match group {
+        GroupId::ImageFile => 1,
+        GroupId::Document => 2,
+        GroupId::Page => 3,
+        GroupId::Selection => 4,
+        GroupId::Object => 5,
+        GroupId::Transform => 6,
+        GroupId::Image => 7,
+        GroupId::Text => 8,
+        GroupId::Appearance => 9,
+    }
+}
+
+fn selected_property_index(state: &AppState) -> Option<usize> {
+    // SAFETY: property_list is a live list-view control and this query returns the selected row.
+    let index = unsafe {
+        SendMessageW(
+            state.property_list,
+            LVM_GETNEXTITEM,
+            usize::MAX,
+            LVNI_SELECTED as LPARAM,
+        )
+    };
+    usize::try_from(index).ok()
+}
+
+fn begin_property_editor(window: HWND, state: &mut AppState, index: usize) -> Result<(), String> {
+    let Some(row) = state.property_rows.get(index).cloned() else {
+        return Ok(());
+    };
+    let (Some(prop), Some(edit)) = (row.prop, row.edit.clone()) else {
+        return Ok(());
+    };
+    let choices = match &edit {
+        Edit::Rotation | Edit::Mode | Edit::Choice(_) => panelstate::choices(&row, &edit),
+        Edit::Text | Edit::Number | Edit::Color => Vec::new(),
+    };
+    if matches!(edit, Edit::Color) {
+        set_status(window, "This property needs the color dialog.");
+        return Ok(());
+    }
+    if matches!(edit, Edit::Rotation | Edit::Mode | Edit::Choice(_))
+        && (choices.is_empty() || choices.len() > MAX_PROPERTY_CHOICES)
+    {
+        return Err("The property has an invalid number of choices.".to_owned());
+    }
+    if choices
+        .iter()
+        .any(|choice| choice.label.encode_utf16().count() > MAX_PROPERTY_TEXT_UNITS)
+    {
+        return Err("A property choice is too long to display.".to_owned());
+    }
+    let is_choice = !choices.is_empty();
+    if !is_choice {
+        state.property_state.begin_edit(prop, &row);
+    }
+
+    let item = i32::try_from(index).map_err(|_| "The property row is too large.".to_owned())?;
+    let mut rect = RECT {
+        left: LVIR_BOUNDS as i32,
+        top: 1,
+        right: 0,
+        bottom: 0,
+    };
+    // SAFETY: rect is an output buffer and property_list is a live list-view control.
+    if unsafe {
+        SendMessageW(
+            state.property_list,
+            LVM_GETSUBITEMRECT,
+            usize::try_from(item).unwrap_or(0),
+            &mut rect as *mut _ as LPARAM,
+        )
+    } == 0
+    {
+        state.property_state.editing = None;
+        return Err("Could not locate the property value cell.".to_owned());
+    }
+    let width = rect.right.saturating_sub(rect.left).max(1);
+    let height = rect
+        .bottom
+        .saturating_sub(rect.top)
+        .max(scaled(PROPERTY_ROW_HEIGHT as u32, state.dpi));
+    let (class, style, control_id) = if is_choice {
+        (
+            wide("COMBOBOX"),
+            WS_CHILD | WS_VISIBLE | WS_VSCROLL | CBS_DROPDOWNLIST as u32,
+            PROPERTY_COMBO_ID,
+        )
+    } else {
+        (
+            wide("EDIT"),
+            WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL as u32,
+            PROPERTY_EDIT_ID,
+        )
+    };
+    // SAFETY: the module handle is process-wide and null requests the current module.
+    let instance = unsafe { GetModuleHandleW(null()) };
+    if instance.is_null() {
+        state.property_state.editing = None;
+        return Err("GetModuleHandleW failed for the property editor.".to_owned());
+    }
+    // SAFETY: property_list is live; the child control receives the cell rectangle and a stable
+    // command identifier for its lifetime.
+    let editor = unsafe {
+        CreateWindowExW(
+            0,
+            class.as_ptr(),
+            null(),
+            style,
+            rect.left,
+            rect.top,
+            width,
+            if is_choice {
+                height.saturating_mul(i32::try_from(choices.len().min(8)).unwrap_or(8))
+            } else {
+                height
+            },
+            state.property_list,
+            control_id as HMENU,
+            instance,
+            null(),
+        )
+    };
+    if editor.is_null() {
+        state.property_state.editing = None;
+        return Err("Could not create the property editor.".to_owned());
+    }
+    if is_choice {
+        for choice in &choices {
+            let label = wide(&choice.label);
+            // SAFETY: editor is a live combo box and copies each UTF-16 label synchronously.
+            unsafe {
+                SendMessageW(editor, CB_ADDSTRING, 0, label.as_ptr() as LPARAM);
+            }
+        }
+        if let Some(selected) = choices.iter().position(|choice| choice.on) {
+            // SAFETY: editor is live and selected is a valid zero-based choice index.
+            unsafe { SendMessageW(editor, CB_SETCURSEL, selected, 0) };
+        }
+    } else if let Some(editing) = &state.property_state.editing {
+        let text = wide(&editing.text);
+        // SAFETY: editor is live and SetWindowTextW copies this UTF-16 value synchronously.
+        unsafe { SetWindowTextW(editor, text.as_ptr()) };
+    }
+    state.property_editor = Some(PropertyEditor {
+        window: editor,
+        prop,
+        numeric: matches!(edit, Edit::Number),
+        choices,
+    });
+    // SAFETY: the newly created child control is live and should receive keyboard input.
+    unsafe { SetFocus(editor) };
+    Ok(())
+}
+
+fn finish_property_editor(window: HWND, state: &mut AppState, commit: bool) {
+    let Some(editor) = state.property_editor.take() else {
+        return;
+    };
+    if commit {
+        if editor.choices.is_empty() {
+            // SAFETY: editor.window is a live Edit control until it is destroyed below.
+            let length = unsafe { GetWindowTextLengthW(editor.window) }.max(0) as usize;
+            if length > MAX_PROPERTY_TEXT_UNITS {
+                state.property_state.editing = None;
+                set_status(window, "Property text is too long to apply.");
+            } else {
+                let mut text = vec![0_u16; length.saturating_add(1)];
+                // SAFETY: text is a writable UTF-16 buffer and editor.window is live.
+                let copied = unsafe {
+                    GetWindowTextW(
+                        editor.window,
+                        text.as_mut_ptr(),
+                        i32::try_from(text.len()).unwrap_or(i32::MAX),
+                    )
+                };
+                let copied = usize::try_from(copied)
+                    .unwrap_or(0)
+                    .min(text.len().saturating_sub(1));
+                if let Some(editing) = state.property_state.editing.as_mut() {
+                    editing.text = String::from_utf16_lossy(text.get(..copied).unwrap_or_default());
+                }
+                let applied = state
+                    .property_state
+                    .settle(false, true, editor.numeric)
+                    .into_iter()
+                    .collect();
+                panelstate::apply(&mut state.controller.shell, applied);
+            }
+        } else {
+            // SAFETY: editor.window is a live ComboBox and the selected index is queried
+            // synchronously before destroying the control.
+            let selected = unsafe { SendMessageW(editor.window, CB_GETCURSEL, 0, 0) };
+            if let Ok(index) = usize::try_from(selected)
+                && let Some(choice) = editor.choices.get(index)
+            {
+                panelstate::apply(
+                    &mut state.controller.shell,
+                    vec![(editor.prop, choice.value.clone())],
+                );
+            }
+        }
+    } else {
+        state.property_state.editing = None;
+    }
+    // SAFETY: editor.window is a child control owned by the property list.
+    unsafe { DestroyWindow(editor.window) };
+    if commit {
+        let status = state.controller.shell.status().to_owned();
+        if !status.is_empty() {
+            set_status(window, &status);
+        }
+    }
+    if let Err(error) = refresh_property_panel(state) {
+        eprintln!("PDF Touch+ Win32: {error}");
+        set_status(window, &error);
+    }
+    if let Err(error) = layout_controls(window, state) {
+        eprintln!("PDF Touch+ Win32: {error}");
+        set_status(window, &error);
+    }
+    if let Err(error) = update_page_view(window, state, None) {
+        eprintln!("PDF Touch+ Win32: {error}");
+        set_status(window, &error);
+    }
+    // SAFETY: the page and property list need to reflect the settled value.
+    unsafe { InvalidateRect(window, null(), 1) };
+}
+
 #[derive(Clone, Copy)]
 struct Viewport {
+    left: i32,
     width: i32,
     height: i32,
 }
@@ -631,7 +1223,7 @@ impl Drop for PaintBuffer {
     }
 }
 
-fn viewport(window: HWND, dpi: u32) -> Result<Viewport, String> {
+fn viewport(window: HWND, state: &AppState) -> Result<Viewport, String> {
     let mut client = RECT {
         left: 0,
         top: 0,
@@ -642,13 +1234,22 @@ fn viewport(window: HWND, dpi: u32) -> Result<Viewport, String> {
     if unsafe { GetClientRect(window, &mut client) } == 0 {
         return Err("GetClientRect failed while sizing the page area.".to_owned());
     }
-    let width = client.right.saturating_sub(client.left).max(0);
+    let left = property_panel_width_for(state, client.right.saturating_sub(client.left).max(0));
+    let width = client
+        .right
+        .saturating_sub(client.left)
+        .saturating_sub(left)
+        .max(0);
     let height = client
         .bottom
         .saturating_sub(client.top)
-        .saturating_sub(scaled(40 + 22, dpi))
+        .saturating_sub(scaled(40 + 22, state.dpi))
         .max(0);
-    Ok(Viewport { width, height })
+    Ok(Viewport {
+        left,
+        width,
+        height,
+    })
 }
 
 fn page_size_points(state: &mut AppState) -> Option<(f64, f64)> {
@@ -716,7 +1317,7 @@ fn fit_page(state: &mut AppState, fit: Fit, view: Viewport, dpi: u32) {
 }
 
 fn update_scrollbars(window: HWND, state: &mut AppState) -> Result<(), String> {
-    let view = viewport(window, state.dpi)?;
+    let view = viewport(window, state)?;
     let page = page_size_points(state)
         .and_then(|size| page_pixel_size(size, state.controller.shell.zoom(), state.dpi));
     let content = page.map_or((view.width, view.height), content_size);
@@ -758,7 +1359,7 @@ fn update_page_view(
     state: &mut AppState,
     requested_fit: Option<Fit>,
 ) -> Result<(), String> {
-    let view = viewport(window, state.dpi)?;
+    let view = viewport(window, state)?;
     if let Some(fit) = requested_fit.or(state.fit) {
         fit_page(state, fit, view, state.dpi);
     }
@@ -766,7 +1367,7 @@ fn update_page_view(
 }
 
 fn render_frame(state: &mut AppState, window: HWND) -> Result<Option<PageFrame>, String> {
-    let view = viewport(window, state.dpi)?;
+    let view = viewport(window, state)?;
     let Some(layout) = state.controller.shell.layout() else {
         return Ok(None);
     };
@@ -780,11 +1381,11 @@ fn render_frame(state: &mut AppState, window: HWND) -> Result<Option<PageFrame>,
     };
     let content = content_size((width, height));
     let margin = scaled(PAGE_MARGIN as u32, state.dpi);
-    let left = if content.0 <= view.width {
+    let left = view.left.saturating_add(if content.0 <= view.width {
         (view.width - width) / 2
     } else {
         margin.saturating_sub(state.scroll_x)
-    };
+    });
     let toolbar_top = scaled(40, state.dpi);
     let top = toolbar_top.saturating_add(if content.1 <= view.height {
         (view.height - height) / 2
@@ -911,6 +1512,30 @@ fn paint_page(window: HWND, hdc: windows_sys::Win32::Graphics::Gdi::HDC) -> Resu
 
         if let Some(bitmap) = frame.bitmap.as_ref() {
             draw_bitmap(buffer.dc, &frame, bitmap)?;
+        }
+    }
+    let (panel_width, dpi) = with_state(window, |state| {
+        (property_panel_width_for(state, width), state.dpi)
+    })
+    .unwrap_or((0, DEFAULT_DPI));
+    if panel_width > 0 {
+        let separator = RECT {
+            left: panel_width.saturating_sub(1),
+            top: scaled(40, dpi),
+            right: panel_width.saturating_add(1),
+            bottom: height.saturating_sub(scaled(22, dpi)),
+        };
+        // SAFETY: CreateSolidBrush returns an owned brush for the divider.
+        let brush = unsafe { CreateSolidBrush(0x00C0_C0C0) };
+        if brush.is_null() {
+            return Err("Could not create the property divider brush.".to_owned());
+        }
+        // SAFETY: separator is within the client area and brush is live for this call.
+        let filled = unsafe { FillRect(buffer.dc, &separator, brush) };
+        // SAFETY: brush is no longer selected or in use.
+        unsafe { DeleteObject(brush) };
+        if filled == 0 {
+            return Err("Could not draw the property divider.".to_owned());
         }
     }
     // SAFETY: both device contexts and their client-sized regions are live for this copy.
@@ -1151,6 +1776,14 @@ fn complete_action(
         state.status_bar,
         if status.is_empty() { "Ready" } else { &status },
     );
+    if let Err(error) = refresh_property_panel(state) {
+        eprintln!("PDF Touch+ Win32: {error}");
+        set_status_bar(state.status_bar, &error);
+    }
+    if let Err(error) = layout_controls(window, state) {
+        eprintln!("PDF Touch+ Win32: {error}");
+        set_status_bar(state.status_bar, &error);
+    }
     if let Err(error) = update_page_view(window, state, requested_fit) {
         eprintln!("PDF Touch+ Win32: {error}");
         set_status_bar(state.status_bar, &error);
@@ -1251,11 +1884,48 @@ unsafe extern "system" fn window_proc(
                         return 0;
                     }
                 }
+                if header.code == (-3_i32 as u32)
+                    && with_state(window, |state| header.hwndFrom == state.property_list)
+                        .unwrap_or(false)
+                {
+                    // SAFETY: this notification code is NM_DBLCLK from the list view.
+                    let activation = unsafe { &*(lparam as *const NMITEMACTIVATE) };
+                    let item = usize::try_from(activation.iItem).ok();
+                    let clicked_value = with_state(window, |state| {
+                        activation.ptAction.x >= scaled(116, state.dpi)
+                    })
+                    .unwrap_or(false);
+                    if clicked_value
+                        && let Some(item) = item
+                        && let Some(Err(error)) =
+                            with_state(window, |state| begin_property_editor(window, state, item))
+                    {
+                        eprintln!("PDF Touch+ Win32: {error}");
+                        set_status(window, &error);
+                    }
+                    return 0;
+                }
             }
             // SAFETY: other notifications are delegated to the standard window procedure.
             unsafe { DefWindowProcW(window, message, wparam, lparam) }
         }
         WM_COMMAND => {
+            let notification = ((wparam >> 16) & 0xFFFF) as u32;
+            let is_property_editor = with_state(window, |state| {
+                state
+                    .property_editor
+                    .as_ref()
+                    .is_some_and(|editor| editor.window == lparam as HWND)
+            })
+            .unwrap_or(false);
+            if is_property_editor
+                && matches!(notification, CBN_SELCHANGE | CBN_KILLFOCUS | EN_KILLFOCUS)
+            {
+                with_state(window, |state| {
+                    finish_property_editor(window, state, true);
+                });
+                return 0;
+            }
             let command = (wparam & 0xFFFF) as u32;
             let action = with_state(window, |state| {
                 let action = action_for_id(&state.actions, command)?;
@@ -1284,7 +1954,8 @@ unsafe extern "system" fn window_proc(
                 if state.toolbar.is_null() || state.status_bar.is_null() {
                     return Ok(());
                 }
-                layout_controls(window, state.toolbar, state.status_bar, state.dpi)?;
+                refresh_property_panel(state)?;
+                layout_controls(window, state)?;
                 update_page_view(window, state, None)
             }) {
                 eprintln!("PDF Touch+ Win32: {error}");
@@ -1293,6 +1964,91 @@ unsafe extern "system" fn window_proc(
             // SAFETY: window is live and its client dimensions have changed.
             unsafe { InvalidateRect(window, null(), 1) };
             0
+        }
+        WM_LBUTTONDOWN => {
+            let x = i32::from(lparam as u16 as i16);
+            let dragging = with_state(window, |state| {
+                let mut client = RECT {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                };
+                // SAFETY: client is a valid output rectangle and window is live.
+                if unsafe { GetClientRect(window, &mut client) } == 0 {
+                    return Err(
+                        "GetClientRect failed while starting the property divider drag.".to_owned(),
+                    );
+                }
+                let edge = property_panel_width_for(
+                    state,
+                    client.right.saturating_sub(client.left).max(0),
+                );
+                let near_edge = property_panel_visible(state)
+                    && x.saturating_sub(edge).abs() <= scaled(SPLITTER_HIT_WIDTH as u32, state.dpi);
+                state.dragging_split = near_edge;
+                Ok(near_edge)
+            });
+            match dragging {
+                Some(Ok(true)) => {
+                    // SAFETY: window is live and receives the pointer until the splitter drag ends.
+                    unsafe { SetCapture(window) };
+                    0
+                }
+                Some(Ok(false)) | None => {
+                    // SAFETY: unhandled mouse input belongs to the normal window procedure.
+                    unsafe { DefWindowProcW(window, message, wparam, lparam) }
+                }
+                Some(Err(error)) => {
+                    eprintln!("PDF Touch+ Win32: {error}");
+                    set_status(window, &error);
+                    0
+                }
+            }
+        }
+        WM_MOUSEMOVE => {
+            let x = i32::from(lparam as u16 as i16);
+            match with_state(window, |state| {
+                if !state.dragging_split {
+                    return Ok(false);
+                }
+                let dpi = i64::from(state.dpi.max(1));
+                let logical = i64::from(x.max(0)).saturating_mul(96) / dpi;
+                state.property_width = i32::try_from(logical)
+                    .unwrap_or(PROPERTY_PANEL_WIDTH)
+                    .clamp(PROPERTY_MIN_WIDTH, PROPERTY_MAX_WIDTH);
+                layout_controls(window, state)?;
+                update_page_view(window, state, None).map(|()| true)
+            }) {
+                Some(Ok(true)) => {
+                    // SAFETY: a splitter drag changes the available page area.
+                    unsafe { InvalidateRect(window, null(), 1) };
+                    0
+                }
+                Some(Ok(false)) | None => {
+                    // SAFETY: unhandled mouse movement belongs to the normal window procedure.
+                    unsafe { DefWindowProcW(window, message, wparam, lparam) }
+                }
+                Some(Err(error)) => {
+                    eprintln!("PDF Touch+ Win32: {error}");
+                    set_status(window, &error);
+                    0
+                }
+            }
+        }
+        WM_LBUTTONUP => {
+            let was_dragging = with_state(window, |state| {
+                std::mem::replace(&mut state.dragging_split, false)
+            })
+            .unwrap_or(false);
+            if was_dragging {
+                // SAFETY: release the capture acquired at the start of this splitter drag.
+                unsafe { ReleaseCapture() };
+                0
+            } else {
+                // SAFETY: unhandled mouse input belongs to the normal window procedure.
+                unsafe { DefWindowProcW(window, message, wparam, lparam) }
+            }
         }
         WM_HSCROLL | WM_VSCROLL => {
             let bar = if message == WM_HSCROLL {
@@ -1401,7 +2157,8 @@ unsafe extern "system" fn window_proc(
                 if state.toolbar.is_null() || state.status_bar.is_null() {
                     return Ok(());
                 }
-                layout_controls(window, state.toolbar, state.status_bar, state.dpi)?;
+                refresh_property_panel(state)?;
+                layout_controls(window, state)?;
                 update_page_view(window, state, None)
             }) {
                 eprintln!("PDF Touch+ Win32: {error}");
@@ -1720,5 +2477,26 @@ mod tests {
                 && 100_000.0 * 100_000.0 * scale * scale <= MAX_RENDER_PIXELS as f64
         }));
         assert_eq!(render_scale((0.0, 10.0), 1.0, 96), None);
+    }
+
+    #[test]
+    fn property_groups_have_distinct_native_ids() {
+        let groups = [
+            GroupId::ImageFile,
+            GroupId::Document,
+            GroupId::Page,
+            GroupId::Selection,
+            GroupId::Object,
+            GroupId::Transform,
+            GroupId::Image,
+            GroupId::Text,
+            GroupId::Appearance,
+        ];
+        let ids = groups.map(native_group_id);
+        let mut unique = ids.to_vec();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), ids.len());
+        assert!(ids.iter().all(|id| *id > 0));
     }
 }
