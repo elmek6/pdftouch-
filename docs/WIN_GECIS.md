@@ -5,6 +5,32 @@ araç çubuğu, ListView/TreeView, diyalog) taşınacak. Amaç: Windows gibi gö
 kendiliğinden açılan menüler, kısa derleme, küçük exe (tahmin 29 MB → 8–12 MB). Saf Rust kalır.
 Geçişi **basit avare ajanlar** sırayla yapar; yönetici (Opus) en sonda gözden geçirir.
 
+## Devam notu (2026-12-14) — yeni oturum buradan başlar
+
+Çalışma düzeni (kullanıcı kararı, bu oturumda): avare işleri alt ajanlara (haiku/sonnet, medium)
+verilir; ajan **commit etmez**; yönetici (ana oturum) `fmt` + `clippy -D warnings` + `cargo test`
+(katman testi dahil) + `git diff` ile denetler ve **kullanıcı onayıyla** commit eder. Push yok.
+Alt ajan açmadan önce kullanıcıya sorulur (kullanıcı bu oturumda açıkça izin verdi: "yeni haikuya ver").
+
+Yapıldı (commit sırası): W3b, W4a (c482003), W4b (172b7e3), W5a (be7621a), W5b (adad53d),
+W5c tablosu (64b2770), W6 = Unsaved sorusu + dosya seçici bağlama (ad9bfa3).
+Hiçbiri fareyle elle denenmedi; yönetici denemesi listeleri ilgili aşama satırlarında.
+
+Sıradaki iş (kullanıcı sırayı seçer; öneri sırası): W5c "Eksikler" listesindeki kalanlar:
+1. E.4 Full Screen (`Effect::ToggleFullScreen` Win32'de işlenmiyor, `controller.rs`).
+2. E.5 Son dosyalar listesi (`menu.rs`: yalnızca "Clear Recent Files" var).
+3. E.6 Ctrl+G (Go To Page) odağı.
+4. E.7 Koyu tema gövdesi (`main.rs` `controller.theme` kullanmıyor); Picture/Color/Progress koyu değil.
+5. E.8 Sekme yeri (`tabstrip.rs` ayarı okumuyor).
+6. W5b eksikleri: screenshot/mouse/key/type_text (`live.rs`, "Unavailable"; `SendInput` gerekir), pencere konumu
+   saklanmıyor (Store'da anahtar yok → `pdftouch-settings` değişikliği = kullanıcı kararı).
+7. W5c "Emin değilim" satırları (Find Next/Previous, Edit Mode, Continuous Scrolling, Select All ailesi,
+   sağ tık menüsü, araç çubuğu) kod okunarak değil çalıştırılarak doğrulanmalı.
+Bilinen risk: diyalog/MessageBox açıkken `WM_TIMER`/`WM_LIVE` işleniyor (`main.rs` `with_state`).
+Slint'i silmek ve `Derle.bat`'ı değiştirmek **kullanıcı kararı**: yapma, hazır olunca sor.
+Yeni ajan prompt kalıbı: `docs/avare.md` altındaki W3b prompt'u (klasör: `c:\Code\rust\pdftouch-`,
+`.worktrees\win` bu makinede yok; dal `win-gecis`).
+
 ## 0. Önce bunu oku — kurallar (zorunlu, istisnasız)
 
 1. **Çalışma klasörü yalnızca:** `C:\DEPO-1\FIXED\pl\Rust\PDF Touch+\.worktrees\win`
