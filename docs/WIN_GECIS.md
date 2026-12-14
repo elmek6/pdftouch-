@@ -217,7 +217,7 @@ Print penceresi W3 üreticisiyle (yan sütunlu); yazıcı listesi, Properties (`
 ile gerçek yazdırma denemesi (çıktı `target\tmp\`'e).
 
 ### W5a — Settings ve tema
-**Durum: boş**
+**Durum: bitti (bkz. WIN-W5a commit)** — yönetici denetimi bekliyor: Settings aç, Theme Dark/Light. Takıldı: menü koyu değil (bilinen sınır); ana pencere gövdesi (araç çubuğu, sayfa alanı) temaya bağlı değil; sekme yeri Win32'de uygulanmıyor (tabstrip.rs okumuyor); Picture/Color/Progress koyu değil; açılışta çerçeve rengi denenmedi.
 Settings penceresi (Explorer kaydı, görüntüleyici, sekme yeri, tema). Koyu tema: pencere çerçevesi
 (`DwmSetWindowAttribute`) ve denetimler; menünün koyu olmaması bilinen sınır, "Takıldı"ya yaz.
 

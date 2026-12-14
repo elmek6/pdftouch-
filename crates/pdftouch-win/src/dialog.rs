@@ -2,6 +2,7 @@
 
 use std::ptr::{null, null_mut};
 
+use crate::darkmode;
 use pdftouch_ui::controller::Controller;
 use pdftouch_ui::dialogform::{self, Event as FormEvent, Field, Form, Kind as FormKind, Previews};
 #[path = "dialogkinds.rs"]
@@ -17,8 +18,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST, CreateWindowExW,
     DestroyWindow, EN_CHANGE, ES_AUTOHSCROLL, ES_PASSWORD, GWLP_USERDATA, GetMessageW,
     IsDialogMessageW, MSG, SW_SHOW, SendMessageW, SetTimer, SetWindowLongPtrW, ShowWindow,
-    WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_SETFONT, WM_TIMER, WS_BORDER, WS_CAPTION, WS_CHILD,
-    WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC,
+    WM_DESTROY, WM_ERASEBKGND, WM_SETFONT, WM_TIMER, WS_BORDER, WS_CAPTION, WS_CHILD, WS_POPUP,
+    WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
 };
 
 const DIALOG_CLASS_NAME: &str = "PDFTouchDialog";
@@ -281,6 +283,8 @@ struct DialogState {
     font: HFONT,
     closed: bool,
     picture_drag: Option<(HWND, i32, i32)>,
+    /// The dark look's brushes; `None` for the light look.
+    dark: Option<darkmode::Brushes>,
 }
 
 #[allow(clippy::collapsible_if)]
@@ -290,6 +294,18 @@ unsafe extern "system" fn dialog_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    if let Some(dark) = state_of(window).and_then(|state| state.dark.as_ref()) {
+        match message {
+            WM_ERASEBKGND => {
+                dark.erase(window, wparam as HDC);
+                return 1;
+            }
+            WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX | WM_CTLCOLORBTN | WM_CTLCOLORSTATIC => {
+                return dark.paint(wparam as HDC, message);
+            }
+            _ => {}
+        }
+    }
     match message {
         0x004e => {
             if lparam != 0 {
@@ -804,6 +820,7 @@ fn show_one(
         font,
         closed: false,
         picture_drag: None,
+        dark: darkmode::colours(&controller.theme).and_then(darkmode::Brushes::new),
     });
     let state_ptr = (&mut *state as *mut DialogState).cast();
     // SAFETY: class is registered with this state pointer and strings live for the call.
@@ -838,6 +855,12 @@ fn show_one(
             DestroyWindow(window);
         }
         return Err(error);
+    }
+    darkmode::apply_frame(window, controller.theme.kind);
+    if state.dark.is_some() {
+        for control in &state.controls {
+            darkmode::theme_control(control.hwnd);
+        }
     }
     // SAFETY: window is live and ready for display. The owner is disabled while the dialog is
     // open, so its window procedure cannot reach the controller this dialog borrows.

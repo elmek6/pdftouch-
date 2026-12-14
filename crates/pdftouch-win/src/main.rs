@@ -3,6 +3,7 @@
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
+mod darkmode;
 mod dialog;
 mod filedialog;
 mod findbar;
@@ -2521,6 +2522,7 @@ fn refresh_views(window: HWND, state: &mut AppState, requested_fit: Option<Fit>)
     thumbstrip::invalidate(state.thumbs.window);
     // SAFETY: window is live and the whole client area is to be painted again.
     unsafe { InvalidateRect(window, null(), 1) };
+    darkmode::apply_frame(window, state.controller.theme.kind);
     if wants_focus {
         state.find.focus();
     }
