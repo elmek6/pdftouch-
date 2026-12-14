@@ -260,14 +260,14 @@ Kod okunarak yazıldı (2026-12-14, avare). Her Action için Win32 yolu: menü k
 | Open (File > Open) | Çalışıyor | `main.rs:2892`; Win32 dosya seçici doğrudan çağrılır |
 | Recent Files > Clear Recent Files | Çalışıyor | `menu.rs:53`; menüde yalnızca bu komut var |
 | Recent Files > son dosyalar (OpenRecent) | Yok | Win32 menüsünde dosya listesi yok; Slint `slintmenu.rs:142` listeler (E.5) |
-| Close (File > Close) | Kısmen | Temiz belge çalışır; kirli belgede Unsaved diyaloğu görünmez (E.1) |
-| Close All (File ve Window) | Kısmen | Aynı sebep (E.1) |
-| Save (File > Save) | Kısmen | Yolu bilinen belge kaydedilir; adsız belgede dosya seçici yok (E.2) |
-| Save As (File > Save As) | Yok | Dosya seçici bağlı değil (E.2) |
+| Close (File > Close) | Çalışıyor | Kirli belgede MessageBox sorusu (WIN-W6, `dialog.rs` ask_unsaved); elle denenmedi |
+| Close All (File ve Window) | Çalışıyor | Aynı yol (WIN-W6); elle denenmedi |
+| Save (File > Save) | Çalışıyor | Adsız belgede dosya seçici bağlı (WIN-W6); elle denenmedi |
+| Save As (File > Save As) | Çalışıyor | `WinFileDialogs` bağlı (WIN-W6); elle denenmedi |
 | Print Setup (File > Print Setup) | Çalışıyor | `controller.rs:935`; Print penceresi (W4a); yönetici denetimi bekliyor |
 | Print (File > Print) | Çalışıyor | `controller.rs:936`; W4b; Microsoft Print to PDF denemesi yönetici işi |
 | Settings (File > Settings) | Çalışıyor | `controller.rs:928`; W5a |
-| Exit (File > Exit) | Kısmen | Temiz belgede kapanır; kirli belgede pencere kapanmaz (E.1); `main.rs:3282` |
+| Exit (File > Exit) | Çalışıyor | Kirli belgede soru sorulur (WIN-W6); elle denenmedi |
 | Undo / Redo (Edit) | Çalışıyor | `controller.rs:779-786` |
 | Cut / Copy / Paste (Edit ve Object) | Çalışıyor | `controller.rs:862-874`; pano `sysclip` |
 | Delete Object (Edit ve Object) | Çalışıyor | `controller.rs:841` |
@@ -277,7 +277,7 @@ Kod okunarak yazıldı (2026-12-14, avare). Her Action için Win32 yolu: menü k
 | Select Tool (Object) | Çalışıyor | `controller.rs:893`; fare kısmı W2b |
 | Add Text (Object) | Çalışıyor | `controller.rs:894`; Add Text penceresi W3b |
 | Add Graphics > Add Line / Add Rectangle (Object) | Çalışıyor | `controller.rs:895-896`; fare kısmı W2b |
-| Add Image > From File (Object) | Yok | Dosya seçici bağlı değil; `controller.rs:845-857` (E.2) |
+| Add Image > From File (Object) | Çalışıyor | Dosya seçici bağlı (WIN-W6); elle denenmedi |
 | Add Image > From Clipboard (Object) | Çalışıyor | `controller.rs:858`; pano |
 | Edit Object (Object) | Çalışıyor | `dialogform.rs:829`; EditObject penceresi W3b |
 | Fill Color / Stroke Color (Object) | Çalışıyor | `controller.rs:880`; `dialog.rs:695` ChooseColorW |
@@ -286,8 +286,8 @@ Kod okunarak yazıldı (2026-12-14, avare). Her Action için Win32 yolu: menü k
 | Go To Page (Document, Ctrl+G) | Kısmen | `controller.rs:791` odak ayarlıyor, Win32 okumuyor (E.6) |
 | Insert Page (Document) | Çalışıyor | Sayfa penceresi `dialogform.rs:870`; dosya gerekmez |
 | Delete Page (Document) | Çalışıyor | `controller.rs:806` |
-| Import Pages (Document) | Yok | `controller.rs:963-974`; dosya seçici yok, mesaj çıkıyor (E.2) |
-| Export Pages (Document) | Yok | `pagedialog.rs:214-216`, `pagedialog.rs:290`; dosya seçilmezse pencere sessizce açık kalır (E.3) |
+| Import Pages (Document) | Çalışıyor | Dosya seçici bağlı (WIN-W6); filtre elle görülmeli |
+| Export Pages (Document) | Çalışıyor | Seçici bağlı (WIN-W6); iptalde pencere açık kalır (bilinçli, Slint ile aynı) |
 | Layout (Document) | Çalışıyor | `controller.rs:803` |
 | Delete Pages / Rotate Pages / Move Page (Document) | Çalışıyor | `controller.rs:793-804`; sayfa penceresi |
 | Duplicate Page (Document) | Çalışıyor | `controller.rs:810` |
@@ -308,9 +308,9 @@ Kod okunarak yazıldı (2026-12-14, avare). Her Action için Win32 yolu: menü k
 | Sağ tık menüsü ve araç çubukları | Çalışıyor | Aynı Action'lar; Emin değilim: ayrıca okunmadı |
 
 #### Eksikler (öncelik sırasıyla)
-1. **Kirli belge diyaloğu yok (E.1).** `dialogform.rs:880` Unsaved için form üretmiyor; diyalog `None` dönüyor ve gösterilmiyor. Sonuç: kirli belgede Close, Exit ve pencere X'i çalışmıyor (`main.rs:3282`, `controller.rs:1297-1307`). W3a notunda Unsaved denemesi yazılı ama kodda yok. Kod okumasına dayanıyor, çalıştırılarak doğrulanmadı.
-2. **Dosya seçici bağlı değil (E.2).** `set_file_dialogs` Win32'de hiç çağrılmıyor (`controller.rs:405`). Save As, adsız Save, Import Pages, Export Pages ve Add Image From File çalışmıyor. Düzeltme: `filedialog::WinFileDialogs`'u `pdftouch-ui/src/filedialog.rs:15` trait'ine bağlayıp controller kurulumunda vermek.
-3. **Export Pages sessiz takılıyor (E.3).** Dosya seçilmezse `pagedialog.rs:290` ve `pagedialog.rs:216` pencereyi açık bırakıyor, mesaj yok. E.2 ile birlikte çözülür.
+1. **[ÇÖZÜLDÜ — WIN-W6]** **Kirli belge diyaloğu yok (E.1).** `dialogform.rs:880` Unsaved için form üretmiyor; diyalog `None` dönüyor ve gösterilmiyor. Sonuç: kirli belgede Close, Exit ve pencere X'i çalışmıyor (`main.rs:3282`, `controller.rs:1297-1307`). W3a notunda Unsaved denemesi yazılı ama kodda yok. Kod okumasına dayanıyor, çalıştırılarak doğrulanmadı.
+2. **[ÇÖZÜLDÜ — WIN-W6]** **Dosya seçici bağlı değil (E.2).** `set_file_dialogs` Win32'de hiç çağrılmıyor (`controller.rs:405`). Save As, adsız Save, Import Pages, Export Pages ve Add Image From File çalışmıyor. Düzeltme: `filedialog::WinFileDialogs`'u `pdftouch-ui/src/filedialog.rs:15` trait'ine bağlayıp controller kurulumunda vermek.
+3. **[ÇÖZÜLDÜ — WIN-W6; iptalde kalmak bilinçli]** **Export Pages sessiz takılıyor (E.3).** Dosya seçilmezse `pagedialog.rs:290` ve `pagedialog.rs:216` pencereyi açık bırakıyor, mesaj yok. E.2 ile birlikte çözülür.
 4. **Full Screen yok (E.4).** `Effect::ToggleFullScreen` (`controller.rs:290`) Win32 tarafında hiç işlenmiyor. `main.rs` içindeki `complete_action` (`main.rs:2456-2505`) bu efekti okumuyor.
 5. **Son dosyalar listesi yok (E.5).** `menu.rs:53` File > Recent Files altına yalnızca Clear Recent Files koyuyor; `OpenRecent(slot)` öğeleri Win32 menüsüne eklenmemiş.
 6. **Ctrl+G sayfa kutusuna odak vermiyor (E.6).** `focus_page_box` (`controller.rs:336`, `:791`) Win32'de okunmuyor.

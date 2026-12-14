@@ -319,6 +319,9 @@ fn run() -> Result<(), String> {
     } else {
         bounded_dpi(dpi)
     };
+    state
+        .controller
+        .set_file_dialogs(Box::new(filedialog::WinFileDialogs::new(window)));
     if let Err(error) = create_child_controls(window, instance, &mut state) {
         // SAFETY: the live top-level window owns any child controls created before the failure.
         unsafe { DestroyWindow(window) };
@@ -2500,14 +2503,17 @@ fn complete_action(
     if let Some(fit) = requested_fit {
         state.fit = Some(fit);
     }
+    // asked before the redraw: a close that waits on an unsaved question opens that question
+    let blocked = requested_close && state.controller.close_requested();
     refresh_views(window, state, requested_fit);
-    requested_close && !state.controller.close_requested()
+    requested_close && !blocked
 }
 
 /// Bring every part of the window up to date with the controller: the find bar, the boxes,
 /// the title, the status line, the panels, the page area, the toolbar, the menus' window list
 /// and the tabs.
 fn refresh_views(window: HWND, state: &mut AppState, requested_fit: Option<Fit>) {
+    dialog::ask_unsaved(window, &mut state.controller);
     let wants_focus = take_find_focus(state);
     state.find.set_progress(&findbar::progress_text(
         state.controller.shell.find_progress(),

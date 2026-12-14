@@ -3,7 +3,7 @@
 use std::ptr::{null, null_mut};
 
 use crate::darkmode;
-use pdftouch_ui::controller::Controller;
+use pdftouch_ui::controller::{Answer, Controller, Dialog, Effect, WINDOW_TITLE};
 use pdftouch_ui::dialogform::{self, Event as FormEvent, Field, Form, Kind as FormKind, Previews};
 #[path = "dialogkinds.rs"]
 mod dialogkinds;
@@ -16,11 +16,11 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BN_CLICKED, BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON, BS_DEFPUSHBUTTON, BS_GROUPBOX, BS_PUSHBUTTON,
     CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST, CreateWindowExW,
-    DestroyWindow, EN_CHANGE, ES_AUTOHSCROLL, ES_PASSWORD, GWLP_USERDATA, GetMessageW,
-    IsDialogMessageW, MSG, SW_SHOW, SendMessageW, SetTimer, SetWindowLongPtrW, ShowWindow,
-    WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC,
-    WM_DESTROY, WM_ERASEBKGND, WM_SETFONT, WM_TIMER, WS_BORDER, WS_CAPTION, WS_CHILD, WS_POPUP,
-    WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    DestroyWindow, EN_CHANGE, ES_AUTOHSCROLL, ES_PASSWORD, GWLP_USERDATA, GetMessageW, IDNO, IDYES,
+    IsDialogMessageW, MB_ICONQUESTION, MB_YESNOCANCEL, MSG, MessageBoxW, PostMessageW, SW_SHOW,
+    SendMessageW, SetTimer, SetWindowLongPtrW, ShowWindow, WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN,
+    WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_ERASEBKGND, WM_SETFONT,
+    WM_TIMER, WS_BORDER, WS_CAPTION, WS_CHILD, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
 };
 
 const DIALOG_CLASS_NAME: &str = "PDFTouchDialog";
@@ -776,6 +776,44 @@ fn create_control(
         )
     };
     (!window.is_null()).then_some(window)
+}
+
+/// What a button of the unsaved-changes question means: Yes saves, No throws the changes away,
+/// anything else (Cancel, the close box) keeps everything as it is.
+fn unsaved_answer(button: i32) -> Answer {
+    match button {
+        IDYES => Answer::Save,
+        IDNO => Answer::Discard,
+        _ => Answer::Cancel,
+    }
+}
+
+/// Ask the waiting unsaved-changes question (Close, Close All, Exit, the window's close box)
+/// and carry out the answer. A close of the whole window that the answer allows is queued as
+/// `WM_CLOSE`. Does nothing when no such question waits.
+pub fn ask_unsaved(owner: HWND, controller: &mut Controller) {
+    let Some(Dialog::Unsaved(target)) = controller.dialog.take() else {
+        return;
+    };
+    let text = wide(&format!(
+        "{}\n\nYes saves, No discards the changes, Cancel keeps the document open.",
+        controller.unsaved_question(target)
+    ));
+    let title = wide(WINDOW_TITLE);
+    // SAFETY: owner is the live main window; both strings stay alive until MessageBoxW returns.
+    let button = unsafe {
+        MessageBoxW(
+            owner,
+            text.as_ptr(),
+            title.as_ptr(),
+            MB_YESNOCANCEL | MB_ICONQUESTION,
+        )
+    };
+    controller.answer_unsaved(target, unsaved_answer(button));
+    if controller.take_effects().contains(&Effect::CloseWindow) {
+        // SAFETY: owner is live; the close is handled after this call returns.
+        unsafe { PostMessageW(owner, WM_CLOSE, 0, 0) };
+    }
 }
 
 pub fn show(
@@ -1813,6 +1851,18 @@ mod tests {
         let plan = layout(&form, 96);
         assert_eq!(plan.placements[0].x, 18);
         assert!(plan.placements[0].width > 200);
+    }
+
+    #[test]
+    fn the_unsaved_buttons_map_to_answers() {
+        assert_eq!(unsaved_answer(IDYES), Answer::Save);
+        assert_eq!(unsaved_answer(IDNO), Answer::Discard);
+        assert_eq!(unsaved_answer(2), Answer::Cancel, "Cancel keeps everything");
+        assert_eq!(
+            unsaved_answer(0),
+            Answer::Cancel,
+            "a failed box keeps everything"
+        );
     }
 
     #[test]
