@@ -5,7 +5,7 @@ use std::ffi::c_void;
 use std::iter::once;
 use std::ptr::null;
 
-use pdftouch_ui::theme::{Rgb, Theme, ThemeKind};
+use pdftouch_ui::theme::{Palette, Rgb, Theme, ThemeKind};
 use windows_sys::Win32::Foundation::{HWND, LRESULT, RECT};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -15,6 +15,26 @@ use windows_sys::Win32::UI::Controls::SetWindowTheme;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, GetClientRect, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX,
 };
+
+/// The palette the main window's own drawing (page area, strips) uses; `None` for light.
+static DARK_PALETTE: std::sync::Mutex<Option<Palette>> = std::sync::Mutex::new(None);
+
+/// Remember the theme for the window's own drawing code.
+pub fn set_current(theme: &Theme) {
+    if let Ok(mut current) = DARK_PALETTE.lock() {
+        *current = (theme.kind == ThemeKind::Dark).then_some(theme.colors);
+    }
+}
+
+/// `light` in the light look; in the dark look the colour `dark` picks from the palette.
+pub fn pick(light: u32, dark: impl FnOnce(&Palette) -> Rgb) -> u32 {
+    match DARK_PALETTE.lock() {
+        Ok(current) => current
+            .as_ref()
+            .map_or(light, |palette| colorref(dark(palette))),
+        Err(_) => light,
+    }
+}
 
 /// The colours a dark dialog paints with, as COLORREF numbers (`0x00BBGGRR`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

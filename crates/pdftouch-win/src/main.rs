@@ -1811,7 +1811,7 @@ fn paint_page(window: HWND, hdc: windows_sys::Win32::Graphics::Gdi::HDC) -> Resu
     }
     let buffer = PaintBuffer::new(hdc, width, height)?;
     // SAFETY: CreateSolidBrush has no pointer arguments and returns a caller-owned brush.
-    let background = unsafe { CreateSolidBrush(0x00F0_F0F0) };
+    let background = unsafe { CreateSolidBrush(darkmode::pick(0x00F0_F0F0, |p| p.page_area)) };
     if background.is_null() {
         return Err("Could not create the page-area background brush.".to_owned());
     }
@@ -1872,7 +1872,7 @@ fn paint_page(window: HWND, hdc: windows_sys::Win32::Graphics::Gdi::HDC) -> Resu
             bottom: height.saturating_sub(scaled(22, dpi)),
         };
         // SAFETY: CreateSolidBrush returns an owned brush for the divider.
-        let brush = unsafe { CreateSolidBrush(0x00C0_C0C0) };
+        let brush = unsafe { CreateSolidBrush(darkmode::pick(0x00C0_C0C0, |p| p.separator)) };
         if brush.is_null() {
             return Err("Could not create the property divider brush.".to_owned());
         }
@@ -2641,6 +2641,7 @@ fn refresh_views(window: HWND, state: &mut AppState, requested_fit: Option<Fit>)
     thumbstrip::invalidate(state.thumbs.window);
     // SAFETY: window is live and the whole client area is to be painted again.
     unsafe { InvalidateRect(window, null(), 1) };
+    darkmode::set_current(&state.controller.theme);
     darkmode::apply_frame(window, state.controller.theme.kind);
     if wants_focus {
         state.find.focus();

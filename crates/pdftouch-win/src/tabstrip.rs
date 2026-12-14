@@ -24,6 +24,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_VISIBLE,
 };
 
+use crate::darkmode::pick;
 use crate::{AppState, complete_action, scaled, wide, with_state};
 
 /// The window class of the strip.
@@ -546,7 +547,7 @@ fn draw(strip: HWND, hdc: HDC) -> Result<(), String> {
     let row = Row::new(width, height, labels.len(), dpi, scroll);
     fill(
         hdc,
-        STRIP_FILL,
+        pick(STRIP_FILL, |p| p.window),
         RECT {
             left: 0,
             top: 0,
@@ -576,10 +577,15 @@ fn draw(strip: HWND, hdc: HDC) -> Result<(), String> {
             right,
             bottom: height,
         };
-        fill(hdc, if shown { CURRENT_FILL } else { TAB_FILL }, tab)?;
+        let tab_fill = if shown {
+            pick(CURRENT_FILL, |p| p.selected)
+        } else {
+            pick(TAB_FILL, |p| p.button)
+        };
+        fill(hdc, tab_fill, tab)?;
         fill(
             hdc,
-            EDGE_FILL,
+            pick(EDGE_FILL, |p| p.separator),
             RECT {
                 left: right.saturating_sub(1),
                 top: tab.top,
@@ -609,7 +615,7 @@ fn draw(strip: HWND, hdc: HDC) -> Result<(), String> {
         };
         // SAFETY: hdc is valid; text holds text_length units and a terminator; text_box is live.
         unsafe {
-            SetTextColor(hdc, 0x0020_2020);
+            SetTextColor(hdc, pick(0x0020_2020, |p| p.text));
             DrawTextW(
                 hdc,
                 text.as_ptr(),

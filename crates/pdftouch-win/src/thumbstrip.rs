@@ -26,6 +26,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_PAINT, WM_VSCROLL, WNDCLASSEXW, WS_CHILD, WS_VSCROLL,
 };
 
+use crate::darkmode::pick;
 use crate::{AppState, MAX_RENDER_PIXELS, MAX_RENDER_SIDE, scaled, set_status, wide, with_state};
 
 /// The window class of the strip.
@@ -331,7 +332,7 @@ fn draw(strip: HWND, state: &mut AppState, hdc: HDC) -> Result<(), String> {
     }
     let width = client.right.saturating_sub(client.left).max(0);
     let height = client.bottom.saturating_sub(client.top).max(0);
-    fill(hdc, &client, BACKGROUND)?;
+    fill(hdc, &client, pick(BACKGROUND, |p| p.page_area))?;
     let dpi = state.dpi;
     let row = row_pixels(dpi);
     state.thumbs.cache.set_density(f64::from(dpi) / 96.0);
@@ -379,7 +380,7 @@ fn draw(strip: HWND, state: &mut AppState, hdc: HDC) -> Result<(), String> {
     }
 
     // SAFETY: CreateSolidBrush has no pointer arguments and returns a caller-owned brush.
-    let divider = unsafe { CreateSolidBrush(DIVIDER) };
+    let divider = unsafe { CreateSolidBrush(pick(DIVIDER, |p| p.separator)) };
     if divider.is_null() {
         return Err("Could not create the strip divider brush.".to_owned());
     }
@@ -400,7 +401,7 @@ fn draw(strip: HWND, state: &mut AppState, hdc: HDC) -> Result<(), String> {
     // SAFETY: the mode and colour are set on the strip's own device context.
     unsafe {
         SetBkMode(hdc, TRANSPARENT as i32);
-        SetTextColor(hdc, 0x0040_4040);
+        SetTextColor(hdc, pick(0x0040_4040, |p| p.text));
     }
     for page in seen {
         let top = row
@@ -414,7 +415,7 @@ fn draw(strip: HWND, state: &mut AppState, hdc: HDC) -> Result<(), String> {
         };
         let is_current = page == current;
         if is_current {
-            fill(hdc, &cell, CURRENT_FILL)?;
+            fill(hdc, &cell, pick(CURRENT_FILL, |p| p.selected))?;
         }
         if let Some(thumb) = state.thumbs.cache.get(page) {
             let picture = &thumb.image;
