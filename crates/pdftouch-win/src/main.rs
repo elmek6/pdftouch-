@@ -72,13 +72,14 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     MF_STRING, MF_UNCHECKED, MSG, PostMessageW, PostQuitMessage, RegisterClassExW, SB_BOTTOM,
     SB_ENDSCROLL, SB_HORZ, SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP, SB_THUMBPOSITION,
     SB_THUMBTRACK, SB_TOP, SB_VERT, SCROLLINFO, SIF_ALL, SIF_PAGE, SIF_POS, SIF_RANGE, SW_HIDE,
-    SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetCursor, SetMenu, SetWindowLongPtrW,
-    SetWindowPos, SetWindowTextW, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
-    TranslateAcceleratorW, TranslateMessage, WM_CAPTURECHANGED, WM_CLOSE, WM_COMMAND, WM_DESTROY,
-    WM_DPICHANGED, WM_DROPFILES, WM_HSCROLL, WM_INITMENUPOPUP, WM_KEYDOWN, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY, WM_PAINT,
-    WM_RBUTTONUP, WM_SIZE, WM_TIMER, WM_VSCROLL, WNDCLASSEXW, WS_BORDER, WS_CHILD, WS_HSCROLL,
-    WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
+    SW_SHOW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetCursor,
+    SetMenu, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TPM_RETURNCMD,
+    TPM_RIGHTBUTTON, TrackPopupMenu, TranslateAcceleratorW, TranslateMessage, WINDOWPLACEMENT,
+    WM_CAPTURECHANGED, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_HSCROLL,
+    WM_INITMENUPOPUP, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY, WM_PAINT, WM_RBUTTONUP, WM_SIZE, WM_TIMER, WM_VSCROLL,
+    WNDCLASSEXW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_THICKFRAME,
+    WS_VISIBLE, WS_VSCROLL,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowRect, IsIconic, IsZoomed, SPI_GETWORKAREA, SW_SHOWMAXIMIZED, SWP_NOMOVE,
@@ -142,6 +143,8 @@ struct AppState {
     dpi: u32,
     scroll_x: i32,
     scroll_y: i32,
+    /// Full Screen: the window style and place to go back to (`None` when not full screen).
+    full_screen: Option<(isize, WINDOWPLACEMENT)>,
     fit: Option<Fit>,
     thumbs: thumbstrip::ThumbStrip,
     tabs: tabstrip::TabStrip,
@@ -214,6 +217,7 @@ fn run() -> Result<(), String> {
         }
     };
     let mut state = Box::new(AppState {
+        full_screen: None,
         controller: Controller::new(Store::open()),
         previews: Previews::new(),
         actions,
@@ -2452,6 +2456,60 @@ fn drop_selected_files(window: HWND, state: &mut AppState, files: Vec<std::path:
     complete_action(window, state, None, before, effects)
 }
 
+/// Full Screen on or off: no caption and border, the whole monitor; off puts the old place back.
+fn toggle_full_screen(window: HWND, state: &mut AppState) {
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GWL_STYLE, GetWindowPlacement, SetWindowPlacement,
+    };
+    if let Some((style, placement)) = state.full_screen.take() {
+        // SAFETY: window is live; placement was filled by GetWindowPlacement.
+        unsafe {
+            SetWindowLongPtrW(window, GWL_STYLE, style);
+            SetWindowPlacement(window, &placement);
+            SetWindowPos(
+                window,
+                std::ptr::null_mut(),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_NOSIZE,
+            );
+        }
+        return;
+    }
+    // SAFETY: zeroed structs of plain integers; sizes are set before the calls.
+    unsafe {
+        let mut placement: WINDOWPLACEMENT = std::mem::zeroed();
+        placement.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+        if GetWindowPlacement(window, &mut placement) == 0
+            || GetMonitorInfoW(monitor, &mut info) == 0
+        {
+            return;
+        }
+        let style = GetWindowLongPtrW(window, GWL_STYLE);
+        let bare = style & !((WS_CAPTION | WS_THICKFRAME) as isize);
+        SetWindowLongPtrW(window, GWL_STYLE, bare);
+        let r = info.rcMonitor;
+        SetWindowPos(
+            window,
+            std::ptr::null_mut(),
+            r.left,
+            r.top,
+            r.right - r.left,
+            r.bottom - r.top,
+            SWP_NOZORDER | SWP_FRAMECHANGED,
+        );
+        state.full_screen = Some((style, placement));
+    }
+}
+
 /// The page and document now shown, to tell whether a command went somewhere else.
 fn current_key(state: &AppState) -> Option<(u64, usize)> {
     state
@@ -2473,6 +2531,9 @@ fn complete_action(
         _ => None,
     });
     let requested_close = effects.contains(&Effect::CloseWindow);
+    if effects.contains(&Effect::ToggleFullScreen) {
+        toggle_full_screen(window, state);
+    }
     let navigated = before != current_key(state);
     if navigated {
         state.scroll_x = 0;
