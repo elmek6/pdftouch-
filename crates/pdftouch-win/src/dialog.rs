@@ -16,12 +16,18 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     BN_CLICKED, BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON, BS_DEFPUSHBUTTON, BS_GROUPBOX, BS_PUSHBUTTON,
     CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST, CreateWindowExW,
     DestroyWindow, EN_CHANGE, ES_AUTOHSCROLL, ES_PASSWORD, GWLP_USERDATA, GetMessageW,
-    IsDialogMessageW, MSG, SW_SHOW, SendMessageW, SetWindowLongPtrW, ShowWindow, WM_CLOSE,
-    WM_COMMAND, WM_DESTROY, WM_SETFONT, WS_BORDER, WS_CAPTION, WS_CHILD, WS_POPUP, WS_SYSMENU,
-    WS_TABSTOP, WS_VISIBLE,
+    IsDialogMessageW, MSG, SW_SHOW, SendMessageW, SetTimer, SetWindowLongPtrW, ShowWindow,
+    WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_SETFONT, WM_TIMER, WS_BORDER, WS_CAPTION, WS_CHILD,
+    WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
 };
 
 const DIALOG_CLASS_NAME: &str = "PDFTouchDialog";
+/// The timer that moves a printing job on one sheet at a time, while the progress window waits.
+const PRINT_TIMER: usize = 0x5052;
+/// Milliseconds between two sheets when the window has nothing else to do.
+const PRINT_TICK_MS: u32 = 10;
+/// The progress bar's position message (`PBM_SETPOS`).
+const PBM_SETPOS: u32 = 0x0402;
 
 pub fn register(instance: windows_sys::Win32::Foundation::HINSTANCE) -> Result<(), String> {
     let class_name = wide(DIALOG_CLASS_NAME);
@@ -839,6 +845,10 @@ fn show_one(
         ShowWindow(window, SW_SHOW);
         windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow(owner, 0);
     }
+    if controller.printing.is_some() {
+        // SAFETY: window is live; the timer goes away with the window.
+        unsafe { SetTimer(window, PRINT_TIMER, PRINT_TICK_MS, None) };
+    }
 
     let mut message = MSG::default();
     loop {
@@ -863,13 +873,17 @@ fn show_one(
             }
             return Err("GetMessageW failed while the dialog was open.".to_owned());
         }
-        // SAFETY: the window and message belong to this UI thread.
-        let handled = unsafe { IsDialogMessageW(window, &message) };
-        if handled == 0 {
-            // SAFETY: the message belongs to this thread and was retrieved successfully.
-            unsafe {
-                windows_sys::Win32::UI::WindowsAndMessaging::TranslateMessage(&message);
-                windows_sys::Win32::UI::WindowsAndMessaging::DispatchMessageW(&message);
+        if message.message == WM_TIMER && message.hwnd == window {
+            tick_print(owner, &mut state);
+        } else {
+            // SAFETY: the window and message belong to this UI thread.
+            let handled = unsafe { IsDialogMessageW(window, &message) };
+            if handled == 0 {
+                // SAFETY: the message belongs to this thread and was retrieved successfully.
+                unsafe {
+                    windows_sys::Win32::UI::WindowsAndMessaging::TranslateMessage(&message);
+                    windows_sys::Win32::UI::WindowsAndMessaging::DispatchMessageW(&message);
+                }
             }
         }
         if state.closed {
@@ -887,6 +901,55 @@ fn show_one(
     let remakes = state.closed;
     drop(state);
     Ok(remakes)
+}
+
+/// One step of a printing job while its progress window waits: the next sheet goes to the
+/// printer and the bar moves. When the job is over the window closes and the status bar says how
+/// it ended.
+fn tick_print(owner: HWND, state: &mut DialogState) {
+    // SAFETY: the controller outlives the dialog, and this runs inside the dialog's modal loop.
+    let controller = unsafe { &mut *state.controller };
+    let more = controller.step_print();
+    let fraction = controller
+        .printing
+        .as_ref()
+        .map(|(_, done, total)| progress_fraction(*done, *total));
+    match fraction {
+        Some(fraction) if more => set_progress(state, fraction),
+        _ => {
+            state.closed = true;
+            let status = controller.shell.status().to_owned();
+            if !status.is_empty() {
+                crate::set_status(owner, &status);
+            }
+        }
+    }
+}
+
+/// Move the progress bar of the window to `fraction` of the job.
+fn set_progress(state: &DialogState, fraction: f32) {
+    let position = progress_position(fraction);
+    for control in &state.controls {
+        let is_bar = state
+            .form
+            .fields
+            .get(control.field)
+            .is_some_and(|field| field.kind == FormKind::Progress);
+        if is_bar {
+            // SAFETY: the control is a live progress bar of this dialog.
+            unsafe { SendMessageW(control.hwnd, PBM_SETPOS, position, 0) };
+        }
+    }
+}
+
+/// The share of the sheets printed so far, from zero to one.
+fn progress_fraction(done: usize, total: usize) -> f32 {
+    done as f32 / total.max(1) as f32
+}
+
+/// The bar's position out of 10000 for a fraction of the job.
+fn progress_position(fraction: f32) -> usize {
+    (fraction.clamp(0.0, 1.0) * 10000.0) as usize
 }
 
 #[allow(clippy::collapsible_if)]
@@ -1727,5 +1790,20 @@ mod tests {
         let plan = layout(&form, 96);
         assert_eq!(plan.placements[0].x, 18);
         assert!(plan.placements[0].width > 200);
+    }
+
+    #[test]
+    fn the_progress_bar_follows_the_sheets_printed() {
+        assert_eq!(progress_fraction(0, 4), 0.0);
+        assert_eq!(progress_fraction(1, 4), 0.25);
+        assert_eq!(
+            progress_fraction(3, 0),
+            3.0,
+            "an empty job does not divide by zero"
+        );
+        assert_eq!(progress_position(0.25), 2500);
+        assert_eq!(progress_position(1.0), 10000);
+        assert_eq!(progress_position(7.0), 10000, "a bar never goes past full");
+        assert_eq!(progress_position(-1.0), 0, "nor before empty");
     }
 }

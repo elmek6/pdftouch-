@@ -7,6 +7,8 @@ mod dialog;
 mod filedialog;
 mod findbar;
 mod pagestack;
+#[cfg(test)]
+mod printcheck;
 mod selection;
 mod statusbox;
 mod tabstrip;

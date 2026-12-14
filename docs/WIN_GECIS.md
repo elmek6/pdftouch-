@@ -212,7 +212,7 @@ Print penceresi W3 üreticisiyle (yan sütunlu); yazıcı listesi, Properties (`
 `winprint`'te var), sayfa aralığı, kopya, ölçek.
 
 ### W4b — Önizleme ve gerçek yazdırma
-**Durum: boş**
+**Durum: bitti (bkz. WIN-W4b commit)** — yönetici denetimi bekliyor: Ctrl+P > Microsoft Print to PDF, ilerleme çubuğu, Cancel, önizleme düğmeleri. printcheck testi pdfium.dll yokken atlanır; vendor/pdfium.dll ile `cargo test -p pdftouch-win printcheck` çalıştırılmadı. Test için pdftouch-win dev-dependency: pdftouch-core.
 Önizleme (owner-draw, adım düğmeleri), yazdırma ilerleme penceresi, "Microsoft Print to PDF"
 ile gerçek yazdırma denemesi (çıktı `target\tmp\`'e).
 
