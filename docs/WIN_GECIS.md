@@ -16,15 +16,14 @@ Yapıldı (commit sırası): W3b, W4a (c482003), W4b (172b7e3), W5a (be7621a), W
 W5c tablosu (64b2770), W6 = Unsaved sorusu + dosya seçici bağlama (ad9bfa3).
 Hiçbiri fareyle elle denenmedi; yönetici denemesi listeleri ilgili aşama satırlarında.
 
-Sıradaki iş (kullanıcı sırayı seçer; öneri sırası): W5c "Eksikler" listesindeki kalanlar:
-1. E.4 Full Screen (`Effect::ToggleFullScreen` Win32'de işlenmiyor, `controller.rs`).
-2. E.5 Son dosyalar listesi (`menu.rs`: yalnızca "Clear Recent Files" var).
-3. E.6 Ctrl+G (Go To Page) odağı.
-4. E.7 Koyu tema gövdesi (`main.rs` `controller.theme` kullanmıyor); Picture/Color/Progress koyu değil.
-5. E.8 Sekme yeri (`tabstrip.rs` ayarı okumuyor).
-6. W5b eksikleri: screenshot/mouse/key/type_text (`live.rs`, "Unavailable"; `SendInput` gerekir), pencere konumu
+Sıradaki iş (kullanıcı sırayı seçer): W5c "Eksikler" listesinden yapılanlar: E.4 Full Screen (43835ce),
+E.5 Son dosyalar (f2d6cc4), E.6 Ctrl+G (1db7383), E.7 koyu tema gövdesi kısmen (91ea302: sayfa alanı, sekme
+ve küçük resim şeridi; kalan: durum çubuğu kutuları, bul çubuğu, Picture/Color/Progress diyalogları).
+Kalanlar:
+1. E.8 Sekme yeri (dikey liste): büyük iş (yerleşim + çizim + fare); kullanıcı kararı: **sonnet ajana verilecek**.
+2. W5b eksikleri: screenshot/mouse/key/type_text (`live.rs`, "Unavailable"; `SendInput` gerekir), pencere konumu
    saklanmıyor (Store'da anahtar yok → `pdftouch-settings` değişikliği = kullanıcı kararı).
-7. W5c "Emin değilim" satırları (Find Next/Previous, Edit Mode, Continuous Scrolling, Select All ailesi,
+3. W5c "Emin değilim" satırları (Find Next/Previous, Edit Mode, Continuous Scrolling, Select All ailesi,
    sağ tık menüsü, araç çubuğu) kod okunarak değil çalıştırılarak doğrulanmalı.
 Bilinen risk: diyalog/MessageBox açıkken `WM_TIMER`/`WM_LIVE` işleniyor (`main.rs` `with_state`).
 Slint'i silmek ve `Derle.bat`'ı değiştirmek **kullanıcı kararı**: yapma, hazır olunca sor.
