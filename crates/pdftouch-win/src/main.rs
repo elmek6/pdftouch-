@@ -7,6 +7,8 @@ mod darkmode;
 mod dialog;
 mod filedialog;
 mod findbar;
+mod launch;
+mod live;
 mod pagestack;
 #[cfg(test)]
 mod printcheck;
@@ -21,11 +23,14 @@ use pdftouch_ui::controller::{Controller, Effect};
 use pdftouch_ui::dialogform::Previews;
 use pdftouch_ui::gesture::{PageFrame as UiPageFrame, Pointer};
 use pdftouch_ui::icons::{self, IconSize};
+use pdftouch_ui::live::Live;
 use pdftouch_ui::menu::{CONTEXT_MENU, Entry, Menu, Submenu};
 use pdftouch_ui::panelstate::{self, Choice, PropertyState};
+use pdftouch_ui::pipe::PipeEvent;
 use pdftouch_ui::shell::{Edit, Group, GroupId, Mode, Prop, Row, Tool};
-use pdftouch_ui::store::Store;
+use pdftouch_ui::store::{Store, WindowState};
 use pdftouch_ui::view::{self, Fit};
+use std::sync::mpsc::{Receiver, Sender};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, CreateCompatibleBitmap,
@@ -72,8 +77,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     TranslateAcceleratorW, TranslateMessage, WM_CAPTURECHANGED, WM_CLOSE, WM_COMMAND, WM_DESTROY,
     WM_DPICHANGED, WM_DROPFILES, WM_HSCROLL, WM_INITMENUPOPUP, WM_KEYDOWN, WM_LBUTTONDOWN,
     WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY, WM_PAINT,
-    WM_RBUTTONUP, WM_SIZE, WM_VSCROLL, WNDCLASSEXW, WS_BORDER, WS_CHILD, WS_HSCROLL,
+    WM_RBUTTONUP, WM_SIZE, WM_TIMER, WM_VSCROLL, WNDCLASSEXW, WS_BORDER, WS_CHILD, WS_HSCROLL,
     WS_OVERLAPPEDWINDOW, WS_VISIBLE, WS_VSCROLL,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetWindowRect, IsIconic, IsZoomed, SPI_GETWORKAREA, SW_SHOWMAXIMIZED, SWP_NOMOVE,
+    SystemParametersInfoW,
 };
 
 const CLASS_NAME: &str = "PDFTouchWinMain";
@@ -146,6 +155,12 @@ struct AppState {
     pointer: Pointer,
     /// The main window owns mouse capture for a page gesture until button-up or cancellation.
     page_captured: bool,
+    /// Live mode: the assistant's MCP server, which answers through the window's controller.
+    live: Live,
+    /// Live mode: the pipe's events, waiting for the window's thread (`None` without a pipe).
+    live_events: Option<Receiver<PipeEvent>>,
+    /// Live mode: where the reply lines go while an assistant is connected.
+    replies: Option<Sender<String>>,
 }
 
 fn property_panel_width_for(state: &AppState, client_width: i32) -> i32 {
@@ -199,7 +214,7 @@ fn run() -> Result<(), String> {
         }
     };
     let mut state = Box::new(AppState {
-        controller: Controller::new(Store::in_memory()),
+        controller: Controller::new(Store::open()),
         previews: Previews::new(),
         actions,
         menu,
@@ -229,6 +244,9 @@ fn run() -> Result<(), String> {
         pending_scroll: false,
         pointer: Pointer::default(),
         page_captured: false,
+        live: Live::new(),
+        live_events: None,
+        replies: None,
     });
 
     // SAFETY: a null module name asks for this process's module handle.
@@ -319,8 +337,25 @@ fn run() -> Result<(), String> {
     // SAFETY: window is live; it accepts files dragged from Explorer (WM_DROPFILES).
     unsafe {
         DragAcceptFiles(window, 1);
-        ShowWindow(window, SW_SHOW);
         DrawMenuBar(window);
+    }
+    let saved = state.controller.shell.store().window();
+    let maximized = match saved {
+        Some(saved) => restore_window_size(window, saved, state.dpi),
+        None => false,
+    };
+    // SAFETY: window is live and is shown once, at its restored or default size.
+    unsafe {
+        ShowWindow(window, if maximized { SW_SHOWMAXIMIZED } else { SW_SHOW });
+    }
+    // live mode: the assistant's bridge (`pdftouch-mcp --live`) talks to the window through the
+    // named pipe; a second window cannot listen, and then there is no assistant
+    state.live_events = live::start(window);
+    // "Open with" and a file dragged onto the program's icon hand the files over as arguments
+    let files = launch::files_of_arguments(std::env::args_os().skip(1));
+    if !files.is_empty() && open_selected_files(window, &mut state, files) {
+        // SAFETY: queue a close after the controller borrow has ended.
+        unsafe { PostMessageW(window, WM_CLOSE, 0, 0) };
     }
 
     let mut message = MSG::default();
@@ -3245,6 +3280,7 @@ unsafe extern "system" fn window_proc(
             0
         }
         WM_CLOSE => {
+            let _ = with_state(window, |state| remember_window(window, state));
             let blocked =
                 with_state(window, |state| state.controller.close_requested()).unwrap_or(false);
             if blocked {
@@ -3253,6 +3289,16 @@ unsafe extern "system" fn window_proc(
                 // SAFETY: the close check has completed; destruction is deferred until now.
                 unsafe { DestroyWindow(window) };
             }
+            0
+        }
+        WM_TIMER => {
+            if wparam == live::LIVE_TIMER {
+                let _ = with_state(window, |state| live::tick(window, state));
+            }
+            0
+        }
+        live::WM_LIVE => {
+            let _ = with_state(window, |state| live::drain(window, state));
             0
         }
         WM_DESTROY => {
@@ -3271,6 +3317,83 @@ unsafe extern "system" fn window_proc(
             unsafe { DefWindowProcW(window, message, wparam, lparam) }
         }
     }
+}
+
+/// Give the window the size it was closed with, cut to the screen's work area. Returns whether
+/// it opens maximized. Called after the menu is set, so the frame measured here is the real one.
+fn restore_window_size(window: HWND, saved: WindowState, dpi: u32) -> bool {
+    let placed = launch::placement(saved, work_area(), dpi);
+    let (Some(outer), Some(client)) = (window_rect(window, false), window_rect(window, true))
+    else {
+        return placed.maximized;
+    };
+    let (outer, client) = (size_of(outer), size_of(client));
+    let frame = (outer.0 - client.0, outer.1 - client.1);
+    let (width, height) = launch::outer_size(placed.client, frame);
+    let (x, y, flags) = match (placed.corner, work_area()) {
+        (true, Some(area)) => (area.left, area.top, SWP_NOZORDER | SWP_NOACTIVATE),
+        _ => (0, 0, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE),
+    };
+    // SAFETY: window is live; SetWindowPos only moves and sizes it, and the null insert-after
+    // handle is unused because SWP_NOZORDER is set.
+    unsafe { SetWindowPos(window, null_mut(), x, y, width, height, flags) };
+    placed.maximized
+}
+
+/// Remember the window's size for the next run (a minimized window keeps the size it had).
+fn remember_window(window: HWND, state: &mut AppState) {
+    // SAFETY: IsIconic and IsZoomed only read the state of the window handle they are given.
+    if unsafe { IsIconic(window) } != 0 {
+        return;
+    }
+    let Some(client) = window_rect(window, true) else {
+        return;
+    };
+    let maximized = unsafe { IsZoomed(window) } != 0;
+    let size = launch::stored_size(size_of(client), state.dpi);
+    state.controller.keep_window(size, maximized);
+}
+
+/// The window's outer or client rectangle, in pixels.
+fn window_rect(window: HWND, client: bool) -> Option<RECT> {
+    let mut rect = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    // SAFETY: each call only fills the rectangle it is given, for the live window handle.
+    let done = unsafe {
+        if client {
+            GetClientRect(window, &mut rect)
+        } else {
+            GetWindowRect(window, &mut rect)
+        }
+    };
+    (done != 0).then_some(rect)
+}
+
+/// The width and height of a rectangle.
+fn size_of(rect: RECT) -> (i32, i32) {
+    (rect.right - rect.left, rect.bottom - rect.top)
+}
+
+/// The work area of the primary screen (the screen without the taskbar), in pixels.
+fn work_area() -> Option<launch::WorkArea> {
+    let mut area = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    // SAFETY: SPI_GETWORKAREA writes one RECT into the buffer given, which lives through the call.
+    let done = unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut area).cast(), 0) };
+    (done != 0).then(|| launch::WorkArea {
+        left: area.left,
+        top: area.top,
+        width: area.right - area.left,
+        height: area.bottom - area.top,
+    })
 }
 
 fn with_state<R>(window: HWND, callback: impl FnOnce(&mut AppState) -> R) -> Option<R> {

@@ -222,7 +222,7 @@ Settings penceresi (Explorer kaydı, görüntüleyici, sekme yeri, tema). Koyu t
 (`DwmSetWindowAttribute`) ve denetimler; menünün koyu olmaması bilinen sınır, "Takıldı"ya yaz.
 
 ### W5b — Canlı MCP kipi ve pencere boyutu
-**Durum: boş**
+**Durum: bitti (bkz. WIN-W5b commit)** — yönetici denetimi bekliyor: komut satırından dosya açma, boyutun saklanması, pdftouch-mcp --live ui_state. Takıldı: screenshot/mouse/key/type_text Win32'de "Unavailable" (SendInput + sayfa geometrisi gerekir); pencere konumu saklanmıyor (Store'da anahtar yok); diyalog açıkken WM_TIMER/WM_LIVE işleniyor (risk). pdftouch-win'e pdftouch-mcp bağımlılığı eklendi (L3.5, katman testi geçti); pipe için pdftouch-ui::pipe kullanıldı.
 `--live` köprüsü (`live`, `pipe`; Slint'teki zamanlayıcı yerine `SetTimer` ya da
 `PostMessage`), pencere boyutunun saklanması/geri yüklenmesi, komut satırından dosya açma.
 

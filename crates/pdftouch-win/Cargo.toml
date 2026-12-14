@@ -14,6 +14,7 @@ name = "pdftouch-w"
 path = "src/main.rs"
 
 [dependencies]
+pdftouch-mcp = { path = "../pdftouch-mcp" }
 pdftouch-ui = { path = "../pdftouch-ui" }
 windows-sys = { version = "0.61", default-features = false, features = [
     "Win32_Foundation",
