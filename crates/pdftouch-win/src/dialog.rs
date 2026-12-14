@@ -3,7 +3,7 @@
 use std::ptr::{null, null_mut};
 
 use pdftouch_ui::controller::Controller;
-use pdftouch_ui::dialogform::{self, Event as FormEvent, Form, Kind as FormKind, Previews};
+use pdftouch_ui::dialogform::{self, Event as FormEvent, Field, Form, Kind as FormKind, Previews};
 #[path = "dialogkinds.rs"]
 mod dialogkinds;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -52,6 +52,8 @@ const DIALOG_GAP: i32 = 8;
 const DIALOG_CONTROL_HEIGHT: i32 = 22;
 const DIALOG_BUTTON_HEIGHT: i32 = 26;
 const DIALOG_BUTTON_WIDTH: i32 = 82;
+const NARROW_WIDTH: i32 = 120;
+const UNIT_WIDTH: i32 = 30;
 const DEFAULT_DPI: u32 = 96;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,6 +140,12 @@ fn layout(form: &Form, dpi: u32) -> LayoutPlan {
     let mut left_y = margin;
     let mut right_y = margin;
     let mut placements = Vec::new();
+    let full = fields_max.saturating_sub(margin.saturating_mul(2));
+    let half = dialogkinds::half_width(full, gap);
+    // a row of two: the field before a `beside` field starts it, the `beside` field joins it
+    let mut row_top = margin;
+    let mut row_height = 0;
+    let mut joins = false;
     for (field_index, field) in form.fields.iter().enumerate() {
         let kind = win_kind(field.kind);
         let height = match kind {
@@ -162,14 +170,41 @@ fn layout(form: &Form, dpi: u32) -> LayoutPlan {
             WinKind::Color => scale(58, dpi),
             _ => control,
         };
+        let starts_row = !joins
+            && form
+                .fields
+                .get(field_index + 1)
+                .is_some_and(|next| next.beside);
+        let (x, y, width) = if joins {
+            (
+                margin.saturating_add(half).saturating_add(gap),
+                row_top,
+                half,
+            )
+        } else if starts_row {
+            row_top = left_y;
+            (margin, left_y, half)
+        } else {
+            (margin, left_y, full)
+        };
         placements.push(Placement {
-            x: margin,
-            y: left_y,
-            width: fields_max.saturating_sub(margin.saturating_mul(2)),
+            x,
+            y,
+            width,
             height,
             field: field_index,
         });
-        left_y = left_y.saturating_add(height).saturating_add(gap);
+        if starts_row {
+            // the row ends with the field that joins it
+            row_height = height;
+        } else if joins {
+            left_y = row_top
+                .saturating_add(row_height.max(height))
+                .saturating_add(gap);
+        } else {
+            left_y = left_y.saturating_add(height).saturating_add(gap);
+        }
+        joins = starts_row;
     }
     for (side_index, field) in form.side.iter().enumerate() {
         let kind = win_kind(field.kind);
@@ -936,16 +971,22 @@ fn build_controls(
                 if kind == WinKind::Password {
                     style |= ES_PASSWORD as u32;
                 }
+                // the unit is copied out first: the spin box below borrows the dialog mutably
+                let unit = field.suffix.clone();
+                let edit = Placement {
+                    width: edit_width(field, placement.width, dpi),
+                    ..*placement
+                };
                 let control = create_control(
                     window,
                     instance,
                     "EDIT",
                     &field.text,
                     style,
-                    placement.x,
-                    placement.y,
-                    placement.width,
-                    placement.height,
+                    edit.x,
+                    edit.y,
+                    edit.width,
+                    edit.height,
                 );
                 if let Some(control) = control {
                     state.controls.push(Control {
@@ -954,10 +995,40 @@ fn build_controls(
                         hwnd: control,
                     });
                     set_font(control, state.font);
+                    if !field.hint.is_empty() {
+                        let hint = wide(&field.hint);
+                        // SAFETY: EM_SETCUEBANNER copies the terminated UTF-16 text during the call.
+                        unsafe { SendMessageW(control, 0x1501, 1, hint.as_ptr() as isize) };
+                    }
                     if kind == WinKind::Edit {
                         if let Some(spin) = field.spin {
-                            build_spin(window, instance, control, placement, state, spin);
+                            build_spin(window, instance, control, &edit, state, spin);
                         }
+                    }
+                }
+                if !unit.is_empty() {
+                    let unit_x = edit.x.saturating_add(edit.width).saturating_add(gap);
+                    let unit = create_control(
+                        window,
+                        instance,
+                        "STATIC",
+                        &unit,
+                        WS_CHILD | WS_VISIBLE,
+                        unit_x,
+                        placement.y,
+                        placement
+                            .x
+                            .saturating_add(placement.width)
+                            .saturating_sub(unit_x),
+                        placement.height,
+                    );
+                    if let Some(unit) = unit {
+                        state.controls.push(Control {
+                            field: placement.field,
+                            option: None,
+                            hwnd: unit,
+                        });
+                        set_font(unit, state.font);
                     }
                 }
             }
@@ -999,7 +1070,12 @@ fn build_controls(
                     WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST as u32,
                     placement.x,
                     placement.y,
-                    placement.width,
+                    dialogkinds::box_width(
+                        placement.width,
+                        field.narrow.then(|| scale(NARROW_WIDTH, dpi)),
+                        None,
+                        gap,
+                    ),
                     placement.height,
                 );
                 if let Some(control) = control {
@@ -1353,7 +1429,29 @@ fn build_controls(
             set_font(control, state.font);
         }
     }
+    for control in &state.controls {
+        let enabled = match control.field {
+            usize::MAX => state.form.ok_enabled,
+            index => state.form.field_at(index).is_none_or(|field| field.enabled),
+        };
+        if !enabled {
+            // SAFETY: every control in the list is a live child of this dialog.
+            unsafe {
+                windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow(control.hwnd, 0)
+            };
+        }
+    }
     Ok(())
+}
+
+/// The width of a text or number box: capped when `narrow`, and short of the unit after it.
+fn edit_width(field: &Field, width: i32, dpi: u32) -> i32 {
+    dialogkinds::box_width(
+        width,
+        field.narrow.then(|| scale(NARROW_WIDTH, dpi)),
+        (!field.suffix.is_empty()).then(|| scale(UNIT_WIDTH, dpi)),
+        scale(DIALOG_GAP, dpi),
+    )
 }
 
 fn form_close(form: &Form) -> bool {
@@ -1582,5 +1680,52 @@ mod tests {
         let plan = layout(&form, 96);
         assert_eq!(plan.placements.len(), 2);
         assert!(plan.placements[1].x > plan.placements[0].x);
+    }
+
+    #[test]
+    fn beside_field_joins_the_row_before_it() {
+        let form = Form {
+            title: "Row".to_owned(),
+            fields: vec![
+                Field::note("left"),
+                Field {
+                    beside: true,
+                    ..Field::note("right")
+                },
+                Field::note("below"),
+            ],
+            side: Vec::new(),
+            ok: "OK".to_owned(),
+            ok_enabled: true,
+            close: false,
+            width: 320.0,
+        };
+        let plan = layout(&form, 96);
+        let (left, right, below) = (plan.placements[0], plan.placements[1], plan.placements[2]);
+        assert_eq!(left.y, right.y);
+        assert_eq!(left.width, right.width);
+        assert!(right.x > left.x + left.width);
+        assert!(below.y > left.y);
+        assert_eq!(below.x, left.x);
+        assert!(below.width > left.width);
+    }
+
+    #[test]
+    fn beside_as_first_field_keeps_a_full_row() {
+        let form = Form {
+            title: "First".to_owned(),
+            fields: vec![Field {
+                beside: true,
+                ..Field::note("alone")
+            }],
+            side: Vec::new(),
+            ok: "OK".to_owned(),
+            ok_enabled: true,
+            close: false,
+            width: 320.0,
+        };
+        let plan = layout(&form, 96);
+        assert_eq!(plan.placements[0].x, 18);
+        assert!(plan.placements[0].width > 200);
     }
 }

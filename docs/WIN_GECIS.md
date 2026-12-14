@@ -207,7 +207,7 @@ Her menü komutunu sırayla aç; açılmayan/çöken diyalog kalmasın. `tests/a
 `Availability` uyumu. Bulunan eksikleri düzelt ya da "Takıldı"ya yaz.
 
 ### W4a — Print penceresi
-**Durum: boş**
+**Durum: bitti (bkz. WIN-W4a commit)** — yönetici denetimi bekliyor: Ctrl+P elle deneme. Eksik: "Pages from" radyo noktası, bilgi ikonu, açılış odağı, Note sağ yazısı; Properties/DocumentPropertiesW denenmedi.
 Print penceresi W3 üreticisiyle (yan sütunlu); yazıcı listesi, Properties (`DocumentPropertiesW`,
 `winprint`'te var), sayfa aralığı, kopya, ölçek.
 

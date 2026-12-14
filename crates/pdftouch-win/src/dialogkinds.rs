@@ -38,6 +38,24 @@ pub fn spin_step(current: f64, delta: i32, min: f64, max: f64, step: f64) -> f64
     (current + f64::from(delta) * step).clamp(low, high)
 }
 
+/// The width of one of two fields that stand side by side with `gap` between them.
+pub fn half_width(full: i32, gap: i32) -> i32 {
+    full.saturating_sub(gap).max(2) / 2
+}
+
+/// The width of a box that may be capped (`narrow`) and may carry a unit after it, which takes
+/// `unit` and one `gap`.
+pub fn box_width(width: i32, narrow: Option<i32>, unit: Option<i32>, gap: i32) -> i32 {
+    let mut width = width.max(1);
+    if let Some(cap) = narrow {
+        width = width.min(cap.max(1));
+    }
+    if let Some(unit) = unit {
+        width = width.saturating_sub(unit.saturating_add(gap)).max(1);
+    }
+    width
+}
+
 pub fn rgb_to_colorref(rgb: [u8; 3]) -> u32 {
     u32::from(rgb[0]) | (u32::from(rgb[1]) << 8) | (u32::from(rgb[2]) << 16)
 }
@@ -66,6 +84,20 @@ mod tests {
         assert_eq!(spin_step(1.0, 1, 1.0, 999.0, 1.0), 2.0);
         assert_eq!(spin_step(998.0, 2, 1.0, 999.0, 1.0), 999.0);
         assert_eq!(spin_step(2.0, -9, 1.0, 999.0, 1.0), 1.0);
+    }
+
+    #[test]
+    fn two_fields_side_by_side_share_the_width() {
+        assert_eq!(half_width(300, 8), 146);
+        assert_eq!(half_width(0, 8), 1);
+    }
+
+    #[test]
+    fn narrow_and_unit_boxes_shrink_but_never_vanish() {
+        assert_eq!(box_width(300, Some(120), None, 8), 120);
+        assert_eq!(box_width(300, None, Some(30), 8), 262);
+        assert_eq!(box_width(300, Some(120), Some(30), 8), 82);
+        assert_eq!(box_width(10, None, Some(30), 8), 1);
     }
 
     #[test]
