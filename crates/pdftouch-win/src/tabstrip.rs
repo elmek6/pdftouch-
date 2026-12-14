@@ -7,7 +7,7 @@
 
 use std::ptr::{null, null_mut};
 
-use pdftouch_ui::menu::Menu;
+use pdftouch_ui::menu::{Entry, Menu, Submenu};
 use pdftouch_ui::tabs;
 use windows_sys::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -18,9 +18,10 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateWindowExW, DefWindowProcW, DeleteMenu, GetClientRect, GetMenuItemCount,
-    GetParent, GetSubMenu, HMENU, MF_BYPOSITION, MF_CHECKED, MF_GRAYED, MF_STRING, PostMessageW,
-    RegisterClassExW, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, ShowWindow, WM_CLOSE,
-    WM_LBUTTONDOWN, WM_MOUSEWHEEL, WM_PAINT, WNDCLASSEXW, WS_CHILD, WS_VISIBLE,
+    GetParent, GetSubMenu, HMENU, InsertMenuW, MF_BYPOSITION, MF_CHECKED, MF_GRAYED, MF_SEPARATOR,
+    MF_STRING, PostMessageW, RegisterClassExW, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
+    ShowWindow, WM_CLOSE, WM_LBUTTONDOWN, WM_MOUSEWHEEL, WM_PAINT, WNDCLASSEXW, WS_CHILD,
+    WS_VISIBLE,
 };
 
 use crate::{AppState, complete_action, scaled, wide, with_state};
@@ -334,6 +335,72 @@ pub fn refresh_window_menu(
         {
             return Err("AppendMenuW failed for a document in the Window menu.".to_owned());
         }
+    }
+    Ok(())
+}
+
+/// The first command id of the File > Recent Files entries (below `DOCUMENT_MENU_BASE`'s range).
+pub const RECENT_MENU_BASE: u32 = 6_000;
+
+/// Which recent file (counted from the newest) a menu command id stands for.
+pub fn recent_of_command(command: u32) -> Option<usize> {
+    let index = usize::try_from(command.checked_sub(RECENT_MENU_BASE)?).ok()?;
+    (index < pdftouch_ui::shell::MAX_RECENT).then_some(index)
+}
+
+/// Rewrite File > Recent Files: the files, newest first, above the fixed "Clear Recent Files".
+pub fn refresh_recent_menu(root: HMENU, files: &[String]) -> Result<(), String> {
+    let Some(file) = Menu::ALL.iter().position(|menu| *menu == Menu::File) else {
+        return Err("The File menu is missing.".to_owned());
+    };
+    let Some(recent) = Menu::File
+        .entries()
+        .iter()
+        .position(|entry| matches!(entry, Entry::Submenu(Submenu::Recent)))
+    else {
+        return Err("The Recent Files menu is missing.".to_owned());
+    };
+    // SAFETY: root is the live menu bar of this window; GetSubMenu only reads it.
+    let file_popup = unsafe { GetSubMenu(root, file as i32) };
+    // SAFETY: file_popup is a live submenu (or null, which the call reports by returning null).
+    let popup = unsafe { GetSubMenu(file_popup, recent as i32) };
+    if popup.is_null() {
+        return Err("The Recent Files menu has no list.".to_owned());
+    }
+    // everything before the fixed last item ("Clear Recent Files") is the list
+    // SAFETY: popup is a live submenu; position 0 is deleted while an item is left after it.
+    unsafe {
+        while GetMenuItemCount(popup) > 1 {
+            DeleteMenu(popup, 0, MF_BYPOSITION);
+        }
+    }
+    for (index, file) in files
+        .iter()
+        .enumerate()
+        .take(pdftouch_ui::shell::MAX_RECENT)
+    {
+        let (Ok(offset), Ok(position)) = (u32::try_from(index), u32::try_from(index)) else {
+            break;
+        };
+        let text = wide(&menu_text(index, file));
+        // SAFETY: popup is live and InsertMenuW copies the text.
+        if unsafe {
+            InsertMenuW(
+                popup,
+                position,
+                MF_BYPOSITION | MF_STRING,
+                (RECENT_MENU_BASE + offset) as usize,
+                text.as_ptr(),
+            )
+        } == 0
+        {
+            return Err("InsertMenuW failed for a recent file.".to_owned());
+        }
+    }
+    if !files.is_empty() {
+        let count = files.len().min(pdftouch_ui::shell::MAX_RECENT);
+        // SAFETY: popup is live; a separator takes no text.
+        unsafe { InsertMenuW(popup, count as u32, MF_BYPOSITION | MF_SEPARATOR, 0, null()) };
     }
     Ok(())
 }
@@ -760,6 +827,14 @@ mod tests {
             document_of_command(DOCUMENT_MENU_BASE + MAX_MENU_DOCUMENTS as u32),
             None
         );
+    }
+
+    #[test]
+    fn recent_commands_map_to_slots() {
+        assert_eq!(recent_of_command(RECENT_MENU_BASE), Some(0));
+        assert_eq!(recent_of_command(RECENT_MENU_BASE - 1), None);
+        let past = RECENT_MENU_BASE + pdftouch_ui::shell::MAX_RECENT as u32;
+        assert_eq!(recent_of_command(past), None);
     }
 
     #[test]

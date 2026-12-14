@@ -2620,6 +2620,22 @@ fn refresh_views(window: HWND, state: &mut AppState, requested_fit: Option<Fit>)
         eprintln!("PDF Touch+ Win32: {error}");
         set_status_bar(state.status_bar, &error);
     }
+    let recent: Vec<String> = state
+        .controller
+        .shell
+        .recent()
+        .iter()
+        .map(|path| {
+            path.file_name().map_or_else(
+                || path.display().to_string(),
+                |name| name.to_string_lossy().into_owned(),
+            )
+        })
+        .collect();
+    if let Err(error) = tabstrip::refresh_recent_menu(state.menu, &recent) {
+        eprintln!("PDF Touch+ Win32: {error}");
+        set_status_bar(state.status_bar, &error);
+    }
     tabstrip::invalidate(state.tabs.window);
     thumbstrip::invalidate(state.thumbs.window);
     // SAFETY: window is live and the whole client area is to be painted again.
@@ -2951,7 +2967,9 @@ unsafe extern "system" fn window_proc(
                 return 0;
             }
             let action = with_state(window, |state| {
-                let action = action_for_id(&state.actions, command)?;
+                let action = tabstrip::recent_of_command(command)
+                    .map(Action::OpenRecent)
+                    .or_else(|| action_for_id(&state.actions, command))?;
                 state.controller.enabled(action).then_some(action)
             })
             .flatten();
