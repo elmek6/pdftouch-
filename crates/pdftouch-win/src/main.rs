@@ -39,6 +39,7 @@ use windows_sys::Win32::Graphics::Gdi::{
     SelectObject, StretchDIBits,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::Controls::EM_SETSEL;
 use windows_sys::Win32::UI::Controls::SetScrollInfo;
 use windows_sys::Win32::UI::Controls::{
     BTNS_BUTTON, CCS_TOP, ICC_BAR_CLASSES, ICC_LISTVIEW_CLASSES, ILC_COLOR32, INITCOMMONCONTROLSEX,
@@ -2643,6 +2644,13 @@ fn refresh_views(window: HWND, state: &mut AppState, requested_fit: Option<Fit>)
     darkmode::apply_frame(window, state.controller.theme.kind);
     if wants_focus {
         state.find.focus();
+    }
+    if std::mem::take(&mut state.controller.focus_page_box) && !state.boxes.page.is_null() {
+        // SAFETY: the page box is a live edit control of this window; the whole text is selected.
+        unsafe {
+            SetFocus(state.boxes.page);
+            SendMessageW(state.boxes.page, EM_SETSEL, 0, -1);
+        }
     }
     if let Err(error) = dialog::show(
         window,
