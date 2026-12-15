@@ -71,7 +71,7 @@ def python_flag_defaults():
 
 def rust_flag_defaults(variant_to_name):
     found = {}
-    for path in (RUST / "crates" / "pdftouch-app" / "src").rglob("*.rs"):
+    for path in (RUST / "crates" / "pdftouch-ui" / "src").rglob("*.rs"):
         text = path.read_text(encoding="utf-8")
         for variant, default in re.findall(r"\.flag\(Setting::(\w+), (true|false)\)", text):
             found[variant_to_name[variant]] = default == "true"

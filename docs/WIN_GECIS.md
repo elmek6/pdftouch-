@@ -28,6 +28,7 @@ Slint çıkış planı (sırayla; kullanıcı kararı 2026-12-15: öncelik Slint
    işler olarak haikuya.
 4. Slint'i kaldırma: `pdftouch-app` silinir, `layers.rs` tablosu + AGENTS.md + `Derle.bat` güncellenir,
    Win32 exe varsayılan olur = **kullanıcı kararı**, hazır olunca sor.
+**YAPILDI (2026-12-15, çalışma ağacında, commit yok):** madde 4 uygulandı: `pdftouch-app` silindi, `layers.rs` `pdftouch-win/tests/`'e taşındı, `Derle.bat` `pdftouch-win`'i derliyor (`pdftouch-w.exe`).
 Sonra (arka sıra): koyu tema kalanları (Color seçici sistem diyaloğu, bul çubuğu onay kutucukları,
 anında boyanma), ekranda denenmemiş koyu tema parçaları.
 Bilinen risk: diyalog/MessageBox açıkken `WM_TIMER`/`WM_LIVE` işleniyor (`main.rs` `with_state`).

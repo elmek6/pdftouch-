@@ -9,7 +9,7 @@ bu yüzden sayılar (satır, süre, boyut) `docs/DURUM.md > Maliyet`'e yazılır
 
 ## Bu dal: `win-gecis`
 
-Bu klasör (`.worktrees/win`) Slint → Win32 geçiş dalıdır (kullanıcı kararı 2026-12-12). **Önce
+Bu klasör (`.worktrees/win`) Slint → Win32 geçiş dalıdır (kullanıcı kararı 2026-12-12). **Slint kaldırıldı 2026-12-15 (kullanıcı kararı):** `pdftouch-app` silindi, Win32 sürümü (`pdftouch-win`) tek programdır. **Önce
 `docs/WIN_GECIS.md`'yi oku**; oradaki kurallar bu dosyadakilerle çatışırsa o kazanır.
 
 ## Okuma sırası
@@ -31,7 +31,7 @@ Bu klasör (`.worktrees/win`) Slint → Win32 geçiş dalıdır (kullanıcı kar
 5. **Katman kuralı** ve tip güvenliği (aşağıda).
 6. Görünüm ve cila.
 
-## Katmanlar (`crates/pdftouch-app/tests/layers.rs` zorlar — `Derle.bat` içinde koşar)
+## Katmanlar (`crates/pdftouch-win/tests/layers.rs` zorlar — `Derle.bat` içinde koşar)
 
 Bir crate yalnızca **kendinden alt** katmandaki crate'lere bağlanabilir. Yeni crate
 eklemek kullanıcı kararıdır ve ekleyen kişi test dosyasındaki katman tablosunu da günceller.
@@ -44,18 +44,17 @@ eklemek kullanıcı kararıdır ve ekleyen kişi test dosyasındaki katman tablo
 | L1 | `pdftouch-pdf` | `lopdf` üstünde nesne modeli, font gömme, görüntü | `lopdf`, `png`, `image` |
 | L2 | `pdftouch-doc` | belge katmanı: sayfa işlemleri, geri alma, sürüm sayaçları | `lopdf` |
 | L3 | `pdftouch-pdfium` | PDFium render (`Viewer` trait'ini doldurur), arama | `pdfium-render`, `regex` |
-| L3.5 | `pdftouch-mcp` | MCP sunucusu (stdio JSON-RPC, `--live` köprüsü); Slint/rfd/winit bilmez | `serde`, `serde_json`, `sha2` (yalnızca bu crate), `png` |
+| L3.5 | `pdftouch-mcp` | MCP sunucusu (stdio JSON-RPC, `--live` köprüsü); pencere kütüphanesi bilmez | `serde`, `serde_json`, `sha2` (yalnızca bu crate), `png` |
 | L3.8 | `pdftouch-ui` | pencere kütüphanesinden bağımsız arayüz mantığı | `pdftouch-core`, `pdftouch-settings`, `pdftouch-pdf`, `pdftouch-doc`, `pdftouch-pdfium`, `pdftouch-print`, `pdftouch-mcp`, `png`, `clipboard-win`, `windows-sys` |
-| L4 | `pdftouch-app` | Slint arayüzü; canlı kipte `pdftouch-mcp` sunucusunu çalıştırır | `pdftouch-ui`, `slint` (+ `slint-build`), `rfd`, `windows-sys`, `png`, `winresource` (yalnızca build.rs: exe ikonu) |
-| L4 | `pdftouch-win` | Win32 menü ve pencere (Slint'ten bağımsız) | `pdftouch-ui`, `windows-sys` |
+| L4 | `pdftouch-win` | Win32 arayüzü (ikili `pdftouch-w`); canlı kipte `pdftouch-mcp` sunucusunu çalıştırır | `pdftouch-ui`, `pdftouch-mcp`, `windows-sys`, `winresource` (yalnızca build.rs: exe ikonu + manifest) |
 
 Kurallar:
-- **Arayüz kütüphanesi (`slint`, `winit`, `rfd`; eskiden `eframe`/`egui`) yalnızca L4'te.**
-  Aşağıda hiçbir şey çizim kütüphanesi bilmez; arayüzü değiştirmek (egui → Slint gibi) L4'ü
-  değiştirmek demektir, çekirdeğe dokunmaz.
+- **Arayüz kütüphanesi yalnızca L4'te** (bugün Win32 = `windows-sys`; eskiden `slint`, `winit`,
+  `rfd`, `eframe`/`egui` — `layers.rs` hâlâ yasaklı tutar). Aşağıda hiçbir şey çizim kütüphanesi
+  bilmez; arayüzü değiştirmek L4'ü değiştirmek demektir, çekirdeğe dokunmaz.
 - `pdfium-render` yalnızca `pdftouch-pdfium`'da. `pdftouch-core` **sıfır bağımlılıkta** kalır.
 - `pdftouch-ui`, `action`, `menu`, `view` gibi modülleri pencere kütüphanesinden bağımsız penceresiz test eder;
-  Slint L4'te `slintapp.rs` + `ui/main.slint` ile, Win32 ise `pdftouch-win` içinde kullanılır.
+  Win32 olarak `pdftouch-win` içinde kullanılır.
 - **Her şey bir komut:** kullanıcıya görünen her davranış `Action` verisidir (etiket,
   ipucu, tuşlar, ikon, `Availability`). Menü, araç çubuğu, kısayol ve Help > Shortcuts
   aynı listeden okunur; birbirinden sapamaz. Programatik çağrı hiçbir zaman diyalog açmaz.
@@ -65,8 +64,8 @@ Kurallar:
 1. **Python projesi ve klasörü olduğu gibi kalır** — çalışan yedek. Oraya **yalnızca kullanıcı
    isterse** yazılır (2026-10-21: sekme şeridi + View/Edit kipi Python'a da uygulandı, commit
    edilmedi); PyO3 köprüsü **yok**. Aksi halde sadece **okunur**.
-2. **Arayüz: saf Rust** — Slint (software renderer, 2026-10-26'da egui'nin yerini aldı), dosya
-   diyalogları `rfd`.
+2. **Arayüz: saf Rust** — Win32 (`pdftouch-win`, `windows-sys`; 2026-12-15'te Slint'in yerini aldı,
+   eskiden egui → Slint). Dosya diyalogları Win32 ortak diyalogları.
 3. **Aşamalı**: her aşama sonunda çalışan program + yerel commit.
 4. Doğrulama: Rust çekirdek, Python çekirdekle **aynı sonucu** vermeli. Karşılaştırma
    betikleri `tools/`'ta; geçici çıktılar scratchpad'e.
@@ -135,7 +134,7 @@ Hepsi doğru olmadan commit "bitti" demez:
 
 `docs/avare.md` kuralları geçerlidir: işi **üstlendiğini önce commit et** (`Durum: alındı`),
 yalnızca işin "Dokunulacak dosyalar" listesindeki dosyalara dokun, bitince `Durum: bitti
-(<commit>)` yaz. İki agent aynı işe girmez; ana oturumun arayüz dosyalarına (`slintapp.rs`, `ui/`) avare agent dokunmaz.
+(<commit>)` yaz. İki agent aynı işe girmez; ana oturumun arayüz dosyalarına (`crates/pdftouch-win/src/main.rs`) avare agent dokunmaz.
 
 ## Çalıştırma
 

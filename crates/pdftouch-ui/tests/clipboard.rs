@@ -249,7 +249,7 @@ fn text_alone_is_handed_to_the_window_and_junk_is_not_pasted() {
 }
 
 /// Needs the real Windows clipboard and replaces what is on it for a moment, so it only runs
-/// when asked for: `cargo test -p pdftouch-app --test clipboard -- --ignored`.
+/// when asked for: `cargo test -p pdftouch-ui --test clipboard -- --ignored`.
 #[test]
 #[ignore = "replaces the contents of the real clipboard"]
 fn the_windows_clipboard_carries_objects_a_token_and_text() {

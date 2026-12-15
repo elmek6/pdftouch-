@@ -1,6 +1,6 @@
 //! Dump the page view's arithmetic (`view.rs`) for `tools/karsilastir_gorunum.py`.
 //!
-//! Usage: `cargo run --release -p pdftouch-app --example dump_gorunum < cases.txt`
+//! Usage: `cargo run --release -p pdftouch-ui --example dump_gorunum < cases.txt`
 //!
 //! Every float goes in and out as its raw `f64` bits in hex. A matrix is six floats
 //! (`a b c d e f`, PDFium's device map), a box is `x y w h` (left, top, width, height in view
@@ -21,12 +21,12 @@
 use std::collections::BTreeSet;
 use std::io::{self, BufRead};
 
-use pdftouch_app::view::{
+use pdftouch_core::kinds::Kind;
+use pdftouch_core::matrix::Matrix;
+use pdftouch_ui::view::{
     Handle, Modifiers, Objects, Point, Rect, band_hits, drag_offset, handle_at, hits, object_rect,
     resize_matrix, resize_scale, resized_rect, selection_rect, view_matrix,
 };
-use pdftouch_core::kinds::Kind;
-use pdftouch_core::matrix::Matrix;
 
 fn f(value: f64) -> String {
     format!("{:016x}", value.to_bits())

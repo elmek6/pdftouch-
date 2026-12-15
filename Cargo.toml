@@ -7,7 +7,6 @@ members = [
     "crates/pdftouch-print",
     "crates/pdftouch-settings",
     "crates/pdftouch-ui",
-    "crates/pdftouch-app",
     "crates/pdftouch-win",
     "crates/pdftouch-mcp",
 ]

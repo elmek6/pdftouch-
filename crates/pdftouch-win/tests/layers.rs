@@ -39,8 +39,8 @@ const LAYERS: &[Layer] = &[
         name: "pdftouch-pdfium",
         level: 3,
     },
-    // AGENTS.md calls these L3.5 and L4: the MCP server sits below both window front ends,
-    // which may run it in live mode (docs/MCP.md, M6a)
+    // AGENTS.md calls these L3.5 and L4: the MCP server sits below the window front end,
+    // which runs it in live mode (docs/MCP.md, M6a)
     Layer {
         name: "pdftouch-mcp",
         level: 4,
@@ -48,10 +48,6 @@ const LAYERS: &[Layer] = &[
     Layer {
         name: "pdftouch-ui",
         level: 5,
-    },
-    Layer {
-        name: "pdftouch-app",
-        level: 6,
     },
     Layer {
         name: "pdftouch-win",

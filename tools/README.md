@@ -175,11 +175,11 @@ vakaları + açıklamalı sayfa × ölçek {0,5, 1, 2} × açıklama açık/kapa
 satır dolgusu hariç FNV-1a. Rust `Bitmap` RGB, Python BGR: dökümcü BGR sırasıyla hash'ler.
 `PDFTOUCH_RAW=<klasör>` ile ham pikseller de yazılır. Bilinen sapma: 16. (kesirli boyut).
 
-`karsilastir_gorunum.py` (AV-16, `pdftouch-app` > `dump_gorunum`): `PageView`'ün yöntemleri bağsız
+`karsilastir_gorunum.py` (AV-16, `pdftouch-ui` > `dump_gorunum`): `PageView`'ün yöntemleri bağsız
 olarak `_dev`, `doc.layout`, `zoom` vb. taşıyan bir `SimpleNamespace` üzerinde çağrılır (yalnızca
 QtCore değer tipleri). Python matrisi kenar boşluğu 0 ile kurulur. Bilinen sapma: 18. (lastik bant).
 
-`karsilastir_serit.py` (AV-17, `pdftouch-app` > `dump_serit`): `PageStrip` yöntemleri sahte görünüm
+`karsilastir_serit.py` (AV-17, `pdftouch-ui` > `dump_serit`): `PageStrip` yöntemleri sahte görünüm
 ve kaydırma çubuğu ile; `thumbnails._fit`. Kaydırma konumu Qt'de tamsayı: Rust değeri kesilerek
 karşılaştırılır. Bilinen sapma: 17. (şeridin sonundan aşağısı).
 
