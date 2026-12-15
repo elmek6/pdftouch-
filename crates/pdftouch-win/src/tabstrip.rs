@@ -8,7 +8,7 @@
 use std::ptr::{null, null_mut};
 
 use pdftouch_ui::menu::{Entry, Menu, Submenu};
-use pdftouch_ui::tabs;
+use pdftouch_ui::tabs::{self, TabsLayout};
 use windows_sys::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, CreateSolidBrush, DEFAULT_GUI_FONT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT,
@@ -31,6 +31,12 @@ use crate::{AppState, complete_action, scaled, wide, with_state};
 const CLASS_NAME: &str = "PDFTouchWinTabs";
 /// The strip's height in interface pixels (at 96 dpi).
 const HEIGHT: u32 = 26;
+/// The width of the vertical list in interface pixels (at 96 dpi).
+const VERTICAL_WIDTH: u32 = 160;
+/// The height of one row of the vertical list in interface pixels (at 96 dpi).
+const ROW_HEIGHT: u32 = 26;
+/// The thickness of the mark beside the shown row of the vertical list, in interface pixels.
+const MARK: u32 = 3;
 /// The gap between two tabs, in interface pixels.
 const GAP: u32 = 2;
 /// The side of the cross that closes a tab, in interface pixels.
@@ -106,20 +112,54 @@ pub struct Row {
     pub dpi: u32,
     /// How far the row is scrolled; kept within the row's limits.
     pub scroll: i32,
+    /// Whether the tabs are a list down the strip (one row each) instead of a row across it.
+    pub vertical: bool,
 }
 
 impl Row {
-    /// The row for a strip of this size with `count` tabs, scrolled to `scroll` (clamped).
+    /// The row of tabs across a strip of this size with `count` tabs, scrolled to `scroll` (clamped).
+    #[cfg(test)]
     pub fn new(width: i32, height: i32, count: usize, dpi: u32, scroll: i32) -> Self {
+        Self::with_layout(TabsLayout::Horizontal, width, height, count, dpi, scroll)
+    }
+
+    /// Like [`Row::new`], for the given layout of the strip.
+    pub fn with_layout(
+        layout: TabsLayout,
+        width: i32,
+        height: i32,
+        count: usize,
+        dpi: u32,
+        scroll: i32,
+    ) -> Self {
         let mut row = Self {
             width: width.max(0),
             height: height.max(0),
             count,
             dpi,
             scroll: 0,
+            vertical: layout == TabsLayout::Vertical,
         };
         row.scroll = scroll.clamp(0, row.max_scroll());
         row
+    }
+
+    /// How far one tab reaches along the strip: its width in a row, its height in a list.
+    fn extent(&self) -> i32 {
+        if self.vertical {
+            scaled(ROW_HEIGHT, self.dpi).max(1)
+        } else {
+            self.tab_width()
+        }
+    }
+
+    /// The strip's length along the direction the tabs follow.
+    fn room(&self) -> i32 {
+        if self.vertical {
+            self.height
+        } else {
+            self.width
+        }
     }
 
     /// The width of every tab in device pixels: they share the room, within the limits Slint
@@ -143,18 +183,18 @@ impl Row {
     /// The most the row can scroll: its length beyond the strip's width.
     pub fn max_scroll(&self) -> i32 {
         let length = self
-            .tab_width()
+            .extent()
             .saturating_mul(i32::try_from(self.count).unwrap_or(i32::MAX));
-        length.saturating_sub(self.width).max(0)
+        length.saturating_sub(self.room()).max(0)
     }
 
-    /// The horizontal span (left, right) of a tab, in the strip's client pixels; `None` past the
-    /// last tab.
+    /// The span of a tab along the strip, in client pixels: (left, right) in a row, (top, bottom)
+    /// in a list; `None` past the last tab.
     pub fn tab_span(&self, index: usize) -> Option<(i32, i32)> {
         if index >= self.count {
             return None;
         }
-        let width = self.tab_width();
+        let width = self.extent();
         let slot = i32::try_from(index).ok()?.checked_mul(width)?;
         let left = slot.saturating_sub(self.scroll);
         let right = slot.saturating_add(width).saturating_sub(self.scroll);
@@ -162,9 +202,14 @@ impl Row {
         Some((left, right.saturating_sub(gap)))
     }
 
-    /// The span (left, right) of a tab's cross, in the strip's client pixels.
+    /// The horizontal span (left, right) of a tab's cross, in the strip's client pixels.
     pub fn cross_span(&self, index: usize) -> Option<(i32, i32)> {
-        let (_, right) = self.tab_span(index)?;
+        let right = if self.vertical {
+            self.tab_span(index)?;
+            self.width
+        } else {
+            self.tab_span(index)?.1
+        };
         let cross_right = right.saturating_sub(scaled(CROSS_MARGIN, self.dpi));
         Some((
             cross_right.saturating_sub(scaled(CROSS, self.dpi)),
@@ -177,14 +222,14 @@ impl Row {
         if self.count == 0 || x < 0 || y < 0 || x >= self.width || y >= self.height {
             return Hit::Nothing;
         }
-        let width = self.tab_width();
-        let Ok(index) = usize::try_from(x.saturating_add(self.scroll) / width) else {
+        let along = if self.vertical { y } else { x };
+        let Ok(index) = usize::try_from(along.saturating_add(self.scroll) / self.extent()) else {
             return Hit::Nothing;
         };
-        let Some((left, right)) = self.tab_span(index) else {
+        let Some((start, end)) = self.tab_span(index) else {
             return Hit::Nothing;
         };
-        if x < left || x >= right {
+        if along < start || along >= end {
             return Hit::Nothing;
         }
         match self.cross_span(index) {
@@ -200,13 +245,13 @@ impl Row {
         let Ok(index) = i32::try_from(index) else {
             return self.scroll;
         };
-        let width = self.tab_width();
+        let width = self.extent();
         let left = index.saturating_mul(width);
         let right = left.saturating_add(width);
         let scroll = if left < self.scroll {
             left
-        } else if right > self.scroll.saturating_add(self.width) {
-            right.saturating_sub(self.width)
+        } else if right > self.scroll.saturating_add(self.room()) {
+            right.saturating_sub(self.room())
         } else {
             self.scroll
         };
@@ -215,8 +260,28 @@ impl Row {
 
     /// The scroll after the wheel moved `notches` (positive: away from the user), one tab a notch.
     pub fn wheeled(&self, notches: i32) -> i32 {
-        let step = self.tab_width().saturating_mul(notches);
+        let step = self.extent().saturating_mul(notches);
         self.scroll.saturating_sub(step).clamp(0, self.max_scroll())
+    }
+
+    /// The rectangle a tab is drawn in, in the strip's client pixels.
+    pub fn tab_rect(&self, index: usize) -> Option<RECT> {
+        let (start, end) = self.tab_span(index)?;
+        Some(if self.vertical {
+            RECT {
+                left: 0,
+                top: start,
+                right: self.width,
+                bottom: end,
+            }
+        } else {
+            RECT {
+                left: start,
+                top: scaled(2, self.dpi),
+                right: end,
+                bottom: self.height,
+            }
+        })
     }
 }
 
@@ -227,16 +292,51 @@ pub fn document_of_command(command: u32) -> Option<usize> {
     (index < MAX_MENU_DOCUMENTS).then_some(index)
 }
 
-/// The height of the strip in device pixels.
+/// The height of the row of tabs in device pixels.
 pub fn height(dpi: u32) -> i32 {
     scaled(HEIGHT, dpi)
 }
 
-/// Put the strip at (`left`, `top`) with the given width, at the height of the strip.
-pub fn place(strip: HWND, left: i32, top: i32, width: i32, dpi: u32) -> Result<(), String> {
+/// How much room the strip takes from the top of the window: its height as a row, nothing as a
+/// list down the left side.
+pub fn top_height(layout: TabsLayout, dpi: u32) -> i32 {
+    match layout {
+        TabsLayout::Horizontal => height(dpi),
+        TabsLayout::Vertical => 0,
+    }
+}
+
+/// How much room the strip takes from the left of the window: the list's width, nothing as a row.
+pub fn side_width(layout: TabsLayout, dpi: u32) -> i32 {
+    match layout {
+        TabsLayout::Horizontal => 0,
+        TabsLayout::Vertical => scaled(VERTICAL_WIDTH, dpi),
+    }
+}
+
+/// The size (width, height) of the strip when `width` x `height` is free below its top-left corner.
+pub fn size_in(layout: TabsLayout, width: i32, height_free: i32, dpi: u32) -> (i32, i32) {
+    match layout {
+        TabsLayout::Horizontal => (width.max(0), height(dpi)),
+        TabsLayout::Vertical => (
+            side_width(layout, dpi).min(width).max(0),
+            height_free.max(0),
+        ),
+    }
+}
+
+/// Put the strip at (`left`, `top`) in the room of `width` x `height_free`, as the layout wants.
+pub fn place(
+    strip: HWND,
+    layout: TabsLayout,
+    (left, top): (i32, i32),
+    (width, height_free): (i32, i32),
+    dpi: u32,
+) -> Result<(), String> {
     if strip.is_null() {
         return Ok(());
     }
+    let (width, strip_height) = size_in(layout, width, height_free, dpi);
     // SAFETY: strip is a live child of the main window; a zero flag set moves and sizes it.
     if unsafe {
         SetWindowPos(
@@ -244,8 +344,8 @@ pub fn place(strip: HWND, left: i32, top: i32, width: i32, dpi: u32) -> Result<(
             null_mut(),
             left,
             top,
-            width.max(0),
-            height(dpi),
+            width,
+            strip_height,
             SWP_NOZORDER | SWP_NOACTIVATE,
         )
     } == 0
@@ -416,13 +516,7 @@ pub fn show_document(window: HWND, state: &mut AppState, index: usize) -> bool {
         .map(|open| (open.key, open.page));
     state.controller.shell.switch_to(index);
     if let Ok((width, height)) = client_size(state.tabs.window) {
-        let row = Row::new(
-            width,
-            height,
-            state.controller.shell.docs().len(),
-            state.dpi,
-            state.tabs.scroll,
-        );
+        let row = row_of(state, width, height);
         state.tabs.scroll = row.scrolled_to_show(index);
     }
     complete_action(window, state, None, before, Vec::new())
@@ -460,6 +554,18 @@ fn client_size(window: HWND) -> Result<(i32, i32), String> {
         client.right.saturating_sub(client.left).max(0),
         client.bottom.saturating_sub(client.top).max(0),
     ))
+}
+
+/// The row of the strip for the window's state: its layout, documents and scroll.
+fn row_of(state: &AppState, width: i32, height: i32) -> Row {
+    Row::with_layout(
+        state.controller.tabs_layout,
+        width,
+        height,
+        state.controller.shell.docs().len(),
+        state.dpi,
+        state.tabs.scroll,
+    )
 }
 
 /// Register the strip's window class.
@@ -535,16 +641,15 @@ fn paint(strip: HWND) -> Result<(), String> {
 fn draw(strip: HWND, hdc: HDC) -> Result<(), String> {
     let parent = parent_of(strip);
     let (width, height) = client_size(strip)?;
-    let (labels, current, dpi, scroll) = with_state(parent, |state| {
+    let (labels, current, dpi, row) = with_state(parent, |state| {
         (
             state.controller.shell.labels(),
             state.controller.shell.current_index(),
             state.dpi,
-            state.tabs.scroll,
+            row_of(state, width, height),
         )
     })
     .ok_or_else(|| "The window state is unavailable for the tab strip.".to_owned())?;
-    let row = Row::new(width, height, labels.len(), dpi, scroll);
     fill(
         hdc,
         pick(STRIP_FILL, |p| p.window),
@@ -562,56 +667,56 @@ fn draw(strip: HWND, hdc: HDC) -> Result<(), String> {
         SetBkMode(hdc, TRANSPARENT as i32);
     }
     for (index, label) in labels.iter().enumerate() {
-        let (Some((left, right)), Some((cross_left, cross_right))) =
-            (row.tab_span(index), row.cross_span(index))
+        let (Some(tab), Some((cross_left, cross_right))) =
+            (row.tab_rect(index), row.cross_span(index))
         else {
             continue;
         };
-        if right <= 0 || left >= width {
+        if tab.right <= 0 || tab.left >= width || tab.bottom <= 0 || tab.top >= height {
             continue;
         }
         let shown = current == Some(index);
-        let tab = RECT {
-            left,
-            top: scaled(2, dpi),
-            right,
-            bottom: height,
-        };
         let tab_fill = if shown {
             pick(CURRENT_FILL, |p| p.selected)
         } else {
             pick(TAB_FILL, |p| p.button)
         };
         fill(hdc, tab_fill, tab)?;
-        fill(
-            hdc,
-            pick(EDGE_FILL, |p| p.separator),
-            RECT {
-                left: right.saturating_sub(1),
-                top: tab.top,
-                right,
-                bottom: height,
-            },
-        )?;
-        if shown {
-            fill(
-                hdc,
-                CURRENT_MARK,
+        // the edge towards the next tab, and the mark on the shown one
+        let (edge, mark) = if row.vertical {
+            (
                 RECT {
-                    left,
-                    top: 0,
-                    right,
-                    bottom: scaled(2, dpi),
+                    top: tab.bottom.saturating_sub(1),
+                    ..tab
                 },
-            )?;
+                RECT {
+                    right: tab.left.saturating_add(scaled(MARK, dpi)),
+                    ..tab
+                },
+            )
+        } else {
+            (
+                RECT {
+                    left: tab.right.saturating_sub(1),
+                    ..tab
+                },
+                RECT {
+                    top: 0,
+                    bottom: scaled(2, dpi),
+                    ..tab
+                },
+            )
+        };
+        fill(hdc, pick(EDGE_FILL, |p| p.separator), edge)?;
+        if shown {
+            fill(hdc, CURRENT_MARK, mark)?;
         }
         let text = wide(label);
         let text_length = i32::try_from(text.len().saturating_sub(1)).unwrap_or(i32::MAX);
         let mut text_box = RECT {
-            left: left.saturating_add(scaled(TEXT_INSET, dpi)),
-            top: tab.top,
+            left: tab.left.saturating_add(scaled(TEXT_INSET, dpi)),
             right: cross_left.saturating_sub(scaled(4, dpi)),
-            bottom: height,
+            ..tab
         };
         // SAFETY: hdc is valid; text holds text_length units and a terminator; text_box is live.
         unsafe {
@@ -627,9 +732,8 @@ fn draw(strip: HWND, hdc: HDC) -> Result<(), String> {
         let cross = wide("\u{d7}");
         let mut cross_box = RECT {
             left: cross_left,
-            top: tab.top,
             right: cross_right,
-            bottom: height,
+            ..tab
         };
         // SAFETY: hdc is valid; cross is one character and a terminator; cross_box is live.
         unsafe {
@@ -671,13 +775,7 @@ fn click(strip: HWND, lparam: LPARAM) {
         return;
     };
     let closing = with_state(parent, |state| {
-        let row = Row::new(
-            width,
-            height,
-            state.controller.shell.docs().len(),
-            state.dpi,
-            state.tabs.scroll,
-        );
+        let row = row_of(state, width, height);
         match row.hit(x, y) {
             Hit::Nothing => false,
             Hit::Tab(index) => show_document(parent, state, index),
@@ -699,13 +797,7 @@ fn wheel(strip: HWND, wparam: WPARAM) {
         return;
     };
     with_state(parent_of(strip), |state| {
-        let row = Row::new(
-            width,
-            height,
-            state.controller.shell.docs().len(),
-            state.dpi,
-            state.tabs.scroll,
-        );
+        let row = row_of(state, width, height);
         state.tabs.scroll = row.wheeled(notches);
     });
     invalidate(strip);
@@ -822,6 +914,63 @@ mod tests {
     fn an_empty_strip_has_no_tabs_to_hit() {
         assert_eq!(row(600, 0, 0).hit(10, 10), Hit::Nothing);
         assert_eq!(row(600, 0, 0).max_scroll(), 0);
+    }
+
+    fn list(height: i32, count: usize, scroll: i32) -> Row {
+        Row::with_layout(TabsLayout::Vertical, 160, height, count, 96, scroll)
+    }
+
+    #[test]
+    fn a_list_gives_each_tab_a_row_of_the_strips_full_width() {
+        let r = list(200, 3, 0);
+        // rows are 26 px high with a 2 px gap after each
+        assert_eq!(r.tab_span(0), Some((0, 24)));
+        assert_eq!(r.tab_span(1), Some((26, 50)));
+        assert_eq!(r.hit(10, 10), Hit::Tab(0));
+        assert_eq!(r.hit(10, 24), Hit::Nothing);
+        assert_eq!(r.hit(159, 30), Hit::Tab(1));
+        assert_eq!(r.hit(10, 60), Hit::Tab(2));
+        // past the last row, and outside the strip
+        assert_eq!(r.hit(10, 90), Hit::Nothing);
+        assert_eq!(r.hit(160, 10), Hit::Nothing);
+        assert_eq!(r.hit(-1, 10), Hit::Nothing);
+    }
+
+    #[test]
+    fn the_cross_of_a_list_row_is_at_its_right_end() {
+        let r = list(200, 2, 0);
+        let (cross_left, cross_right) = r.cross_span(1).unwrap_or((0, 0));
+        assert_eq!((cross_left, cross_right), (140, 154));
+        assert_eq!(r.hit(cross_left, 30), Hit::Close(1));
+        assert_eq!(r.hit(cross_left - 1, 30), Hit::Tab(1));
+        assert_eq!(r.hit(cross_right, 30), Hit::Tab(1));
+        assert!(r.cross_span(2).is_none());
+    }
+
+    #[test]
+    fn a_long_list_scrolls_down_and_shows_the_chosen_row() {
+        // ten rows of 26 px in 100 px: 160 px of scroll
+        let r = list(100, 10, 0);
+        assert_eq!(r.max_scroll(), 160);
+        assert_eq!(r.scrolled_to_show(9), 10 * 26 - 100);
+        assert_eq!(r.scrolled_to_show(1), 0);
+        assert_eq!(r.wheeled(-2), 52);
+        assert_eq!(r.wheeled(-100), 160);
+        let scrolled = list(100, 10, 52);
+        assert_eq!(scrolled.hit(10, 0), Hit::Tab(2));
+        assert_eq!(list(100, 10, 10_000).scroll, 160);
+    }
+
+    #[test]
+    fn the_layout_decides_the_room_the_strip_takes() {
+        assert_eq!(top_height(TabsLayout::Horizontal, 96), 26);
+        assert_eq!(top_height(TabsLayout::Vertical, 96), 0);
+        assert_eq!(side_width(TabsLayout::Horizontal, 96), 0);
+        assert_eq!(side_width(TabsLayout::Vertical, 192), 320);
+        assert_eq!(size_in(TabsLayout::Horizontal, 800, 500, 96), (800, 26));
+        assert_eq!(size_in(TabsLayout::Vertical, 800, 500, 96), (160, 500));
+        // a window narrower than the list does not push the list out
+        assert_eq!(size_in(TabsLayout::Vertical, 100, 500, 96), (100, 500));
     }
 
     #[test]

@@ -29,6 +29,7 @@ use pdftouch_ui::panelstate::{self, Choice, PropertyState};
 use pdftouch_ui::pipe::PipeEvent;
 use pdftouch_ui::shell::{Edit, Group, GroupId, Mode, Prop, Row, Tool};
 use pdftouch_ui::store::{Store, WindowState};
+use pdftouch_ui::tabs::TabsLayout;
 use pdftouch_ui::view::{self, Fit};
 use std::sync::mpsc::{Receiver, Sender};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -169,7 +170,17 @@ struct AppState {
 }
 
 fn property_panel_width_for(state: &AppState, client_width: i32) -> i32 {
-    property_panel_width(state).min(client_width.saturating_sub(scaled(160, state.dpi)).max(0))
+    property_panel_width(state).min(
+        client_width
+            .saturating_sub(side_width(state))
+            .saturating_sub(scaled(160, state.dpi))
+            .max(0),
+    )
+}
+
+/// The width of the vertical tab list at the window's left edge; 0 when the tabs are a row.
+fn side_width(state: &AppState) -> i32 {
+    tabstrip::side_width(state.controller.tabs_layout, state.dpi)
 }
 
 struct PropertyEditor {
@@ -909,7 +920,21 @@ fn layout_controls(window: HWND, state: &AppState) -> Result<(), String> {
     {
         return Err("SetWindowPos failed for the status bar.".to_owned());
     }
-    tabstrip::place(state.tabs.window, 0, toolbar_height, width, state.dpi)?;
+    // a row of tabs sits under the toolbar; a list sits at the left, beside the page area
+    let tabs_top = match state.controller.tabs_layout {
+        TabsLayout::Horizontal => toolbar_height,
+        TabsLayout::Vertical => content_top,
+    };
+    tabstrip::place(
+        state.tabs.window,
+        state.controller.tabs_layout,
+        (0, tabs_top),
+        (
+            width,
+            height.saturating_sub(content_top + status_height).max(0),
+        ),
+        state.dpi,
+    )?;
     state.find.place(tabs_bottom(state), width, state.dpi)?;
     let status_top = height.saturating_sub(status_height);
     let edge = state
@@ -924,7 +949,7 @@ fn layout_controls(window: HWND, state: &AppState) -> Result<(), String> {
             SetWindowPos(
                 state.property_list,
                 null_mut(),
-                0,
+                side_width(state),
                 content_top,
                 panel_width,
                 height.saturating_sub(content_top + status_height).max(0),
@@ -982,7 +1007,10 @@ fn layout_controls(window: HWND, state: &AppState) -> Result<(), String> {
 
 /// The bottom of the toolbar and the tab row, in device pixels.
 fn tabs_bottom(state: &AppState) -> i32 {
-    scaled(40, state.dpi).saturating_add(tabstrip::height(state.dpi))
+    scaled(40, state.dpi).saturating_add(tabstrip::top_height(
+        state.controller.tabs_layout,
+        state.dpi,
+    ))
 }
 
 /// The top of the page area in device pixels: under the tabs and under the find bar when it
@@ -1448,7 +1476,7 @@ fn viewport(window: HWND, state: &AppState) -> Result<Viewport, String> {
         return Err("GetClientRect failed while sizing the page area.".to_owned());
     }
     let client_width = client.right.saturating_sub(client.left).max(0);
-    let left = property_panel_width_for(state, client_width);
+    let left = side_width(state).saturating_add(property_panel_width_for(state, client_width));
     let strip = thumbstrip::panel_width_for(state, client_width);
     let width = client_width
         .saturating_sub(left)
@@ -1859,7 +1887,7 @@ fn paint_page(window: HWND, hdc: windows_sys::Win32::Graphics::Gdi::HDC) -> Resu
     }
     let (panel_width, top, dpi) = with_state(window, |state| {
         (
-            property_panel_width_for(state, width),
+            side_width(state).saturating_add(property_panel_width_for(state, width)),
             page_top(state),
             state.dpi,
         )
@@ -3051,10 +3079,10 @@ unsafe extern "system" fn window_proc(
                         "GetClientRect failed while starting the property divider drag.".to_owned(),
                     );
                 }
-                let edge = property_panel_width_for(
+                let edge = side_width(state).saturating_add(property_panel_width_for(
                     state,
                     client.right.saturating_sub(client.left).max(0),
-                );
+                ));
                 let near_edge = property_panel_visible(state)
                     && x.saturating_sub(edge).abs() <= scaled(SPLITTER_HIT_WIDTH as u32, state.dpi);
                 state.dragging_split = near_edge;
@@ -3105,7 +3133,8 @@ unsafe extern "system" fn window_proc(
                     return Ok(false);
                 }
                 let dpi = i64::from(state.dpi.max(1));
-                let logical = i64::from(x.max(0)).saturating_mul(96) / dpi;
+                let logical =
+                    i64::from(x.saturating_sub(side_width(state)).max(0)).saturating_mul(96) / dpi;
                 state.property_width = i32::try_from(logical)
                     .unwrap_or(PROPERTY_PANEL_WIDTH)
                     .clamp(PROPERTY_MIN_WIDTH, PROPERTY_MAX_WIDTH);
