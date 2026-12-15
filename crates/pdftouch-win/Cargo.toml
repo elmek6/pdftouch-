@@ -10,7 +10,7 @@ publish = false
 build = "build.rs"
 
 [[bin]]
-name = "pdftouch-w"
+name = "pdftouch"
 path = "src/main.rs"
 
 [dependencies]

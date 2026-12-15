@@ -150,7 +150,7 @@ crates/pdftouch-pdf/      lopdf üzerine nesne modeli, gömme, tek sayfa, pano P
 crates/pdftouch-doc/      geri alma, sayfa işlemleri, sürüm sayaçları
 crates/pdftouch-pdfium/   PDFium render, kaplama, arama
 crates/pdftouch-print/    yazdırma yerleşim aritmetiği;  crates/pdftouch-settings/  ayar anahtarları
-crates/pdftouch-win/      Win32 arayüzü, ikili `pdftouch-w` (Slint kaldırıldı 2026-12-15; `pdftouch-app` yok, aşağıdaki liste `pdftouch-ui`'dedir).
+crates/pdftouch-win/      Win32 arayüzü, ikili `pdftouch` (Slint kaldırıldı 2026-12-15; `pdftouch-app` yok, aşağıdaki liste `pdftouch-ui`'dedir).
 crates/pdftouch-ui/       pencere kütüphanesinden bağımsız mantık: action, menu, controller, shell
                           (+shell/*), view, gesture, marks, strip, thumbs, tabs, panelstate, dialogform,
                           pagedialog, printdialog, printform, printjob, winprint, store, sysclip, keymap,

@@ -46,7 +46,7 @@ eklemek kullanıcı kararıdır ve ekleyen kişi test dosyasındaki katman tablo
 | L3 | `pdftouch-pdfium` | PDFium render (`Viewer` trait'ini doldurur), arama | `pdfium-render`, `regex` |
 | L3.5 | `pdftouch-mcp` | MCP sunucusu (stdio JSON-RPC, `--live` köprüsü); pencere kütüphanesi bilmez | `serde`, `serde_json`, `sha2` (yalnızca bu crate), `png` |
 | L3.8 | `pdftouch-ui` | pencere kütüphanesinden bağımsız arayüz mantığı | `pdftouch-core`, `pdftouch-settings`, `pdftouch-pdf`, `pdftouch-doc`, `pdftouch-pdfium`, `pdftouch-print`, `pdftouch-mcp`, `png`, `clipboard-win`, `windows-sys` |
-| L4 | `pdftouch-win` | Win32 arayüzü (ikili `pdftouch-w`); canlı kipte `pdftouch-mcp` sunucusunu çalıştırır | `pdftouch-ui`, `pdftouch-mcp`, `windows-sys`, `winresource` (yalnızca build.rs: exe ikonu + manifest) |
+| L4 | `pdftouch-win` | Win32 arayüzü (ikili `pdftouch`); canlı kipte `pdftouch-mcp` sunucusunu çalıştırır | `pdftouch-ui`, `pdftouch-mcp`, `windows-sys`, `winresource` (yalnızca build.rs: exe ikonu + manifest) |
 
 Kurallar:
 - **Arayüz kütüphanesi yalnızca L4'te** (bugün Win32 = `windows-sys`; eskiden `slint`, `winit`,

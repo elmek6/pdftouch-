@@ -36,17 +36,17 @@ if not exist "%USERPROFILE%\.cargo\bin\cargo.exe" (
     goto :dur
 )
 set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
-set "EXE=%~dp0target\release\pdftouch-w.exe"
+set "EXE=%~dp0target\release\pdftouch.exe"
 
-if "%KIP%"=="hizli" set "EXE=%~dp0target\debug\pdftouch-w.exe"
-if "%KIP%"=="ltosuz" set "EXE=%~dp0target\ltosuz\pdftouch-w.exe"
+if "%KIP%"=="hizli" set "EXE=%~dp0target\debug\pdftouch.exe"
+if "%KIP%"=="ltosuz" set "EXE=%~dp0target\ltosuz\pdftouch.exe"
 
 rem Acik PDFTouch'u duzgunce kapat (kaydedilmemis belge varsa program sorar), 60 sn bekle.
 if exist "%EXE%" (
     call :running
     if not errorlevel 1 (
         echo PDFTouch kapatiliyor ^(kaydedilmemis belge varsa programdaki soruyu yanitlayin^)...
-        taskkill /IM pdftouch-w.exe >nul 2>&1
+        taskkill /IM pdftouch.exe >nul 2>&1
         for /L %%i in (1,1,60) do (
             call :running
             if errorlevel 1 goto :derle
@@ -164,7 +164,7 @@ ping -n 6 127.0.0.1 >nul
 exit /b 0
 
 :running
-tasklist /FI "IMAGENAME eq pdftouch-w.exe" | "%SystemRoot%\System32\find.exe" /I "pdftouch-w.exe" >nul
+tasklist /FI "IMAGENAME eq pdftouch.exe" | "%SystemRoot%\System32\find.exe" /I "pdftouch.exe" >nul
 if errorlevel 1 exit /b 1
 exit /b 0
 
