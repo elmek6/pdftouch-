@@ -1,28 +1,82 @@
 //! The dark look of the Win32 windows: the title bar (DWM) and the colours of the dialog's
 //! controls. The choice of colours is plain data and is tested without a window.
 
+use std::cell::RefCell;
 use std::ffi::c_void;
 use std::iter::once;
 use std::ptr::null;
 
 use pdftouch_ui::theme::{Palette, Rgb, Theme, ThemeKind};
-use windows_sys::Win32::Foundation::{HWND, LRESULT, RECT};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::{
     CreateSolidBrush, DeleteObject, FillRect, HBRUSH, HDC, SetBkColor, SetTextColor,
 };
-use windows_sys::Win32::UI::Controls::SetWindowTheme;
+use windows_sys::Win32::UI::Controls::{
+    CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_NEWFONT, CDRF_NOTIFYITEMDRAW, CLR_DEFAULT, NMCUSTOMDRAW,
+    SB_SETBKCOLOR, SetWindowTheme,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetClassNameW, GetClientRect, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX,
+    GetClassNameW, GetClientRect, SendMessageW, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX,
 };
 
 /// The palette the main window's own drawing (page area, strips) uses; `None` for light.
 static DARK_PALETTE: std::sync::Mutex<Option<Palette>> = std::sync::Mutex::new(None);
 
-/// Remember the theme for the window's own drawing code.
+thread_local! {
+    /// The brushes of the main window's controls (find bar, status boxes) in the dark look;
+    /// `None` for the light look. Only the window's thread uses them.
+    static MAIN_BRUSHES: RefCell<Option<Brushes>> = const { RefCell::new(None) };
+}
+
+/// Remember the theme for the window's own drawing code and its controls.
 pub fn set_current(theme: &Theme) {
     if let Ok(mut current) = DARK_PALETTE.lock() {
         *current = (theme.kind == ThemeKind::Dark).then_some(theme.colors);
+    }
+    let brushes = colours(theme).and_then(Brushes::new);
+    // The old brushes are deleted when they are replaced here.
+    MAIN_BRUSHES.with(|slot| *slot.borrow_mut() = brushes);
+}
+
+/// The dark colours of the main window now, `None` for the light look.
+fn current_colours() -> Option<Colours> {
+    MAIN_BRUSHES.with(|slot| slot.borrow().as_ref().map(|brushes| brushes.colours))
+}
+
+/// Answers a `WM_CTLCOLOR*` message of a control of the main window (find bar, status boxes)
+/// in the dark look. `None` for the light look: the default answer of the window stands.
+pub fn main_control_colour(hdc: HDC, message: u32) -> Option<LRESULT> {
+    MAIN_BRUSHES.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .map(|brushes| brushes.paint(hdc, message))
+    })
+}
+
+/// Gives the status bar its dark ground. The light look keeps the system colour.
+pub fn apply_status_bar(status_bar: HWND) {
+    let ground = current_colours().map_or(CLR_DEFAULT as isize, |colours| colours.window as isize);
+    // SAFETY: status_bar is a live status bar; SB_SETBKCOLOR takes a colour value and no pointer.
+    unsafe { SendMessageW(status_bar, SB_SETBKCOLOR, 0, ground as LPARAM) };
+}
+
+/// Answers the `NM_CUSTOMDRAW` notification of the status bar: in the dark look its text is
+/// drawn light. `None` for the light look or another drawing stage: the default drawing stands.
+pub fn status_custom_draw(draw: &NMCUSTOMDRAW) -> Option<LRESULT> {
+    let colours = current_colours()?;
+    match draw.dwDrawStage {
+        CDDS_PREPAINT => Some(CDRF_NOTIFYITEMDRAW as LRESULT),
+        CDDS_ITEMPREPAINT => {
+            // SAFETY: hdc is the device context Windows passed with this notification; it is
+            // valid for the call.
+            unsafe {
+                SetTextColor(draw.hdc, colours.text);
+                SetBkColor(draw.hdc, colours.window);
+            }
+            Some(CDRF_NEWFONT as LRESULT)
+        }
+        _ => None,
     }
 }
 

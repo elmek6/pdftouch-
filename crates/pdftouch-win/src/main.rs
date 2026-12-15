@@ -35,7 +35,7 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM}
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, CreateCompatibleBitmap,
     CreateCompatibleDC, CreateDIBSection, CreateSolidBrush, DIB_RGB_COLORS, DeleteDC, DeleteObject,
-    EndPaint, FillRect, FrameRect, InvalidateRect, LineTo, MoveToEx, PAINTSTRUCT, SRCCOPY,
+    EndPaint, FillRect, FrameRect, HDC, InvalidateRect, LineTo, MoveToEx, PAINTSTRUCT, SRCCOPY,
     SelectObject, StretchDIBits,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -48,11 +48,11 @@ use windows_sys::Win32::UI::Controls::{
     LVIR_BOUNDS, LVITEMW, LVM_DELETEALLITEMS, LVM_ENABLEGROUPVIEW, LVM_GETNEXTITEM,
     LVM_GETSUBITEMRECT, LVM_INSERTCOLUMNW, LVM_INSERTGROUP, LVM_INSERTITEMW, LVM_REMOVEALLGROUPS,
     LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMTEXTW, LVNI_SELECTED,
-    LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT, LVS_REPORT, LVS_SHOWSELALWAYS, NMITEMACTIVATE,
-    NMTTDISPINFOW, SB_SETPARTS, SB_SETTEXTW, SBARS_SIZEGRIP, STATUSCLASSNAMEW, TB_ADDBUTTONSW,
-    TB_BUTTONSTRUCTSIZE, TB_CHECKBUTTON, TB_ENABLEBUTTON, TB_SETBITMAPSIZE, TB_SETBUTTONSIZE,
-    TB_SETIMAGELIST, TBBUTTON, TBSTATE_ENABLED, TBSTYLE_FLAT, TBSTYLE_TOOLTIPS, TOOLBARCLASSNAMEW,
-    TTN_GETDISPINFOW,
+    LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT, LVS_REPORT, LVS_SHOWSELALWAYS, NM_CUSTOMDRAW,
+    NMCUSTOMDRAW, NMITEMACTIVATE, NMTTDISPINFOW, SB_SETPARTS, SB_SETTEXTW, SBARS_SIZEGRIP,
+    STATUSCLASSNAMEW, TB_ADDBUTTONSW, TB_BUTTONSTRUCTSIZE, TB_CHECKBUTTON, TB_ENABLEBUTTON,
+    TB_SETBITMAPSIZE, TB_SETBUTTONSIZE, TB_SETIMAGELIST, TBBUTTON, TBSTATE_ENABLED, TBSTYLE_FLAT,
+    TBSTYLE_TOOLTIPS, TOOLBARCLASSNAMEW, TTN_GETDISPINFOW,
 };
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
@@ -76,11 +76,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SW_SHOW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetCursor,
     SetMenu, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TPM_RETURNCMD,
     TPM_RIGHTBUTTON, TrackPopupMenu, TranslateAcceleratorW, TranslateMessage, WINDOWPLACEMENT,
-    WM_CAPTURECHANGED, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_HSCROLL,
-    WM_INITMENUPOPUP, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_NCCREATE, WM_NCDESTROY, WM_NOTIFY, WM_PAINT, WM_RBUTTONUP, WM_SIZE, WM_TIMER, WM_VSCROLL,
-    WNDCLASSEXW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_THICKFRAME,
-    WS_VISIBLE, WS_VSCROLL,
+    WM_CAPTURECHANGED, WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX,
+    WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_HSCROLL, WM_INITMENUPOPUP,
+    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE,
+    WM_NCDESTROY, WM_NOTIFY, WM_PAINT, WM_RBUTTONUP, WM_SIZE, WM_TIMER, WM_VSCROLL, WNDCLASSEXW,
+    WS_BORDER, WS_CAPTION, WS_CHILD, WS_HSCROLL, WS_OVERLAPPEDWINDOW, WS_THICKFRAME, WS_VISIBLE,
+    WS_VSCROLL,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowRect, IsIconic, IsZoomed, SPI_GETWORKAREA, SW_SHOWMAXIMIZED, SWP_NOMOVE,
@@ -2643,6 +2644,7 @@ fn refresh_views(window: HWND, state: &mut AppState, requested_fit: Option<Fit>)
     unsafe { InvalidateRect(window, null(), 1) };
     darkmode::set_current(&state.controller.theme);
     darkmode::apply_frame(window, state.controller.theme.kind);
+    darkmode::apply_status_bar(state.status_bar);
     if wants_focus {
         state.find.focus();
     }
@@ -2893,11 +2895,30 @@ unsafe extern "system" fn window_proc(
             // SAFETY: default processing handles the native popup-menu lifecycle.
             unsafe { DefWindowProcW(window, message, wparam, lparam) }
         }
+        WM_CTLCOLOREDIT | WM_CTLCOLORSTATIC | WM_CTLCOLORBTN | WM_CTLCOLORLISTBOX => {
+            // The find bar and the status boxes are children of this window: in the dark look
+            // they take their colours from the palette.
+            match darkmode::main_control_colour(wparam as HDC, message) {
+                Some(brush) => brush,
+                // SAFETY: default processing paints the control in the system colours.
+                None => unsafe { DefWindowProcW(window, message, wparam, lparam) },
+            }
+        }
         WM_NOTIFY => {
             if lparam != 0 {
                 // SAFETY: WM_NOTIFY passes a valid NMHDR pointer in lparam.
                 let header =
                     unsafe { &*(lparam as *const windows_sys::Win32::UI::Controls::NMHDR) };
+                if header.code == NM_CUSTOMDRAW
+                    && with_state(window, |state| header.hwndFrom == state.status_bar)
+                        .unwrap_or(false)
+                {
+                    // SAFETY: NM_CUSTOMDRAW passes an NMCUSTOMDRAW structure in lparam.
+                    let draw = unsafe { &*(lparam as *const NMCUSTOMDRAW) };
+                    if let Some(result) = darkmode::status_custom_draw(draw) {
+                        return result;
+                    }
+                }
                 if header.code == TTN_GETDISPINFOW {
                     let id = u32::try_from(header.idFrom).ok();
                     let supplied = with_state(window, |state| {

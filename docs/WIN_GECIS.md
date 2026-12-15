@@ -18,7 +18,7 @@ Hiçbiri fareyle elle denenmedi; yönetici denemesi listeleri ilgili aşama sat�
 
 Sıradaki iş (kullanıcı sırayı seçer): W5c "Eksikler" listesinden yapılanlar: E.4 Full Screen (43835ce),
 E.5 Son dosyalar (f2d6cc4), E.6 Ctrl+G (1db7383), E.7 koyu tema gövdesi kısmen (91ea302: sayfa alanı, sekme
-ve küçük resim şeridi; kalan: durum çubuğu kutuları, bul çubuğu, Picture/Color/Progress diyalogları).
+ve küçük resim şeridi; sonra durum çubuğu + bul çubuğu; ekranda denenmedi: durum çubuğu yazı rengi, bul çubuğu onay kutucukları sistem renginde, tema değişince anında boyanma; kalan: Picture/Color/Progress diyalogları).
 Kalanlar:
 1. E.8 Sekme yeri (dikey liste): büyük iş (yerleşim + çizim + fare); kullanıcı kararı: **sonnet ajana verilecek**.
 2. W5b eksikleri: screenshot/mouse/key/type_text (`live.rs`, "Unavailable"; `SendInput` gerekir), pencere konumu
