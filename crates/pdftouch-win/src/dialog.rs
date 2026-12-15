@@ -537,6 +537,13 @@ unsafe extern "system" fn dialog_proc(
         }
         WM_CLOSE => {
             if let Some(state) = state_of(window) {
+                if !state.closed {
+                    // The title-bar X counts as Cancel; otherwise the controller still holds
+                    // the dialog and `show` would open it again.
+                    // SAFETY: pointer remains valid for the lifetime of the modal dialog.
+                    let controller = unsafe { &mut *state.controller };
+                    dialogform::handle(controller, FormEvent::Cancel);
+                }
                 state.closed = true;
             }
             // SAFETY: this child dialog belongs to this UI thread and is closed by its owner.
