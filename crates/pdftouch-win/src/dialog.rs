@@ -796,6 +796,10 @@ fn unsaved_answer(button: i32) -> Answer {
 /// and carry out the answer. A close of the whole window that the answer allows is queued as
 /// `WM_CLOSE`. Does nothing when no such question waits.
 pub fn ask_unsaved(owner: HWND, controller: &mut Controller) {
+    // Only this question is taken; any other waiting dialog stays for `show`.
+    if !matches!(controller.dialog, Some(Dialog::Unsaved(_))) {
+        return;
+    }
     let Some(Dialog::Unsaved(target)) = controller.dialog.take() else {
         return;
     };
