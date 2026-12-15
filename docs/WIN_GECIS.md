@@ -5,36 +5,35 @@ araç çubuğu, ListView/TreeView, diyalog) taşınacak. Amaç: Windows gibi gö
 kendiliğinden açılan menüler, kısa derleme, küçük exe (tahmin 29 MB → 8–12 MB). Saf Rust kalır.
 Geçişi **basit avare ajanlar** sırayla yapar; yönetici (Opus) en sonda gözden geçirir.
 
-## Devam notu (2026-12-14) — yeni oturum buradan başlar
+## Devam notu (2026-12-15, gün sonu) — yeni oturum buradan başlar
 
-Çalışma düzeni (kullanıcı kararı, bu oturumda): avare işleri alt ajanlara (haiku/sonnet, medium)
-verilir; ajan **commit etmez**; yönetici (ana oturum) `fmt` + `clippy -D warnings` + `cargo test`
-(katman testi dahil) + `git diff` ile denetler ve **kullanıcı onayıyla** commit eder. Push yok.
-Alt ajan açmadan önce kullanıcıya sorulur (kullanıcı bu oturumda açıkça izin verdi: "yeni haikuya ver").
+Çalışma düzeni (kullanıcı kararı): avare işleri alt ajanlara (haiku/sonnet, medium) verilir; ajan
+**commit etmez**; yönetici (ana oturum) `fmt` + `clippy -D warnings` + `cargo test` + `git diff` ile
+denetler ve kullanıcı onayıyla commit eder. Push yok. Ekranda deneme: **fare/klavye doğrudan alınmaz**;
+`windows-ui-automation` becerisi (overlay + UIA / `PostMessage(WM_COMMAND, menü id)`) kullanılır.
 
-Yapıldı (commit sırası): W3b, W4a (c482003), W4b (172b7e3), W5a (be7621a), W5b (adad53d),
-W5c tablosu (64b2770), W6 = Unsaved sorusu + dosya seçici bağlama (ad9bfa3).
-Hiçbiri fareyle elle denenmedi; yönetici denemesi listeleri ilgili aşama satırlarında.
+**Slint'ten çıkış TAMAM (2026-12-15):** `pdftouch-app` silindi (7ba4f67), ikili adı `pdftouch` (6d06848),
+`layers.rs` `pdftouch-win/tests/`'te. Tam `Derle.bat` 2 dk 24 sn, exe 9,3 MB (Slint: 488 sn, 26,6 MB).
+Bugün de yapıldı: E.4–E.8 (Full Screen, Son dosyalar, Ctrl+G, koyu tema gövdesi + durum/bul çubuğu +
+Progress/Picture, dikey sekme listesi), W5b (`--live` screenshot/mouse/key/type_text + pencere konumu
+saklama, 64ccc18), diyalog hataları: `ask_unsaved` başka diyalogları siliyordu (d6c28e3), diyalogun X
+düğmesi Cancel sayılmıyordu → Settings kapanınca yeniden açılıyordu (6e44b7a).
+`vendor\pdfium.dll` (PDFium 7881, bblanchon/pdfium-binaries, kullanıcı izniyle indirildi) + `BUILD_LICENSES`
+konuldu (git dışı). Daha yeni sürüm var (chromium/8206) ama `pdfium-render 0.9.4` özelliği `pdfium_7881`'e bağlı;
+yükseltme ayrı iş (kitaplık sürümü + test).
 
-**ÖNCELİK (kullanıcı kararı 2026-12-15): Slint'ten çıkış.** Koyu tema eksikleri sonraya.
-Yapıldı: W5c E.4 Full Screen (43835ce), E.5 Son dosyalar (f2d6cc4), E.6 Ctrl+G (1db7383), E.7 koyu tema
-(sayfa alanı/şeritler 91ea302, durum+bul çubuğu 4c1d5b4, Progress+Picture: işlendi, ekranda denenmedi).
-Slint çıkış planı (sırayla; kullanıcı kararı 2026-12-15: öncelik Slint'e geçmek, bekleyenler arkada):
-1. ~~E.8 Sekme yeri~~ yapıldı (c879e4a; ekranda denenmedi).
-2. W5b eksikleri: screenshot/mouse/key/type_text (`live.rs`, `SendInput`) + pencere konumu saklama
-   (kullanıcı `pdftouch-settings` değişikliğini onayladı) → sonnet ajan (2026-12-15 başladı).
-3. W5c "Emin değilim" satırları (Find Next/Previous, Edit Mode, Continuous Scrolling, Select All ailesi,
-   sağ tık menüsü, araç çubuğu) + E.8 dikey sekme düzeni: kullanıcı elle dener, bulunan eksikler küçük
-   işler olarak haikuya.
-4. Slint'i kaldırma: `pdftouch-app` silinir, `layers.rs` tablosu + AGENTS.md + `Derle.bat` güncellenir,
-   Win32 exe varsayılan olur = **kullanıcı kararı**, hazır olunca sor.
-**YAPILDI (2026-12-15, çalışma ağacında, commit yok):** madde 4 uygulandı: `pdftouch-app` silindi, `layers.rs` `pdftouch-win/tests/`'e taşındı, `Derle.bat` `pdftouch-win`'i derliyor (`pdftouch.exe`; ikili adı 2026-12-15 pdftouch-w -> pdftouch).
-Sonra (arka sıra): koyu tema kalanları (Color seçici sistem diyaloğu, bul çubuğu onay kutucukları,
-anında boyanma), ekranda denenmemiş koyu tema parçaları.
+Sıradaki işler (öncelik sırasıyla):
+1. **Elle deneme (kullanıcı):** "Emin değilim" satırları (Find Next/Previous, Edit Mode, Continuous Scrolling,
+   Select All ailesi, sağ tık menüsü, araç çubuğu), dikey sekmeler (Settings > Tabs), konum kaydı, `--live` köprüsü,
+   diğer diyaloglar (artık açılmalı: About, Shortcuts, Print, Insert Pages…).
+2. **Diyalog konumu:** diyaloglar ekranın sol üstünde (0,0) açılıyor; ana pencerenin ortasına alınmalı (`dialog.rs` `show_one`, CreateWindowExW x,y).
+3. **Koyu tema:** menü çubuğu hâlâ açık (Win32 menüsü varsayılan açık; koyu için `uxtheme` sıra-numaralı
+   `SetPreferredAppMode` ya da owner-draw menü gerekir), bul çubuğu onay kutucukları, Color seçici (sistem
+   diyaloğu), tema değişince anında boyanma, Progress çubuğu rengi/kontrastı ekranda denenmedi.
+4. W5b TODO'ları: dialog/page_area hedefli screenshot, `page_pt` koordinatlı mouse, "kullanıcı fareyi kullanıyor" takibi.
+5. Tam `Derle.bat` + dağıtım klasörü (pdfium.dll ve lisanslar `vendor\`dan kopyalanır) yeniden koşulmalı.
 Bilinen risk: diyalog/MessageBox açıkken `WM_TIMER`/`WM_LIVE` işleniyor (`main.rs` `with_state`).
-Slint'i silmek ve `Derle.bat`'ı değiştirmek **kullanıcı kararı**: yapma, hazır olunca sor.
-Yeni ajan prompt kalıbı: `docs/avare.md` altındaki W3b prompt'u (klasör: `c:\Code\rust\pdftouch-`,
-`.worktrees\win` bu makinede yok; dal `win-gecis`).
+Yeni ajan prompt kalıbı: `docs/avare.md` altındaki W3b prompt'u (klasör: `c:\Code\rust\pdftouch-`; dal `win-gecis`).
 
 ## 0. Önce bunu oku — kurallar (zorunlu, istisnasız)
 
