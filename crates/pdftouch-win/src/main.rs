@@ -16,6 +16,7 @@ mod selection;
 mod statusbox;
 mod tabstrip;
 mod thumbstrip;
+mod virtualinput;
 
 use pagestack::{PageStack, Sheet};
 use pdftouch_ui::action::{Action, Chord, Key};
@@ -36,8 +37,8 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM}
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, CreateCompatibleBitmap,
     CreateCompatibleDC, CreateDIBSection, CreateSolidBrush, DIB_RGB_COLORS, DeleteDC, DeleteObject,
-    EndPaint, FillRect, FrameRect, HDC, InvalidateRect, LineTo, MoveToEx, PAINTSTRUCT, SRCCOPY,
-    SelectObject, StretchDIBits,
+    EndPaint, FillRect, FrameRect, HDC, InvalidateRect, LineTo, MONITOR_DEFAULTTONULL,
+    MonitorFromRect, MoveToEx, PAINTSTRUCT, SRCCOPY, SelectObject, StretchDIBits,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::EM_SETSEL;
@@ -3474,8 +3475,10 @@ fn restore_window_size(window: HWND, saved: WindowState, dpi: u32) -> bool {
     let (outer, client) = (size_of(outer), size_of(client));
     let frame = (outer.0 - client.0, outer.1 - client.1);
     let (width, height) = launch::outer_size(placed.client, frame);
-    let (x, y, flags) = match (placed.corner, work_area()) {
-        (true, Some(area)) => (area.left, area.top, SWP_NOZORDER | SWP_NOACTIVATE),
+    let origin = placed.origin.filter(|origin| on_a_screen(*origin, width));
+    let (x, y, flags) = match (placed.corner, work_area(), origin) {
+        (true, Some(area), _) => (area.left, area.top, SWP_NOZORDER | SWP_NOACTIVATE),
+        (false, _, Some((x, y))) => (x, y, SWP_NOZORDER | SWP_NOACTIVATE),
         _ => (0, 0, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE),
     };
     // SAFETY: window is live; SetWindowPos only moves and sizes it, and the null insert-after
@@ -3484,7 +3487,22 @@ fn restore_window_size(window: HWND, saved: WindowState, dpi: u32) -> bool {
     placed.maximized
 }
 
-/// Remember the window's size for the next run (a minimized window keeps the size it had).
+/// Whether the title bar of a window with its corner at `origin` and `outer_width` pixels wide
+/// would be on a screen that exists now (a monitor may have been taken away since).
+fn on_a_screen(origin: (i32, i32), outer_width: i32) -> bool {
+    let (left, top, right, bottom) = launch::title_probe(origin, outer_width);
+    let probe = RECT {
+        left,
+        top,
+        right,
+        bottom,
+    };
+    // SAFETY: MonitorFromRect only reads the rectangle given; with MONITOR_DEFAULTTONULL it
+    // answers null when the rectangle touches no monitor.
+    !unsafe { MonitorFromRect(&probe, MONITOR_DEFAULTTONULL) }.is_null()
+}
+
+/// Remember the window's size and place for the next run (a minimized window keeps the size it had).
 fn remember_window(window: HWND, state: &mut AppState) {
     // SAFETY: IsIconic and IsZoomed only read the state of the window handle they are given.
     if unsafe { IsIconic(window) } != 0 {
@@ -3496,6 +3514,12 @@ fn remember_window(window: HWND, state: &mut AppState) {
     let maximized = unsafe { IsZoomed(window) } != 0;
     let size = launch::stored_size(size_of(client), state.dpi);
     state.controller.keep_window(size, maximized);
+    // a maximized window's own corner is the screen's: the position of its last normal state stays
+    if !maximized && let Some(outer) = window_rect(window, false) {
+        state
+            .controller
+            .keep_window_position((outer.left, outer.top));
+    }
 }
 
 /// The window's outer or client rectangle, in pixels.

@@ -146,6 +146,9 @@ pub struct WindowState {
     pub height: f32,
     /// Whether the window was maximized.
     pub maximized: bool,
+    /// Where the window's top left corner was, in screen pixels; `None` when never stored (the
+    /// Slint program stores none). Older records have no position.
+    pub position: Option<(i32, i32)>,
 }
 
 impl WindowState {
@@ -153,11 +156,14 @@ impl WindowState {
     pub const MIN: (f32, f32) = (640.0, 420.0);
     /// The largest size believed; a stored size beyond it is a damaged one.
     pub const MAX: f32 = 20_000.0;
+    /// The furthest a stored position may be from the origin, in pixels; beyond it is damaged.
+    pub const MAX_POSITION: i32 = 100_000;
     /// The window before one was ever stored (Python `resize(1280, 860)`).
     pub const FIRST: Self = Self {
         width: 1280.0,
         height: 860.0,
         maximized: false,
+        position: None,
     };
 
     /// The same window no larger than `room` (the screen's work area, or a smaller screen
@@ -182,9 +188,17 @@ impl Store {
     /// The window as it was last closed; `None` when never stored or not believable.
     pub fn window(&self) -> Option<WindowState> {
         let list = self.list(Setting::Window);
-        let [width, height, maximized] = &list[..] else {
-            return None;
+        // an old record has three values; the position (x, y) is the fourth and fifth
+        let (width, height, maximized, place) = match &list[..] {
+            [width, height, maximized] => (width, height, maximized, None),
+            [width, height, maximized, x, y] => (width, height, maximized, Some((x, y))),
+            _ => return None,
         };
+        let position = place.and_then(|(x, y)| {
+            let (x, y) = (x.parse::<i32>().ok()?, y.parse::<i32>().ok()?);
+            let near = |value: i32| value.abs() <= WindowState::MAX_POSITION;
+            (near(x) && near(y)).then_some((x, y))
+        });
         let (width, height) = (width.parse::<f32>().ok()?, height.parse::<f32>().ok()?);
         let sane = |value: f32, least: f32| {
             value.is_finite() && value >= least && value <= WindowState::MAX
@@ -194,20 +208,23 @@ impl Store {
                 width,
                 height,
                 maximized: maximized == "true",
+                position,
             },
         )
     }
 
     /// Remember the window.
     pub fn put_window(&mut self, window: WindowState) {
-        self.put_list(
-            Setting::Window,
-            vec![
-                window.width.to_string(),
-                window.height.to_string(),
-                window.maximized.to_string(),
-            ],
-        );
+        let mut values = vec![
+            window.width.to_string(),
+            window.height.to_string(),
+            window.maximized.to_string(),
+        ];
+        if let Some((x, y)) = window.position {
+            values.push(x.to_string());
+            values.push(y.to_string());
+        }
+        self.put_list(Setting::Window, values);
     }
 }
 

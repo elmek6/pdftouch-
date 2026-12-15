@@ -116,6 +116,7 @@ fn a_window_size_that_cannot_be_right_is_not_believed() {
         width: 1200.0,
         height: 800.0,
         maximized: true,
+        position: None,
     };
     store.put_window(good);
     assert_eq!(store.window(), Some(good));
@@ -129,9 +130,39 @@ fn a_window_size_that_cannot_be_right_is_not_believed() {
             width,
             height,
             maximized: false,
+            position: None,
         });
         assert_eq!(store.window(), None, "{width} x {height}");
     }
+}
+
+#[test]
+fn a_window_position_is_stored_and_an_old_record_without_one_still_reads() {
+    let mut store = Store::in_memory();
+    let placed = WindowState {
+        width: 1200.0,
+        height: 800.0,
+        maximized: false,
+        position: Some((-1920, 40)),
+    };
+    store.put_window(placed);
+    assert_eq!(store.window(), Some(placed));
+    // an old three-value record
+    store.put_list(
+        Setting::Window,
+        vec!["900".to_owned(), "700".to_owned(), "true".to_owned()],
+    );
+    assert_eq!(store.window().map(|window| window.position), Some(None));
+    // a damaged position drops only the position
+    store.put_list(
+        Setting::Window,
+        ["900", "700", "false", "9999999", "1"]
+            .map(str::to_owned)
+            .to_vec(),
+    );
+    let read = store.window();
+    assert_eq!(read.map(|window| window.position), Some(None));
+    assert_eq!(read.map(|window| window.width), Some(900.0));
 }
 
 #[test]

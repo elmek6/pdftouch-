@@ -134,6 +134,7 @@ fn a_stored_window_is_cut_to_the_screen_it_opens_on() {
         width: 1920.0,
         height: 996.0,
         maximized: true,
+        position: None,
     };
     let fitted = stored.fit_into((1280.0, 680.0));
     assert_eq!(
@@ -149,6 +150,7 @@ fn a_stored_window_is_cut_to_the_screen_it_opens_on() {
         width: 900.0,
         height: 600.0,
         maximized: false,
+        position: None,
     };
     assert_eq!(small.fit_into((1920.0, 1040.0)), small);
     // the first window (nothing stored) is Python's size and is cut the same way: on a 1920 x

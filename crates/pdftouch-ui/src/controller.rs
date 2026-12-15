@@ -1438,13 +1438,27 @@ impl Controller {
                 maximized: true,
                 ..old
             },
-            _ => WindowState {
+            (_, old) => WindowState {
                 width: size.0,
                 height: size.1,
                 maximized,
+                // the place is kept apart (`keep_window_position`), so it survives this call
+                position: old.and_then(|old| old.position),
             },
         };
         self.shell.store_mut().put_window(window);
+    }
+
+    /// Write the window's top left corner (screen pixels) down, on top of what `keep_window`
+    /// stored. Without a stored window there is nothing to add it to.
+    pub fn keep_window_position(&mut self, position: (i32, i32)) {
+        if let Some(window) = self.shell.store().window() {
+            let window = WindowState {
+                position: Some(position),
+                ..window
+            };
+            self.shell.store_mut().put_window(window);
+        }
     }
 
     /// The title the window is to have, when it is not the one it has.

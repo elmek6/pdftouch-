@@ -25,6 +25,22 @@ pub struct Placement {
     pub corner: bool,
     /// Whether the window opens maximized.
     pub maximized: bool,
+    /// The stored top left corner of the window, in screen pixels (not yet checked against the
+    /// screens: see [`title_probe`]).
+    pub origin: Option<(i32, i32)>,
+}
+
+/// The patch of the title bar that must be on some screen for a stored position to be used:
+/// 64 x 32 pixels in the middle of the window's top edge. A monitor that has gone leaves the
+/// patch on no screen, and the stored position is then ignored.
+pub fn title_probe(origin: (i32, i32), outer_width: i32) -> (i32, i32, i32, i32) {
+    let middle = origin.0.saturating_add(outer_width / 2);
+    (
+        middle.saturating_sub(32),
+        origin.1,
+        middle.saturating_add(32),
+        origin.1.saturating_add(32),
+    )
 }
 
 /// The files the command line names: every argument after the program's own name, in order.
@@ -71,6 +87,7 @@ pub fn placement(saved: WindowState, work: Option<WorkArea>, dpi: u32) -> Placem
         client: (to_pixels(fitted.width, dpi), to_pixels(fitted.height, dpi)),
         corner,
         maximized: saved.maximized,
+        origin: saved.position,
     }
 }
 
@@ -127,6 +144,7 @@ mod tests {
             width: 3000.0,
             height: 2000.0,
             maximized: false,
+            position: None,
         };
         let placed = placement(saved, work(1920, 1040), 96);
         assert_eq!(placed.client, (1920, 1040));
@@ -143,6 +161,7 @@ mod tests {
             width: 800.0,
             height: 600.0,
             maximized: true,
+            position: None,
         };
         let placed = placement(saved, work(1920, 1040), 96);
         assert_eq!(placed.client, (800, 600));
@@ -156,10 +175,32 @@ mod tests {
             width: 1500.0,
             height: 900.0,
             maximized: false,
+            position: None,
         };
         let placed = placement(saved, None, 96);
         assert_eq!(placed.client, (1500, 900));
         assert!(!placed.corner);
+    }
+
+    #[test]
+    fn the_stored_position_goes_to_the_placement() {
+        let saved = WindowState {
+            width: 800.0,
+            height: 600.0,
+            maximized: false,
+            position: Some((-1500, 30)),
+        };
+        assert_eq!(
+            placement(saved, work(1920, 1040), 96).origin,
+            Some((-1500, 30))
+        );
+    }
+
+    #[test]
+    fn the_title_probe_is_in_the_middle_of_the_top_edge() {
+        assert_eq!(title_probe((100, 50), 800), (468, 50, 532, 82));
+        let far = title_probe((i32::MAX, i32::MAX), i32::MAX);
+        assert!(far.2 >= far.0 && far.3 >= far.1, "no overflow");
     }
 
     #[test]
