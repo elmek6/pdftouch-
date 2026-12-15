@@ -19,15 +19,17 @@ Hiçbiri fareyle elle denenmedi; yönetici denemesi listeleri ilgili aşama sat�
 **ÖNCELİK (kullanıcı kararı 2026-12-15): Slint'ten çıkış.** Koyu tema eksikleri sonraya.
 Yapıldı: W5c E.4 Full Screen (43835ce), E.5 Son dosyalar (f2d6cc4), E.6 Ctrl+G (1db7383), E.7 koyu tema
 (sayfa alanı/şeritler 91ea302, durum+bul çubuğu 4c1d5b4, Progress+Picture: işlendi, ekranda denenmedi).
-Slint çıkış planı (sırayla):
-1. E.8 Sekme yeri (dikey liste): büyük iş → sonnet ajan.
-2. W5b eksikleri: screenshot/mouse/key/type_text (`live.rs`, `SendInput`) → sonnet ajan. Pencere konumu
-   saklama: Store'da anahtar yok → `pdftouch-settings` değişikliği = kullanıcı kararı (sor).
+Slint çıkış planı (sırayla; kullanıcı kararı 2026-12-15: öncelik Slint'e geçmek, bekleyenler arkada):
+1. ~~E.8 Sekme yeri~~ yapıldı (c879e4a; ekranda denenmedi).
+2. W5b eksikleri: screenshot/mouse/key/type_text (`live.rs`, `SendInput`) + pencere konumu saklama
+   (kullanıcı `pdftouch-settings` değişikliğini onayladı) → sonnet ajan (2026-12-15 başladı).
 3. W5c "Emin değilim" satırları (Find Next/Previous, Edit Mode, Continuous Scrolling, Select All ailesi,
-   sağ tık menüsü, araç çubuğu): kullanıcı elle dener, bulunan eksikler küçük işler olarak haikuya.
+   sağ tık menüsü, araç çubuğu) + E.8 dikey sekme düzeni: kullanıcı elle dener, bulunan eksikler küçük
+   işler olarak haikuya.
 4. Slint'i kaldırma: `pdftouch-app` silinir, `layers.rs` tablosu + AGENTS.md + `Derle.bat` güncellenir,
    Win32 exe varsayılan olur = **kullanıcı kararı**, hazır olunca sor.
-Sonra (öncelik düşük): koyu tema kalanları (Color seçici sistem diyaloğu, onay kutucukları, anında boyanma).
+Sonra (arka sıra): koyu tema kalanları (Color seçici sistem diyaloğu, bul çubuğu onay kutucukları,
+anında boyanma), ekranda denenmemiş koyu tema parçaları.
 Bilinen risk: diyalog/MessageBox açıkken `WM_TIMER`/`WM_LIVE` işleniyor (`main.rs` `with_state`).
 Slint'i silmek ve `Derle.bat`'ı değiştirmek **kullanıcı kararı**: yapma, hazır olunca sor.
 Yeni ajan prompt kalıbı: `docs/avare.md` altındaki W3b prompt'u (klasör: `c:\Code\rust\pdftouch-`,
