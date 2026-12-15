@@ -392,7 +392,11 @@ unsafe extern "system" fn dialog_proc(
                     {
                         if let Some(field) = state.form.field_at(control.field) {
                             if field.kind == FormKind::Picture {
-                                draw_picture(draw.hDC, draw.rcItem, field.picture.as_ref());
+                                let ground = state
+                                    .dark
+                                    .as_ref()
+                                    .map_or(LIGHT_PICTURE_GROUND, |dark| dark.colours().picture);
+                                draw_picture(draw.hDC, draw.rcItem, field.picture.as_ref(), ground);
                             } else if field.kind == FormKind::Color {
                                 let rect = draw.rcItem;
                                 let rgb = dialogkinds::rgb_to_colorref(field.color);
@@ -1470,6 +1474,9 @@ fn build_controls(
                             0,
                         );
                     }
+                    if let Some(colours) = state.dark.as_ref().map(darkmode::Brushes::colours) {
+                        darkmode::paint_progress(control, colours);
+                    }
                     state.controls.push(Control {
                         field: placement.field,
                         option: None,
@@ -1582,10 +1589,15 @@ fn form_close(form: &Form) -> bool {
     form.close
 }
 
+/// The ground of a picture preview without a picture in the light look (COLORREF).
+const LIGHT_PICTURE_GROUND: u32 = 0x00f0_f0f0;
+
+/// Draws a picture preview. `ground` fills the area when there is no picture yet.
 fn draw_picture(
     hdc: HDC,
     rect: windows_sys::Win32::Foundation::RECT,
     picture: Option<&pdftouch_ui::dialogform::Picture>,
+    ground: u32,
 ) {
     let width = rect.right.saturating_sub(rect.left).max(1);
     let height = rect.bottom.saturating_sub(rect.top).max(1);
@@ -1663,7 +1675,7 @@ fn draw_picture(
         }
     } else {
         // SAFETY: CreateSolidBrush returns a caller-owned brush.
-        let brush = unsafe { windows_sys::Win32::Graphics::Gdi::CreateSolidBrush(0x00f0f0f0) };
+        let brush = unsafe { windows_sys::Win32::Graphics::Gdi::CreateSolidBrush(ground) };
         if !brush.is_null() {
             // SAFETY: memory DC and brush are live for this fill.
             unsafe {

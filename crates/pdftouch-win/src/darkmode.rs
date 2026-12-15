@@ -101,7 +101,15 @@ pub struct Colours {
     pub input: u32,
     /// The background of drop-down lists.
     pub menu: u32,
+    /// The ground of a picture preview (the page area colour).
+    pub picture: u32,
+    /// The filled part of a progress bar (the selection colour).
+    pub bar: u32,
 }
+
+/// Progress bar messages of the common controls (`PBM_SETBKCOLOR`, `PBM_SETBARCOLOR`).
+const PBM_SETBKCOLOR: u32 = 0x2001;
+const PBM_SETBARCOLOR: u32 = 0x0409;
 
 /// Converts an RGB colour to the COLORREF number Win32 takes.
 pub fn colorref(colour: Rgb) -> u32 {
@@ -115,6 +123,8 @@ pub fn colours(theme: &Theme) -> Option<Colours> {
         text: colorref(theme.colors.text),
         input: colorref(theme.colors.input),
         menu: colorref(theme.colors.menu),
+        picture: colorref(theme.colors.page_area),
+        bar: colorref(theme.colors.selected),
     })
 }
 
@@ -179,6 +189,11 @@ impl Brushes {
         brush as LRESULT
     }
 
+    /// The colours these brushes were made from.
+    pub fn colours(&self) -> Colours {
+        self.colours
+    }
+
     /// Paints the background of a dialog (`WM_ERASEBKGND`) in the window colour.
     pub fn erase(&self, window: HWND, hdc: HDC) {
         let mut rect = RECT {
@@ -209,6 +224,21 @@ impl Drop for Brushes {
                 unsafe { DeleteObject(brush) };
             }
         }
+    }
+}
+
+/// Colours a progress bar in the dark look: the track takes the text box colour, the filled part
+/// the selection colour. The Explorer visual style ignores these colours, so it is switched off
+/// for the control first.
+pub fn paint_progress(control: HWND, colours: Colours) {
+    // An empty theme name removes the visual style from the control.
+    let empty: Vec<u16> = vec![0];
+    // SAFETY: control is a live progress bar; the empty NUL-terminated name lives for the call.
+    let _ = unsafe { SetWindowTheme(control, empty.as_ptr(), empty.as_ptr()) };
+    // SAFETY: control is live; the two colours are plain COLORREF values, not pointers.
+    unsafe {
+        SendMessageW(control, PBM_SETBKCOLOR, 0, colours.input as LPARAM);
+        SendMessageW(control, PBM_SETBARCOLOR, 0, colours.bar as LPARAM);
     }
 }
 
@@ -245,7 +275,8 @@ mod tests {
 
     #[test]
     fn dark_theme_gives_colorrefs_in_bgr_order() {
-        let colours = colours(&ThemeKind::Dark.theme());
+        let dark = ThemeKind::Dark.theme();
+        let colours = colours(&dark);
         assert_eq!(
             colours,
             Some(Colours {
@@ -253,6 +284,8 @@ mod tests {
                 text: 0xe6e6e6,
                 input: 0x1e1e1e,
                 menu: 0x333333,
+                picture: colorref(dark.colors.page_area),
+                bar: colorref(dark.colors.selected),
             })
         );
         assert_eq!(colorref(Rgb::hex(0x4cc2ff)), 0xffc24c);

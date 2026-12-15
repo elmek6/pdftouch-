@@ -16,15 +16,18 @@ Yapıldı (commit sırası): W3b, W4a (c482003), W4b (172b7e3), W5a (be7621a), W
 W5c tablosu (64b2770), W6 = Unsaved sorusu + dosya seçici bağlama (ad9bfa3).
 Hiçbiri fareyle elle denenmedi; yönetici denemesi listeleri ilgili aşama satırlarında.
 
-Sıradaki iş (kullanıcı sırayı seçer): W5c "Eksikler" listesinden yapılanlar: E.4 Full Screen (43835ce),
-E.5 Son dosyalar (f2d6cc4), E.6 Ctrl+G (1db7383), E.7 koyu tema gövdesi kısmen (91ea302: sayfa alanı, sekme
-ve küçük resim şeridi; sonra durum çubuğu + bul çubuğu; ekranda denenmedi: durum çubuğu yazı rengi, bul çubuğu onay kutucukları sistem renginde, tema değişince anında boyanma; kalan: Picture/Color/Progress diyalogları).
-Kalanlar:
-1. E.8 Sekme yeri (dikey liste): büyük iş (yerleşim + çizim + fare); kullanıcı kararı: **sonnet ajana verilecek**.
-2. W5b eksikleri: screenshot/mouse/key/type_text (`live.rs`, "Unavailable"; `SendInput` gerekir), pencere konumu
-   saklanmıyor (Store'da anahtar yok → `pdftouch-settings` değişikliği = kullanıcı kararı).
+**ÖNCELİK (kullanıcı kararı 2026-12-15): Slint'ten çıkış.** Koyu tema eksikleri sonraya.
+Yapıldı: W5c E.4 Full Screen (43835ce), E.5 Son dosyalar (f2d6cc4), E.6 Ctrl+G (1db7383), E.7 koyu tema
+(sayfa alanı/şeritler 91ea302, durum+bul çubuğu 4c1d5b4, Progress+Picture: işlendi, ekranda denenmedi).
+Slint çıkış planı (sırayla):
+1. E.8 Sekme yeri (dikey liste): büyük iş → sonnet ajan.
+2. W5b eksikleri: screenshot/mouse/key/type_text (`live.rs`, `SendInput`) → sonnet ajan. Pencere konumu
+   saklama: Store'da anahtar yok → `pdftouch-settings` değişikliği = kullanıcı kararı (sor).
 3. W5c "Emin değilim" satırları (Find Next/Previous, Edit Mode, Continuous Scrolling, Select All ailesi,
-   sağ tık menüsü, araç çubuğu) kod okunarak değil çalıştırılarak doğrulanmalı.
+   sağ tık menüsü, araç çubuğu): kullanıcı elle dener, bulunan eksikler küçük işler olarak haikuya.
+4. Slint'i kaldırma: `pdftouch-app` silinir, `layers.rs` tablosu + AGENTS.md + `Derle.bat` güncellenir,
+   Win32 exe varsayılan olur = **kullanıcı kararı**, hazır olunca sor.
+Sonra (öncelik düşük): koyu tema kalanları (Color seçici sistem diyaloğu, onay kutucukları, anında boyanma).
 Bilinen risk: diyalog/MessageBox açıkken `WM_TIMER`/`WM_LIVE` işleniyor (`main.rs` `with_state`).
 Slint'i silmek ve `Derle.bat`'ı değiştirmek **kullanıcı kararı**: yapma, hazır olunca sor.
 Yeni ajan prompt kalıbı: `docs/avare.md` altındaki W3b prompt'u (klasör: `c:\Code\rust\pdftouch-`,
