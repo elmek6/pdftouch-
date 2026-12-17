@@ -36,6 +36,22 @@ pub enum PageEvent {
     Zoom(f32),
 }
 
+impl PageEvent {
+    /// The event as the shared pointer logic knows it (`None` for the wheel, which zooms).
+    pub fn shared(self) -> Option<pdftouch_ui::gesture::PageEvent> {
+        use pdftouch_ui::gesture::PageEvent as Shared;
+        Some(match self {
+            Self::Hover => Shared::Hover,
+            Self::Leave => Shared::Leave,
+            Self::Press => Shared::Press,
+            Self::Release => Shared::Release,
+            Self::Secondary => Shared::Secondary,
+            Self::Double => Shared::Double,
+            Self::Zoom(_) => return None,
+        })
+    }
+}
+
 /// A page event with where it happened (page pixels, top-left origin).
 #[derive(Debug, Clone, Copy)]
 pub struct PageMessage {

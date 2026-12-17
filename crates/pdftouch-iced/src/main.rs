@@ -1,39 +1,70 @@
-//! The iced front end of PDF Touch+ (steps I2-I3 of the iced migration): a window with the menu
-//! bar of `pdftouch_ui::menu`, File > Open, and the page view: all pages in one scrolling strip,
-//! zoom, and object hover / selection / move over a canvas.
+//! The iced front end of PDF Touch+ (steps I2-I4 of the iced migration): the menu bar of
+//! `pdftouch_ui::menu`, the strip of document tabs, the toolbars, the page view, the thumbnail
+//! and property panels, the search box and the status bar. The window only draws what
+//! `pdftouch_ui` decides; its layout follows the Slint window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod filedialog;
+mod icons;
+mod look;
+mod menu;
 mod page_view;
 mod pages;
+mod panels;
+mod snapshot;
+mod status;
+mod tabs;
+mod toolbar;
 
 use std::path::PathBuf;
+use std::time::Duration;
 
-use iced::widget::{Space, button, column, container, row, scrollable, stack, text};
-use iced::{Element, Length, Size, Subscription, Task, Theme, event, keyboard};
-use pdftouch_ui::action::Action;
+use iced::widget::{column, container, row, scrollable, stack};
+use iced::{Element, Length, Size, Subscription, Task, Theme, event, keyboard, widget};
+use pdftouch_ui::action::{Action, Key};
 use pdftouch_ui::controller::{Controller, Effect};
-use pdftouch_ui::gesture::{Cursor, Gesture, PageFrame, Pointer};
+use pdftouch_ui::gesture::{Cursor, Gesture, PageFrame, PageInput, Pointer};
+use pdftouch_ui::keymap::{self, Pressed};
 use pdftouch_ui::marks::{self, Mark, MarkKind};
-use pdftouch_ui::menu::{Entry, Menu};
-use pdftouch_ui::shell::Tool;
+use pdftouch_ui::menu::Submenu;
 use pdftouch_ui::store::Store;
 use pdftouch_ui::theme::ThemeKind;
-use pdftouch_ui::view::{self, Fit, Modifiers, Point};
+use pdftouch_ui::view::{self, Fit, Modifiers};
 
+use icons::Icons;
+use menu::MenuState;
 use page_view::{PageEvent, PageMessage};
 use pages::Pages;
+use panels::Panels;
+use snapshot::Snapshot;
+use toolbar::{FindBox, FindSwitch};
 
-/// The height of the menu bar and of the status bar, for the first size guess of the page area.
-const CHROME: f32 = 70.0;
+/// The search box.
+const FIND_ID: widget::Id = widget::Id::new("find");
+/// The page box of the status bar.
+const PAGE_BOX_ID: widget::Id = widget::Id::new("page-box");
+/// The box of the property row being typed in.
+const PROP_EDIT_ID: widget::Id = widget::Id::new("prop-edit");
 
 /// What the window can be told.
 #[derive(Debug, Clone)]
 enum Message {
     /// A menu title was pressed: open (or close) that menu.
     ToggleMenu(usize),
-    /// A menu line was pressed.
+    /// The pointer came over a menu title: another menu opens when one is open.
+    HoverMenu(usize),
+    /// Something outside the menu was pressed.
+    CloseMenu,
+    /// A submenu line was pointed at (`None`: another line, so it closes).
+    OpenSub(Option<Submenu>),
+    /// A command: from a menu, a toolbar button or a key.
     Perform(Action),
+    /// A recent file was picked.
+    OpenRecent(usize),
+    /// A document was picked (its tab or the Window menu).
+    SwitchDoc(usize),
+    /// The close button of a tab.
+    CloseTab(usize),
     /// The page strip was scrolled.
     Scrolled(scrollable::Viewport),
     /// The window got another size.
@@ -42,20 +73,53 @@ enum Message {
     Modifiers(keyboard::Modifiers),
     /// The mouse did something on a page.
     Page(PageMessage),
-    /// Escape.
-    Escape,
+    /// A key that may be a shortcut.
+    Key(Pressed),
     /// An arrow key (direction on each axis) with Shift held or not.
     Arrow(f64, f64, bool),
+    /// Escape.
+    Escape,
+    /// The search text changed.
+    FindText(String),
+    /// Enter in the search box.
+    FindSubmit,
+    /// One of the search box's switches.
+    FindSwitch(FindSwitch),
+    /// The page box changed.
+    PageBox(String),
+    /// Enter in the page box.
+    PageSubmit,
+    /// An entry of the zoom list.
+    ZoomPicked(String),
+    /// A thumbnail was clicked.
+    ThumbPicked(usize),
+    /// The thumbnail strip was scrolled.
+    ThumbScrolled(scrollable::Viewport),
+    /// A line of the property list was clicked.
+    PropClicked(usize),
+    /// A line of the property list was double clicked.
+    PropDouble(usize),
+    /// A choice of a property drop-down was picked.
+    PropChoice(usize),
+    /// Something was typed in the property row being edited.
+    PropText(String),
+    /// Enter in the property row being edited.
+    PropFinished,
+    /// Time to draw more thumbnails.
+    Tick,
 }
 
 /// The window's state.
 struct App {
     ctl: Controller,
-    /// The open menu, by its place in the bar.
-    open_menu: Option<usize>,
-    theme: ThemeKind,
+    menu: MenuState,
+    snapshot: Snapshot,
+    icons: Icons,
+    /// The window's size.
+    window: Size,
     /// The page strip: layout, pictures.
     pages: Pages,
+    panels: Panels,
     /// What the mouse is doing with the page.
     pointer: Pointer,
     modifiers: Modifiers,
@@ -67,38 +131,97 @@ struct App {
     coord: String,
     /// What is painted over the current page.
     marks: Vec<Mark>,
+    /// The page box is being typed in.
+    page_typing: bool,
+    /// A Tick is on its way.
+    tick_waiting: bool,
+    /// The window fills the screen.
+    full_screen: bool,
 }
+
+/// The first size of the window.
+const WINDOW: Size = Size::new(1100.0, 800.0);
 
 impl App {
     fn new(files: Vec<PathBuf>) -> (Self, Task<Message>) {
         let mut ctl = Controller::new(Store::open());
         ctl.open_files(files);
+        let snapshot = Snapshot::take(&mut ctl, false);
         let mut app = Self {
             ctl,
-            open_menu: None,
-            theme: ThemeKind::Light,
-            pages: Pages::new(Size::new(WINDOW.0, WINDOW.1 - CHROME)),
+            menu: MenuState::default(),
+            snapshot,
+            icons: Icons::default(),
+            window: WINDOW,
+            pages: Pages::new(WINDOW),
+            panels: Panels::new(WINDOW.height),
             pointer: Pointer::new(),
             modifiers: Modifiers::default(),
             cursor: None,
             fit: None,
             coord: String::new(),
             marks: Vec::new(),
+            page_typing: false,
+            tick_waiting: false,
+            full_screen: false,
         };
         let task = app.sync();
         (app, task)
     }
 
+    /// The room the page strip has: the window less the bars and the panels.
+    fn page_area(&self) -> Size {
+        let snapshot = &self.snapshot;
+        let mut width = self.window.width;
+        let mut height = self.window.height - menu::BAR_HEIGHT - status::HEIGHT;
+        height -= toolbar::ROW_HEIGHT * if snapshot.edit { 2.0 } else { 1.0 };
+        if !snapshot.tabs.is_empty() {
+            if snapshot.tabs_vertical {
+                width -= tabs::LIST_WIDTH;
+            } else {
+                height -= tabs::HEIGHT;
+            }
+        }
+        if self.props_shown() {
+            width -= panels::PROPS_WIDTH;
+        }
+        if self.thumbs_shown() {
+            width -= panels::THUMBS_WIDTH;
+        }
+        Size::new(width, height)
+    }
+
+    fn props_shown(&self) -> bool {
+        self.snapshot.has_doc && self.snapshot.props && self.snapshot.edit
+    }
+
+    fn thumbs_shown(&self) -> bool {
+        self.snapshot.has_doc && self.snapshot.thumbs
+    }
+
     /// Carry out what the controller asked of the window.
-    fn carry_out(&mut self) {
+    fn carry_out(&mut self) -> Vec<Task<Message>> {
+        let mut tasks = Vec::new();
         for effect in self.ctl.take_effects() {
             match effect {
                 Effect::Fit(fit) => self.fit = Some(fit),
                 Effect::CancelPointer => self.pointer.cancel(),
-                // TODO(I4+): full screen, closing the window, icons
-                _ => {}
+                Effect::CloseWindow => tasks.push(iced::exit()),
+                Effect::ToggleFullScreen => {
+                    self.full_screen = !self.full_screen;
+                    let mode = if self.full_screen {
+                        iced::window::Mode::Fullscreen
+                    } else {
+                        iced::window::Mode::Windowed
+                    };
+                    tasks.push(
+                        iced::window::latest().and_then(move |id| iced::window::set_mode(id, mode)),
+                    );
+                }
+                Effect::ThemeChanged => {}
             }
         }
+        tasks
     }
 
     /// A Fit command waits for the size of the page area.
@@ -120,22 +243,61 @@ impl App {
         }
     }
 
-    /// Write the page view again from what the controller says now.
+    /// Write the window again from what the controller says now.
     fn sync(&mut self) -> Task<Message> {
-        self.carry_out();
+        let mut tasks = self.carry_out();
+        // dialogs have no form in this window yet (step I5): say so rather than wait for them
+        if self.ctl.dialog.take().is_some() {
+            self.ctl
+                .shell
+                .say("This dialog is not in the iced window yet.");
+        }
+        self.snapshot = Snapshot::take(&mut self.ctl, self.page_typing);
+        let area = self.page_area();
+        self.pages.set_area(area);
+        self.panels.set_height(area.height);
         self.fit_page();
         let goto = self.pages.lay_out(&mut self.ctl, &mut self.pointer);
         self.overlay();
-        match goto {
-            Some(y) => iced::widget::operation::scroll_to(
+        if let Some(y) = goto {
+            tasks.push(widget::operation::scroll_to(
                 pages::scroll_id(),
                 scrollable::AbsoluteOffset {
                     x: None,
                     y: Some(y),
                 },
-            ),
-            None => Task::none(),
+            ));
         }
+        if let Some(y) = self.panels.thumbnails(&mut self.ctl) {
+            tasks.push(widget::operation::scroll_to(
+                panels::thumbs_id(),
+                scrollable::AbsoluteOffset {
+                    x: None,
+                    y: Some(y),
+                },
+            ));
+        }
+        self.panels.properties(&mut self.ctl);
+        if self.panels.owed && !self.tick_waiting {
+            self.tick_waiting = true;
+            tasks.push(Task::perform(
+                async { std::thread::sleep(Duration::from_millis(30)) },
+                |()| Message::Tick,
+            ));
+        }
+        if std::mem::take(&mut self.ctl.focus_find) {
+            if let Some(seed) = self.ctl.find_seed.take() {
+                self.ctl.find_text = seed;
+                self.ctl.submit_find(false);
+                self.snapshot = Snapshot::take(&mut self.ctl, self.page_typing);
+            }
+            tasks.push(widget::operation::focus(FIND_ID));
+        }
+        if std::mem::take(&mut self.ctl.focus_page_box) {
+            self.page_typing = false;
+            tasks.push(widget::operation::focus(PAGE_BOX_ID));
+        }
+        Task::batch(tasks)
     }
 
     /// What lies over the current page: hover, selection, handles, ghost.
@@ -154,119 +316,44 @@ impl App {
         self.pages.keep_ghost(&mut self.ctl, ghost);
     }
 
-    /// The mouse did something on `page`; true when the strip must be laid out again.
-    /// This is `pointer_event` of the Slint window, for the same gestures.
-    fn pointer_event(&mut self, page: usize, event: PageEvent, at: Point) -> bool {
-        let shell = &mut self.ctl.shell;
-        let pointer = &mut self.pointer;
-        let modifiers = self.modifiers;
-        // a page that is not the current one only takes the pointer when nothing is going on: a
-        // click on it makes it the current one, and the click goes on there
-        if let Some(current) = shell.current().map(|open| open.page)
-            && page != current
-        {
-            let starts = matches!(
-                event,
-                PageEvent::Press | PageEvent::Secondary | PageEvent::Double
-            );
-            if !starts || pointer.gesture != Gesture::Idle {
-                if pointer.gesture == Gesture::Idle {
-                    pointer.leave();
-                    self.cursor = None;
-                }
-                return false;
-            }
-            shell.go_page(page);
-            pointer.cancel();
-            pointer.leave();
-            self.pages.seen_page = Some(page);
-        }
-        let Some(frame) = PageFrame::of(shell) else {
-            return false;
-        };
-        let editable = frame.facts.editable;
-        let selecting = frame.tool == Tool::Select;
-        if !editable {
-            pointer.cancel();
-        }
-        match event {
-            PageEvent::Leave => {
-                pointer.leave();
-                self.coord.clear();
-                false
-            }
-            PageEvent::Hover => {
-                self.coord = view::to_page(frame.view, at)
-                    .map_or_else(String::new, |(x, y)| format!("x: {x:.1}   y: {y:.1} pt"));
-                let shape = if pointer.gesture == Gesture::Idle {
-                    let active = pointer.hover_wanted(&frame);
-                    pointer.hover_at(&frame, at, active)
-                } else {
-                    pointer.drag_to(at)
-                };
-                self.cursor = match (editable, selecting) {
-                    (false, _) => None,
-                    (true, false) => Some(Cursor::Crosshair),
-                    (true, true) => shape,
-                };
-                false
-            }
-            PageEvent::Press if editable => {
-                if selecting {
-                    pointer.press(shell, &frame, at, modifiers);
-                } else {
-                    pointer.draw_start(&frame, at);
-                }
-                true
-            }
-            PageEvent::Release if editable => {
-                if selecting {
-                    pointer.release(shell, &frame, modifiers);
-                } else {
-                    let drawn = matches!(pointer.gesture, Gesture::Draw { to: Some(_), .. });
-                    pointer.release(shell, &frame, Modifiers::default());
-                    if !drawn {
-                        Pointer::tool_click(shell, &frame, at);
-                    }
-                }
-                true
-            }
-            PageEvent::Secondary if editable && selecting => {
-                Pointer::secondary_click(shell, &frame, at);
-                true
-            }
-            PageEvent::Double if editable && selecting => {
-                Pointer::double_click(shell, &frame);
-                true
-            }
-            PageEvent::Zoom(notches) => {
-                let notches = f64::from(notches).clamp(-4.0, 4.0);
-                Pointer::zoom_by(shell, 1.1_f64.powf(notches));
-                true
-            }
-            _ => false,
-        }
+    /// Carry out a command and write the window again.
+    fn perform(&mut self, action: Action) -> Task<Message> {
+        self.menu = MenuState::default();
+        self.ctl.perform(action);
+        self.page_typing = false;
+        self.sync()
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::ToggleMenu(index) => {
-                self.open_menu = if self.open_menu == Some(index) {
+                self.menu.open = if self.menu.open == Some(index) {
                     None
                 } else {
                     Some(index)
                 };
+                self.menu.sub = None;
             }
-            Message::Perform(action) => {
-                self.open_menu = None;
-                match action {
-                    Action::Theme(kind) => self.theme = kind,
-                    // TODO(I4+): dialogs (`open_wanted_dialogs`) have no form yet
-                    _ => {
-                        self.ctl.perform(action);
-                        return self.sync();
-                    }
+            Message::HoverMenu(index) => {
+                if self.menu.open.is_some() && self.menu.open != Some(index) {
+                    self.menu = MenuState {
+                        open: Some(index),
+                        sub: None,
+                    };
                 }
+            }
+            Message::CloseMenu => self.menu = MenuState::default(),
+            Message::OpenSub(sub) => self.menu.sub = sub,
+            Message::Perform(action) => return self.perform(action),
+            Message::OpenRecent(index) => return self.perform(Action::OpenRecent(index)),
+            Message::SwitchDoc(index) => {
+                self.menu = MenuState::default();
+                self.ctl.shell.switch_to(index);
+                return self.sync();
+            }
+            Message::CloseTab(index) => {
+                self.ctl.close_tab(index);
+                return self.sync();
             }
             Message::Scrolled(viewport) => {
                 self.pages.scrolled(&viewport);
@@ -286,7 +373,10 @@ impl App {
                 }
                 return self.sync();
             }
-            Message::Resized(size) => self.pages.window_resized(size, CHROME),
+            Message::Resized(size) => {
+                self.window = size;
+                return self.sync();
+            }
             Message::Modifiers(keys) => {
                 self.modifiers = Modifiers {
                     shift: keys.shift(),
@@ -296,13 +386,45 @@ impl App {
                 self.overlay();
             }
             Message::Page(PageMessage { page, event, at }) => {
-                let relayout = self.pointer_event(page, event, at);
-                if relayout {
+                if let PageEvent::Zoom(notches) = event {
+                    let notches = f64::from(notches).clamp(-4.0, 4.0);
+                    Pointer::zoom_by(&mut self.ctl.shell, 1.1_f64.powf(notches));
+                    return self.sync();
+                }
+                let Some(event) = event.shared() else {
+                    return Task::none();
+                };
+                let input = PageInput {
+                    page: Some(page),
+                    event,
+                    at,
+                    modifiers: self.modifiers,
+                };
+                let outcome = self.pointer.page_event(
+                    &mut self.ctl.shell,
+                    &mut self.cursor,
+                    &mut self.coord,
+                    input,
+                );
+                if let Some(page) = outcome.switched {
+                    self.pages.seen_page = Some(page);
+                }
+                // TODO(I6): the right-click menu (`outcome.menu`)
+                if outcome.changed {
                     return self.sync();
                 }
                 self.overlay();
             }
+            Message::Key(press) => {
+                let found = keymap::actions_for(press)
+                    .into_iter()
+                    .find(|action| self.ctl.shortcut_wanted(*action, false));
+                if let Some(action) = found {
+                    return self.perform(action);
+                }
+            }
             Message::Escape => {
+                self.menu = MenuState::default();
                 self.pointer.cancel();
                 self.overlay();
             }
@@ -311,6 +433,72 @@ impl App {
                     Pointer::nudge(&mut self.ctl.shell, &frame, (dx, dy), shift, false);
                     return self.sync();
                 }
+            }
+            Message::FindText(text) => self.ctl.find_text = text,
+            Message::FindSubmit => {
+                self.ctl.submit_find(false);
+                return self.sync();
+            }
+            Message::FindSwitch(which) => {
+                let options = &mut self.ctl.find_options;
+                match which {
+                    FindSwitch::Regex => options.regex = !options.regex,
+                    FindSwitch::Case => options.match_case = !options.match_case,
+                    FindSwitch::Word => options.whole_word = !options.whole_word,
+                }
+                if !self.ctl.find_text.trim().is_empty() {
+                    self.ctl.submit_find(false);
+                }
+                return self.sync();
+            }
+            Message::PageBox(text) => {
+                self.ctl.page_box = text;
+                self.page_typing = true;
+                self.snapshot.page_box = self.ctl.page_box.clone();
+            }
+            Message::PageSubmit => {
+                self.ctl.submit_page_box();
+                self.page_typing = false;
+                return self.sync();
+            }
+            Message::ZoomPicked(text) => {
+                if let Some(fit) = self.ctl.submit_zoom_box(&text) {
+                    self.fit = Some(fit);
+                }
+                return self.sync();
+            }
+            Message::ThumbPicked(page) => {
+                self.ctl.shell.go_page(page);
+                return self.sync();
+            }
+            Message::ThumbScrolled(viewport) => {
+                self.panels.scrolled(&viewport);
+                return self.sync();
+            }
+            Message::PropClicked(line) => {
+                self.panels.prop_clicked(&mut self.ctl, line);
+            }
+            Message::PropDouble(line) => {
+                let typing = self.panels.prop_double(&mut self.ctl, line);
+                let task = self.sync();
+                return if typing {
+                    Task::batch([task, widget::operation::focus(PROP_EDIT_ID)])
+                } else {
+                    task
+                };
+            }
+            Message::PropChoice(at) => {
+                self.panels.prop_choice(&mut self.ctl, at);
+                return self.sync();
+            }
+            Message::PropText(text) => self.panels.edit_text = text,
+            Message::PropFinished => {
+                self.panels.prop_finished(&mut self.ctl, false);
+                return self.sync();
+            }
+            Message::Tick => {
+                self.tick_waiting = false;
+                return self.sync();
             }
         }
         Task::none()
@@ -326,21 +514,22 @@ impl App {
                 iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
                     use keyboard::key::Named;
                     let shift = modifiers.shift();
+                    let plain = !modifiers.control() && !modifiers.alt();
                     match key.as_ref() {
                         keyboard::Key::Named(Named::Escape) => Some(Message::Escape),
-                        keyboard::Key::Named(Named::ArrowLeft) => {
+                        keyboard::Key::Named(Named::ArrowLeft) if plain => {
                             Some(Message::Arrow(-1.0, 0.0, shift))
                         }
-                        keyboard::Key::Named(Named::ArrowRight) => {
+                        keyboard::Key::Named(Named::ArrowRight) if plain => {
                             Some(Message::Arrow(1.0, 0.0, shift))
                         }
-                        keyboard::Key::Named(Named::ArrowUp) => {
+                        keyboard::Key::Named(Named::ArrowUp) if plain => {
                             Some(Message::Arrow(0.0, -1.0, shift))
                         }
-                        keyboard::Key::Named(Named::ArrowDown) => {
+                        keyboard::Key::Named(Named::ArrowDown) if plain => {
                             Some(Message::Arrow(0.0, 1.0, shift))
                         }
-                        _ => None,
+                        other => pressed(other, modifiers).map(Message::Key),
                     }
                 }
                 _ => None,
@@ -350,91 +539,127 @@ impl App {
     }
 
     fn view(&self) -> Element<'_, Message> {
-        let bar = row(Menu::ALL.iter().enumerate().map(|(index, menu)| {
-            button(text(menu.label()))
-                .style(button::text)
-                .on_press(Message::ToggleMenu(index))
-                .into()
-        }));
+        let palette = self.ctl.theme.colors;
+        let kind = self.ctl.theme.kind;
+        let lift = palette.icon_lift;
+        let snapshot = &self.snapshot;
 
         let page = self.pages.view(
             &self.marks,
             self.cursor,
             self.modifiers.ctrl,
-            self.theme == ThemeKind::Dark,
+            kind == ThemeKind::Dark,
             Message::Scrolled,
             Message::Page,
         );
+        let mut body = row![];
+        if self.props_shown() {
+            body = body.push(self.panels.props_view(palette));
+        }
+        body = body.push(page);
+        if self.thumbs_shown() {
+            body = body.push(self.panels.thumbs_view(palette));
+        }
 
-        let status = text(format!(
-            "Ready ✅ 📄  {}   {}",
-            self.ctl.shell.status(),
-            self.coord
+        let find = FindBox {
+            text: &self.ctl.find_text,
+            options: [
+                self.ctl.find_options.regex,
+                self.ctl.find_options.match_case,
+                self.ctl.find_options.whole_word,
+            ],
+        };
+        let mut main = column![menu::bar(self.menu, palette)];
+        let listed = !snapshot.tabs.is_empty();
+        if listed && !snapshot.tabs_vertical {
+            main = main.push(tabs::strip(
+                snapshot,
+                self.window.width,
+                &self.icons,
+                palette,
+                lift,
+            ));
+        }
+        main = main.push(toolbar::view(
+            snapshot,
+            &self.icons,
+            palette,
+            kind,
+            lift,
+            &find,
         ));
-        let body = column![bar, page, container(status).padding(4)];
+        let middle: Element<'_, Message> = if listed && snapshot.tabs_vertical {
+            row![tabs::list(snapshot, &self.icons, palette, lift), body].into()
+        } else {
+            body.into()
+        };
+        let main = main
+            .push(container(middle).height(Length::Fill))
+            .push(status::view(
+                snapshot,
+                self.ctl.shell.status(),
+                &self.coord,
+                &self.icons,
+                palette,
+                lift,
+            ));
+        let main = container(main).style(look::panel(palette, None));
 
-        match self
-            .open_menu
-            .and_then(|index| Some((index, *Menu::ALL.get(index)?)))
-        {
-            Some((index, menu)) => {
-                let dropdown = container(column(menu_lines(menu.entries(), 0)))
-                    .padding(4)
-                    .style(container::bordered_box);
-                // shift the dropdown under its title (rough: titles are about 64 px apart)
-                let shift = f32::from(u16::try_from(index).unwrap_or(0)) * 64.0;
-                let overlay = column![
-                    Space::new().height(32),
-                    row![Space::new().width(shift), dropdown]
-                ];
-                stack![body, overlay].into()
-            }
-            None => body.into(),
+        match menu::layer(snapshot, self.menu, &self.icons, palette, lift) {
+            Some(layer) => stack![main, layer].into(),
+            None => main.into(),
         }
     }
 
     fn theme(&self) -> Theme {
-        match self.theme {
+        match self.ctl.theme.kind {
             ThemeKind::Light => Theme::Light,
             ThemeKind::Dark => Theme::Dark,
         }
     }
-}
 
-/// The lines of a menu; a submenu's lines follow its title, indented.
-fn menu_lines(entries: &[Entry], depth: usize) -> Vec<Element<'static, Message>> {
-    let indent = "    ".repeat(depth);
-    let mut lines = Vec::new();
-    for entry in entries {
-        match entry {
-            Entry::Command(action) => lines.push(
-                button(text(format!("{indent}{}", action.label())))
-                    .style(button::text)
-                    .width(Length::Fixed(240.0))
-                    .on_press(Message::Perform(*action))
-                    .into(),
-            ),
-            Entry::Separator => lines.push(text("────────────").into()),
-            Entry::Submenu(submenu) => {
-                lines.push(text(format!("{indent}{} ▸", submenu.label())).into());
-                lines.extend(menu_lines(submenu.entries(), depth + 1));
-            }
-        }
+    fn title(&self) -> String {
+        self.ctl.shell.title()
     }
-    lines
 }
 
-/// The first size of the window.
-const WINDOW: (f32, f32) = (1100.0, 800.0);
+/// A key press as a shortcut sees it, if a command could use the key.
+fn pressed(key: keyboard::Key<&str>, modifiers: keyboard::Modifiers) -> Option<Pressed> {
+    use keyboard::key::Named;
+    let key = match key {
+        keyboard::Key::Character(text) => keymap::key_of(text)?,
+        keyboard::Key::Named(named) => match named {
+            Named::Delete => Key::Delete,
+            Named::Home => Key::Home,
+            Named::End => Key::End,
+            Named::PageUp => Key::PageUp,
+            Named::PageDown => Key::PageDown,
+            Named::Tab => Key::Tab,
+            Named::F1 => Key::F1,
+            Named::F2 => Key::F2,
+            Named::F3 => Key::F3,
+            Named::F4 => Key::F4,
+            Named::F11 => Key::F11,
+            _ => return None,
+        },
+        keyboard::Key::Unidentified => return None,
+    };
+    Some(Pressed {
+        key,
+        ctrl: modifiers.control(),
+        shift: modifiers.shift(),
+        alt: modifiers.alt(),
+    })
+}
 
 fn main() -> iced::Result {
     pdftouch_ui::filedialog::install(&filedialog::Native);
     // a path on the command line opens that file
     let files: Vec<PathBuf> = std::env::args_os().skip(1).map(Into::into).collect();
     iced::application(move || App::new(files.clone()), App::update, App::view)
-        .title("PDF Touch+")
+        .title(App::title)
         .theme(App::theme)
         .subscription(App::subscription)
-        .window_size(Size::new(WINDOW.0, WINDOW.1))
+        .window_size(WINDOW)
         .run()
 }

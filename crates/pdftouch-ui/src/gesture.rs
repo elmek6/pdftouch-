@@ -585,3 +585,145 @@ fn union(a: Rect, b: Rect) -> Rect {
         bottom: a.bottom.max(b.bottom),
     }
 }
+
+/// What the mouse did on a page, in the words both front ends share.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageEvent {
+    /// Left button down.
+    Press,
+    /// Left button up.
+    Release,
+    /// Moved.
+    Hover,
+    /// Left the page.
+    Leave,
+    /// Right button down.
+    Secondary,
+    /// Second quick press.
+    Double,
+}
+
+/// What a page event changed beyond the pointer's own marks.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PageOutcome {
+    /// The commands it carried out may have changed more than the marks: write the window again.
+    pub changed: bool,
+    /// The right-click menu is to open.
+    pub menu: bool,
+    /// A click made this page the current one.
+    pub switched: Option<usize>,
+}
+
+/// One mouse event on a page.
+#[derive(Debug, Clone, Copy)]
+pub struct PageInput {
+    /// The page it happened on (`None`: the current one is meant).
+    pub page: Option<usize>,
+    /// What happened.
+    pub event: PageEvent,
+    /// Where, in view pixels of that page.
+    pub at: Point,
+    /// The keys held.
+    pub modifiers: Modifiers,
+}
+
+impl Pointer {
+    /// The mouse did `input`. `cursor` and `coord` are what the window shows: the pointer shape
+    /// and the page coordinates under the pointer. Both front ends call this.
+    pub fn page_event(
+        &mut self,
+        shell: &mut Shell,
+        cursor: &mut Option<Cursor>,
+        coord: &mut String,
+        input: PageInput,
+    ) -> PageOutcome {
+        let PageInput {
+            page,
+            event,
+            at,
+            modifiers,
+        } = input;
+        let mut outcome = PageOutcome::default();
+        // a page that is not the current one only takes the pointer when nothing is going on: a
+        // click on it makes it the current one, and the click goes on there
+        if let (Some(page), Some(current)) = (page, shell.current().map(|open| open.page))
+            && page != current
+        {
+            let starts = matches!(
+                event,
+                PageEvent::Press | PageEvent::Secondary | PageEvent::Double
+            );
+            if !starts || self.gesture != Gesture::Idle {
+                if self.gesture == Gesture::Idle {
+                    self.leave();
+                    *cursor = None;
+                }
+                return outcome;
+            }
+            shell.go_page(page);
+            self.cancel();
+            self.leave();
+            outcome.switched = Some(page);
+        }
+        let Some(frame) = PageFrame::of(shell) else {
+            return outcome;
+        };
+        let editable = frame.facts.editable;
+        let selecting = frame.tool == Tool::Select;
+        if !editable {
+            self.cancel();
+        }
+        match event {
+            PageEvent::Leave => {
+                self.leave();
+                coord.clear();
+            }
+            PageEvent::Hover => {
+                *coord = view::to_page(frame.view, at)
+                    .map_or_else(String::new, |(x, y)| format!("x: {x:.1}   y: {y:.1} pt"));
+                let shape = if self.gesture == Gesture::Idle {
+                    let active = self.hover_wanted(&frame);
+                    self.hover_at(&frame, at, active)
+                } else {
+                    self.drag_to(at)
+                };
+                *cursor = match (editable, selecting) {
+                    (false, _) => None,
+                    (true, false) => Some(Cursor::Crosshair),
+                    (true, true) => shape,
+                };
+            }
+            PageEvent::Press if editable => {
+                if selecting {
+                    self.press(shell, &frame, at, modifiers);
+                } else {
+                    self.draw_start(&frame, at);
+                }
+                outcome.changed = true;
+            }
+            PageEvent::Release if editable => {
+                if selecting {
+                    self.release(shell, &frame, modifiers);
+                } else {
+                    let drawn = matches!(self.gesture, Gesture::Draw { to: Some(_), .. });
+                    self.release(shell, &frame, Modifiers::default());
+                    if !drawn {
+                        Pointer::tool_click(shell, &frame, at);
+                    }
+                }
+                outcome.changed = true;
+            }
+            PageEvent::Secondary if editable && selecting => {
+                Pointer::secondary_click(shell, &frame, at);
+                outcome.changed = true;
+                outcome.menu = true;
+            }
+            PageEvent::Double if editable && selecting => {
+                Pointer::double_click(shell, &frame);
+                outcome.changed = true;
+            }
+            _ => {}
+        }
+        outcome
+    }
+}

@@ -92,9 +92,9 @@ impl Pages {
         )
     }
 
-    /// The window got another size (`chrome` is what the bars take).
-    pub fn window_resized(&mut self, window: Size, chrome: f32) {
-        self.area = Size::new(window.width, (window.height - chrome).max(1.0));
+    /// The page area got this size (a guess until the strip is scrolled, which measures it).
+    pub fn set_area(&mut self, area: Size) {
+        self.area = Size::new(area.width.max(1.0), area.height.max(1.0));
     }
 
     /// The strip was scrolled (the viewport is the page area).

@@ -29,7 +29,7 @@ use pdftouch_ui::controller::{Answer, Controller, Dialog, Effect, WINDOW_TITLE, 
 use pdftouch_ui::dialogform::{
     self, Event as FormEvent, Form, Kind as FormKind, PRESETS, Previews,
 };
-use pdftouch_ui::gesture::{Cursor, Gesture, PageFrame, Pointer};
+use pdftouch_ui::gesture::{self, Cursor, Gesture, PageFrame, Pointer};
 use pdftouch_ui::icons::{self, IconSize};
 use pdftouch_ui::keymap;
 use pdftouch_ui::marks::{self, MarkKind};
@@ -37,7 +37,7 @@ use pdftouch_ui::menu::{EDIT_BAR, Entry, STANDARD_BAR, VIEW_BAR};
 use pdftouch_ui::panelstate::{self, Choice, Line, LineKind, PER_FRAME, PropertyState, StripState};
 use pdftouch_ui::printjob::Raster;
 use pdftouch_ui::render::library_error;
-use pdftouch_ui::shell::{Edit, Mode, Prop, Tool};
+use pdftouch_ui::shell::{Edit, Mode, Prop};
 use pdftouch_ui::store::Store;
 use pdftouch_ui::strip::Strip;
 use pdftouch_ui::tabs;
@@ -989,91 +989,29 @@ fn pointer_event(
         coord,
         ..
     } = state;
-    let shell = &mut ctl.shell;
-    // a page that is not the current one only takes the pointer when nothing is going on: a
-    // click on it makes it the current one, and the click goes on there
-    if let (Some(page), Some(current)) = (page, shell.current().map(|open| open.page))
-        && page != current
-    {
-        let starts = matches!(
-            event,
-            PageEvent::Press | PageEvent::Secondary | PageEvent::Double
-        );
-        if !starts || pointer.gesture != Gesture::Idle {
-            if pointer.gesture == Gesture::Idle {
-                pointer.leave();
-                *cursor = None;
-            }
-            return (false, false);
-        }
-        shell.go_page(page);
-        pointer.cancel();
-        pointer.leave();
+    let event = match event {
+        PageEvent::Press => gesture::PageEvent::Press,
+        PageEvent::Release => gesture::PageEvent::Release,
+        PageEvent::Hover => gesture::PageEvent::Hover,
+        PageEvent::Leave => gesture::PageEvent::Leave,
+        PageEvent::Secondary => gesture::PageEvent::Secondary,
+        PageEvent::Double => gesture::PageEvent::Double,
+    };
+    let input = gesture::PageInput {
+        page,
+        event,
+        at,
+        modifiers,
+    };
+    let outcome = pointer.page_event(&mut ctl.shell, cursor, coord, input);
+    if let Some(page) = outcome.switched {
         *seen_page = Some(page);
-        *pointer_page = shell
+        *pointer_page = ctl
+            .shell
             .current()
             .map(|open| (open.document.id().0, open.page));
     }
-    let Some(frame) = PageFrame::of(shell) else {
-        return (false, false);
-    };
-    let editable = frame.facts.editable;
-    let selecting = frame.tool == Tool::Select;
-    if !editable {
-        pointer.cancel();
-    }
-    match event {
-        PageEvent::Leave => {
-            pointer.leave();
-            coord.clear();
-            (false, false)
-        }
-        PageEvent::Hover => {
-            *coord = view::to_page(frame.view, at)
-                .map_or_else(String::new, |(x, y)| format!("x: {x:.1}   y: {y:.1} pt"));
-            let shape = if pointer.gesture == Gesture::Idle {
-                let active = pointer.hover_wanted(&frame);
-                pointer.hover_at(&frame, at, active)
-            } else {
-                pointer.drag_to(at)
-            };
-            *cursor = match (editable, selecting) {
-                (false, _) => None,
-                (true, false) => Some(Cursor::Crosshair),
-                (true, true) => shape,
-            };
-            (false, false)
-        }
-        PageEvent::Press if editable => {
-            if selecting {
-                pointer.press(shell, &frame, at, modifiers);
-            } else {
-                pointer.draw_start(&frame, at);
-            }
-            (true, false)
-        }
-        PageEvent::Release if editable => {
-            if selecting {
-                pointer.release(shell, &frame, modifiers);
-            } else {
-                let drawn = matches!(pointer.gesture, Gesture::Draw { to: Some(_), .. });
-                pointer.release(shell, &frame, Modifiers::default());
-                if !drawn {
-                    Pointer::tool_click(shell, &frame, at);
-                }
-            }
-            (true, false)
-        }
-        PageEvent::Secondary if editable && selecting => {
-            Pointer::secondary_click(shell, &frame, at);
-            (true, true)
-        }
-        PageEvent::Double if editable && selecting => {
-            Pointer::double_click(shell, &frame);
-            (true, false)
-        }
-        _ => (false, false),
-    }
+    (outcome.changed, outcome.menu)
 }
 
 /// Write the window's size down, for the next run.
