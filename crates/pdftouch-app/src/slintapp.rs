@@ -23,25 +23,27 @@ use pdftouch_mcp::{
 };
 use pdftouch_pdfium::FindOptions;
 
-use crate::action::Action;
-use crate::controller::{Answer, Controller, Dialog, Effect, WINDOW_TITLE, ZOOM_STEPS};
-use crate::dialogform::{self, Event as FormEvent, Form, Kind as FormKind, PRESETS, Previews};
-use crate::gesture::{Cursor, Gesture, PageFrame, Pointer};
-use crate::icons::{self, IconSize};
-use crate::keymap;
-use crate::marks::{self, MarkKind};
-use crate::menu::{EDIT_BAR, Entry, STANDARD_BAR, VIEW_BAR};
-use crate::panelstate::{self, Choice, Line, LineKind, PER_FRAME, PropertyState, StripState};
-use crate::printjob::Raster;
-use crate::render::library_error;
-use crate::shell::{Edit, Mode, Prop, Tool};
 use crate::slintmenu;
-use crate::store::Store;
-use crate::strip::Strip;
-use crate::tabs;
-use crate::theme::{Palette, Rgb};
-use crate::thumbs;
-use crate::view::{self, Fit, Modifiers, Point, ResizeCursor};
+use pdftouch_ui::action::Action;
+use pdftouch_ui::controller::{Answer, Controller, Dialog, Effect, WINDOW_TITLE, ZOOM_STEPS};
+use pdftouch_ui::dialogform::{
+    self, Event as FormEvent, Form, Kind as FormKind, PRESETS, Previews,
+};
+use pdftouch_ui::gesture::{Cursor, Gesture, PageFrame, Pointer};
+use pdftouch_ui::icons::{self, IconSize};
+use pdftouch_ui::keymap;
+use pdftouch_ui::marks::{self, MarkKind};
+use pdftouch_ui::menu::{EDIT_BAR, Entry, STANDARD_BAR, VIEW_BAR};
+use pdftouch_ui::panelstate::{self, Choice, Line, LineKind, PER_FRAME, PropertyState, StripState};
+use pdftouch_ui::printjob::Raster;
+use pdftouch_ui::render::library_error;
+use pdftouch_ui::shell::{Edit, Mode, Prop, Tool};
+use pdftouch_ui::store::Store;
+use pdftouch_ui::strip::Strip;
+use pdftouch_ui::tabs;
+use pdftouch_ui::theme::{Palette, Rgb};
+use pdftouch_ui::thumbs;
+use pdftouch_ui::view::{self, Fit, Modifiers, Point, ResizeCursor};
 
 // the code Slint writes from `ui/main.slint` is not ours: the no-panic check of `Derle.bat` is
 // for the code written by hand
@@ -102,7 +104,7 @@ struct Laid {
 struct State {
     ctl: Controller,
     /// Live mode: the MCP server inside the window.
-    live: crate::live::Live,
+    live: pdftouch_ui::live::Live,
     /// Live mode: where the replies to the connected assistant go.
     replies: Option<std::sync::mpsc::Sender<String>>,
     /// The command of each slot of the menu bar.
@@ -173,13 +175,14 @@ type ThumbSig = (usize, bool, bool, (usize, usize));
 /// Open the window and run until it is closed. `files` are opened first ("Open with" and a file
 /// dragged on the program's icon hand them over as arguments).
 pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
+    pdftouch_ui::filedialog::install(&crate::filedialog::Native);
     let mut ctl = Controller::new(Store::open());
     ctl.open_files(files);
     let saved = ctl
         .shell
         .store()
         .window()
-        .unwrap_or(crate::store::WindowState::FIRST);
+        .unwrap_or(pdftouch_ui::store::WindowState::FIRST);
     let (window, state) = build(ctl)?;
     {
         // a size stored on a larger screen, or while maximized, is cut to the work area; a
@@ -246,7 +249,7 @@ pub fn run(files: Vec<PathBuf>) -> Result<(), slint::PlatformError> {
     // live mode: the assistant's bridge (`pdftouch-mcp --live`) talks to the window through a
     // named pipe; each event is carried onto the event loop
     LIVE.with(|live| *live.borrow_mut() = Some((window.as_weak(), Rc::clone(&state))));
-    crate::pipe::listen(|event| {
+    pdftouch_ui::pipe::listen(|event| {
         let _ = slint::invoke_from_event_loop(move || on_pipe(event));
     });
     let ran = window.run();
@@ -264,8 +267,8 @@ thread_local! {
 }
 
 /// One event of the live-mode pipe, on the event loop.
-fn on_pipe(event: crate::pipe::PipeEvent) {
-    use crate::pipe::PipeEvent;
+fn on_pipe(event: pdftouch_ui::pipe::PipeEvent) {
+    use pdftouch_ui::pipe::PipeEvent;
     let Some((weak, shared)) = LIVE.with(|live| live.borrow().clone()) else {
         return;
     };
@@ -314,7 +317,7 @@ fn build(ctl: Controller) -> Result<(MainWindow, Rc<RefCell<State>>), slint::Pla
     let window = MainWindow::new()?;
     let state = Rc::new(RefCell::new(State {
         ctl,
-        live: crate::live::Live::new(),
+        live: pdftouch_ui::live::Live::new(),
         replies: None,
         slots: slintmenu::slots(),
         tools: [Vec::new(), Vec::new()],
@@ -1342,7 +1345,7 @@ fn color(rgb: Rgb) -> slint::Color {
 fn colors(window: &MainWindow, state: &State) {
     let (palette, kind): (Palette, _) = (state.ctl.theme.colors, state.ctl.theme.kind);
     let colors = window.global::<Colors>();
-    colors.set_dark(kind == crate::theme::ThemeKind::Dark);
+    colors.set_dark(kind == pdftouch_ui::theme::ThemeKind::Dark);
     colors.set_window(color(palette.window));
     colors.set_page_area(color(palette.page_area));
     colors.set_menu(color(palette.menu));
@@ -1360,7 +1363,7 @@ fn colors(window: &MainWindow, state: &State) {
     colors.set_text_disabled(color(palette.text_disabled));
     colors.set_accent(color(palette.accent));
     colors.set_error(color(palette.error));
-    let scheme = if kind == crate::theme::ThemeKind::Dark {
+    let scheme = if kind == pdftouch_ui::theme::ThemeKind::Dark {
         slint::language::ColorScheme::Dark
     } else {
         slint::language::ColorScheme::Light
@@ -1450,7 +1453,7 @@ fn menu_bar(window: &MainWindow, state: &mut State) {
         .collect();
     window.set_items(ModelRc::new(VecModel::from(items)));
     window.set_menu_titles(ModelRc::new(VecModel::from(
-        crate::menu::Menu::ALL
+        pdftouch_ui::menu::Menu::ALL
             .into_iter()
             .map(|menu| {
                 let [before, mark, after] = crate::slintmenu::title_parts(menu);
@@ -1621,20 +1624,22 @@ fn toolbars(window: &MainWindow, state: &mut State) {
     window.set_show_edit_tools(edit);
     window.set_filter_icon(icon(state, Action::MakeAllSelectable, IconSize::Tool));
     window.set_filter_menu(
-        crate::menu::Menu::ALL
+        pdftouch_ui::menu::Menu::ALL
             .iter()
-            .position(|menu| *menu == crate::menu::Menu::Filter)
+            .position(|menu| *menu == pdftouch_ui::menu::Menu::Filter)
             .and_then(|menu| i32::try_from(menu).ok())
             .unwrap_or(-1),
     );
     // Python tints the toolbars: pale green for reading, pale amber for editing (light look only)
-    window.set_bar_tint(if state.ctl.theme.kind == crate::theme::ThemeKind::Dark {
-        slint::Color::default()
-    } else if edit {
-        slint::Color::from_rgb_u8(0xff, 0xf1, 0xcf)
-    } else {
-        slint::Color::from_rgb_u8(0xe4, 0xf6, 0xe4)
-    });
+    window.set_bar_tint(
+        if state.ctl.theme.kind == pdftouch_ui::theme::ThemeKind::Dark {
+            slint::Color::default()
+        } else if edit {
+            slint::Color::from_rgb_u8(0xff, 0xf1, 0xcf)
+        } else {
+            slint::Color::from_rgb_u8(0xe4, 0xf6, 0xe4)
+        },
+    );
 
     window.set_has_document(state.ctl.shell.current().is_some());
     // Python's find bar draws the page arrows (`resultset_previous/next`) on these
@@ -2332,7 +2337,7 @@ fn window_call(
     let minimized = window.window().is_minimized();
     let gate = || -> Result<(), ToolError> {
         let held = state.try_borrow().map_err(|_| busy_window())?;
-        crate::live::input_gate(&held.ctl, minimized, held.last_user_input, Instant::now())
+        pdftouch_ui::live::input_gate(&held.ctl, minimized, held.last_user_input, Instant::now())
     };
     match call {
         WindowCall::RunAction(_) => Err(tool_error(
@@ -2343,11 +2348,11 @@ fn window_call(
         WindowCall::UiState => {
             let held = state.try_borrow().map_err(|_| busy_window())?;
             let focused = focused_field(window, &held);
-            Ok(crate::live::ui_state(&held.ctl, focused, minimized).output())
+            Ok(pdftouch_ui::live::ui_state(&held.ctl, focused, minimized).output())
         }
         WindowCall::Screenshot(args) => {
             if minimized {
-                return Err(crate::live::minimized_error());
+                return Err(pdftouch_ui::live::minimized_error());
             }
             screenshot(window, args.target, args.max_px)
         }
@@ -2364,7 +2369,7 @@ fn window_call(
         }
         WindowCall::TypeText(args) => {
             gate()?;
-            crate::live::check_text(&args.text)?;
+            pdftouch_ui::live::check_text(&args.text)?;
             let texts: Vec<SharedString> = args
                 .text
                 .chars()

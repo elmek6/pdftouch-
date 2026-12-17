@@ -11,11 +11,11 @@ use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferTyp
 use slint::platform::{Platform, WindowAdapter};
 use slint::{PlatformError, Rgb8Pixel};
 
-use pdftouch_app::action::Action;
-use pdftouch_app::controller::{CloseTarget, Dialog};
-use pdftouch_app::dialogform::{self, Event};
-use pdftouch_app::pagedialog::PageKind;
 use pdftouch_app::slintapp::Headless;
+use pdftouch_ui::action::Action;
+use pdftouch_ui::controller::{CloseTarget, Dialog};
+use pdftouch_ui::dialogform::{self, Event};
+use pdftouch_ui::pagedialog::PageKind;
 
 struct Offscreen(Rc<MinimalSoftwareWindow>);
 

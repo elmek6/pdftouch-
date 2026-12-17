@@ -3524,15 +3524,10 @@ dependencies = [
 name = "pdftouch-app"
 version = "0.1.0"
 dependencies = [
- "clipboard-win",
- "pdftouch-core",
  "pdftouch-doc",
  "pdftouch-mcp",
- "pdftouch-ocr",
- "pdftouch-pdf",
  "pdftouch-pdfium",
- "pdftouch-print",
- "pdftouch-settings",
+ "pdftouch-ui",
  "png",
  "rfd",
  "slint",
@@ -3606,6 +3601,23 @@ version = "0.1.0"
 [[package]]
 name = "pdftouch-settings"
 version = "0.1.0"
+
+[[package]]
+name = "pdftouch-ui"
+version = "0.1.0"
+dependencies = [
+ "clipboard-win",
+ "pdftouch-core",
+ "pdftouch-doc",
+ "pdftouch-mcp",
+ "pdftouch-ocr",
+ "pdftouch-pdf",
+ "pdftouch-pdfium",
+ "pdftouch-print",
+ "pdftouch-settings",
+ "png",
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "percent-encoding"

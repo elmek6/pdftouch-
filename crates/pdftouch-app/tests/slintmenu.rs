@@ -9,12 +9,12 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
 
-use pdftouch_app::action::{Action, Availability};
-use pdftouch_app::controller::Controller;
-use pdftouch_app::keymap;
-use pdftouch_app::menu::{EDIT_BAR, Entry, Menu, STANDARD_BAR, VIEW_BAR};
 use pdftouch_app::slintmenu::{skeleton, slots};
-use pdftouch_app::store::Store;
+use pdftouch_ui::action::{Action, Availability};
+use pdftouch_ui::controller::Controller;
+use pdftouch_ui::keymap;
+use pdftouch_ui::menu::{EDIT_BAR, Entry, Menu, STANDARD_BAR, VIEW_BAR};
+use pdftouch_ui::store::Store;
 
 const OPEN: &str = "    // <menubar>\n";
 const CLOSE: &str = "    // </menubar>\n";
@@ -166,7 +166,7 @@ fn the_right_click_menu_of_the_page_is_the_one_written_from_the_context_list() {
 
 #[test]
 fn every_line_of_the_right_click_menu_is_a_line_of_the_menu_bar() {
-    use pdftouch_app::menu::CONTEXT_MENU;
+    use pdftouch_ui::menu::CONTEXT_MENU;
     let bar = slots();
     for entry in CONTEXT_MENU {
         if let Entry::Command(action) = entry {

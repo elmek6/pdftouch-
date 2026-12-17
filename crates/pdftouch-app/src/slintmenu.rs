@@ -3,7 +3,7 @@
 //!
 //! Slint wants the shape of a native menu bar written in its own language, in the window. That
 //! shape — the order of the menus, the lines, the dividers, the submenus — must not be a second
-//! copy that can drift from [`crate::menu`], so it is not written by hand: [`skeleton`] writes it
+//! copy that can drift from [`pdftouch_ui::menu`], so it is not written by hand: [`skeleton`] writes it
 //! and a test compares it with `ui/main.slint`. Everything that can change while the program
 //! runs (a line's text, whether it is greyed out, its icon) is not in the text; each command line
 //! reads its own *slot* of the window's `items` model, and [`slots`] says which command each slot
@@ -13,8 +13,8 @@
 
 use std::fmt::Write as _;
 
-use crate::action::Action;
-use crate::menu::{Entry, Menu, Submenu};
+use pdftouch_ui::action::Action;
+use pdftouch_ui::menu::{Entry, Menu, Submenu};
 
 /// The commands of the menu bar, one per line it has, in the order the lines come: the slot of
 /// a command line is its place in this list. A command that is in two menus has two slots.
@@ -170,13 +170,13 @@ fn command(out: &mut String, slot: usize, pad: &str) {
 }
 
 /// The `ContextMenuArea { … }` block of the page: the right-click menu of
-/// [`crate::menu::CONTEXT_MENU`]. Its lines read the same `items` slots as the menu bar (the
+/// [`pdftouch_ui::menu::CONTEXT_MENU`]. Its lines read the same `items` slots as the menu bar (the
 /// first line of the bar that holds the command), so the two cannot disagree on a name, an
 /// icon or whether a command is available.
 pub fn context_skeleton() -> String {
     let slots = slots();
     let mut out = String::from("context-area := ContextMenuArea {\n    Menu {\n");
-    context_lines(&mut out, crate::menu::CONTEXT_MENU, &slots, 2);
+    context_lines(&mut out, pdftouch_ui::menu::CONTEXT_MENU, &slots, 2);
     out.push_str("    }\n}\n");
     out
 }

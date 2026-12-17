@@ -9,11 +9,11 @@ use slint::PlatformError;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter};
 
-use pdftouch_app::action::Action;
-use pdftouch_app::controller::Dialog;
-use pdftouch_app::shell::Mode;
 use pdftouch_app::slintapp::Headless;
 use pdftouch_mcp::renderer_available;
+use pdftouch_ui::action::Action;
+use pdftouch_ui::controller::Dialog;
+use pdftouch_ui::shell::Mode;
 
 struct Offscreen(Rc<MinimalSoftwareWindow>);
 

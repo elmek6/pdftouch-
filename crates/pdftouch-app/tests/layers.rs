@@ -9,7 +9,7 @@ use std::path::PathBuf;
 struct Layer {
     /// The crate's name.
     name: &'static str,
-    /// 0 is the bottom; 4 is AGENTS.md's L3.5 (`pdftouch-mcp`), 5 its L4 (`pdftouch-app`).
+    /// 0 is the bottom; 4 is AGENTS.md's L3.5 (`pdftouch-mcp`), 5 its L3.8 (`pdftouch-ui`), 6 its L4 (`pdftouch-app`).
     level: u8,
 }
 
@@ -49,27 +49,32 @@ const LAYERS: &[Layer] = &[
         name: "pdftouch-mcp",
         level: 4,
     },
+    // L3.8: the interface logic that knows no window library; the front ends sit on it
+    Layer {
+        name: "pdftouch-ui",
+        level: 5,
+    },
     Layer {
         name: "pdftouch-app",
-        level: 5,
+        level: 6,
     },
 ];
 
-/// Outside crates that belong to one layer only: (dependency, the only level that may use it).
-const CONFINED: &[(&str, u8)] = &[
-    ("eframe", 5),
-    ("slint", 5),
-    ("slint-build", 5),
-    ("egui", 5),
-    ("rfd", 5),
-    ("clipboard-win", 5),
-    ("windows-sys", 5),
-    ("winit", 5),
-    ("wgpu", 5),
-    ("glow", 5),
-    ("pdfium-render", 3),
-    ("winresource", 5),
-    ("image", 1),
+/// Outside crates restricted to layers: (dependency, first allowed level, last allowed level).
+const CONFINED: &[(&str, u8, u8)] = &[
+    ("eframe", 6, 6),
+    ("slint", 6, 6),
+    ("slint-build", 6, 6),
+    ("egui", 6, 6),
+    ("rfd", 6, 6),
+    ("clipboard-win", 5, 5),
+    ("windows-sys", 5, 6),
+    ("winit", 6, 6),
+    ("wgpu", 6, 6),
+    ("glow", 6, 6),
+    ("pdfium-render", 3, 3),
+    ("winresource", 6, 6),
+    ("image", 1, 1),
 ];
 
 /// Outside crates that only the listed workspace crates may use: (dependency, crate).
@@ -171,11 +176,11 @@ fn outside_crates_stay_in_their_layer() {
             .join("Cargo.toml");
         let manifest = fs::read_to_string(&path).expect("the manifest is readable");
         for dependency in dependencies(&manifest) {
-            for (confined, level) in CONFINED {
+            for (confined, first, last) in CONFINED {
                 if dependency == *confined {
-                    assert_eq!(
-                        layer.level, *level,
-                        "{} uses {dependency}, which belongs to layer {level} only",
+                    assert!(
+                        (*first..=*last).contains(&layer.level),
+                        "{} uses {dependency}, which belongs to layers {first}..={last} only",
                         layer.name
                     );
                 }

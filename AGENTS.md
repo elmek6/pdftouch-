@@ -41,15 +41,17 @@ eklemek kullanıcı kararıdır ve ekleyen kişi test dosyasındaki katman tablo
 | L3 | `pdftouch-pdfium` | PDFium render (`Viewer` trait'ini doldurur), arama | `pdfium-render`, `regex` |
 | L3 | `pdftouch-ocr` | Windows OCR (`Windows.Media.Ocr`) arkasında düz fonksiyon: piksel → satır/kelime kutuları, kutulardan sayfa yerleşimi; PDF ve Slint bilmez | `windows` (yalnızca bu crate; yalnızca gereken features) |
 | L3.5 | `pdftouch-mcp` | MCP sunucusu (stdio JSON-RPC, `--live` köprüsü); Slint/rfd/winit bilmez | `serde`, `serde_json`, `sha2` (yalnızca bu crate), `png` |
-| L4 | `pdftouch-app` | arayüz: yalnızca burası Slint bilir; canlı kipte `pdftouch-mcp` sunucusunu çalıştırır | `slint` (+ `slint-build`), `rfd`, `clipboard-win`, `windows-sys`, `png`, `winresource` (yalnızca build.rs: exe ikonu) |
+| L3.8 | `pdftouch-ui` | pencere kütüphanesi bilmeyen arayüz mantığı: `action`, `menu`, `shell/`, `view`, `controller`, `dialogform`, `gesture`, `panelstate`, `printform`, `store`, `live`, `pipe`, `filedialog` (diyalog trait'i) ...; Slint/winit/rfd bilmez | `png`, `clipboard-win`, `windows-sys` (yalnızca bu crate ve L4) |
+| L4 | `pdftouch-app` | Slint ön yüzü: yalnızca burası Slint bilir (`slintapp.rs`, `slintmenu.rs`, `appicon.rs`, `filedialog.rs` = rfd); canlı kipte `pdftouch-mcp` sunucusunu çalıştırır | `slint` (+ `slint-build`), `rfd`, `windows-sys`, `png`, `winresource` (yalnızca build.rs: exe ikonu) |
 
 Kurallar:
 - **Arayüz kütüphanesi (`slint`, `winit`, `rfd`; eskiden `eframe`/`egui`) yalnızca L4'te.**
   Aşağıda hiçbir şey çizim kütüphanesi bilmez; arayüzü değiştirmek (egui → Slint gibi) L4'ü
   değiştirmek demektir, çekirdeğe dokunmaz.
 - `pdfium-render` yalnızca `pdftouch-pdfium`'da. `pdftouch-core` **sıfır bağımlılıkta** kalır.
-- L4'ün içinde de aynı ayrım: `action`, `menu`, `shell`, `view` gibi modüller Slint
-  bilmez ve pencerisiz test edilir; yalnızca `slintapp.rs` + `ui/main.slint` Slint bilir.
+- Aynı ayrım crate düzeyinde: `action`, `menu`, `shell`, `view` gibi modüller `pdftouch-ui`'dedir,
+  Slint bilmez ve pencerisiz test edilir; L4'te yalnızca `slintapp.rs`, `slintmenu.rs`, `appicon.rs`
+  + `ui/main.slint` Slint bilir. Dosya diyaloğu `pdftouch_ui::filedialog` üzerinden istenir, `rfd` L4'tedir.
 - **Her şey bir komut:** kullanıcıya görünen her davranış `Action` verisidir (etiket,
   ipucu, tuşlar, ikon, `Availability`). Menü, araç çubuğu, kısayol ve Help > Shortcuts
   aynı listeden okunur; birbirinden sapamaz. Programatik çağrı hiçbir zaman diyalog açmaz.
