@@ -43,6 +43,7 @@ eklemek kullanıcı kararıdır ve ekleyen kişi test dosyasındaki katman tablo
 | L3.5 | `pdftouch-mcp` | MCP sunucusu (stdio JSON-RPC, `--live` köprüsü); Slint/rfd/winit bilmez | `serde`, `serde_json`, `sha2` (yalnızca bu crate), `png` |
 | L3.8 | `pdftouch-ui` | pencere kütüphanesi bilmeyen arayüz mantığı: `action`, `menu`, `shell/`, `view`, `controller`, `dialogform`, `gesture`, `panelstate`, `printform`, `store`, `live`, `pipe`, `filedialog` (diyalog trait'i) ...; Slint/winit/rfd bilmez | `png`, `clipboard-win`, `windows-sys` (yalnızca bu crate ve L4) |
 | L4 | `pdftouch-app` | Slint ön yüzü: yalnızca burası Slint bilir (`slintapp.rs`, `slintmenu.rs`, `appicon.rs`, `filedialog.rs` = rfd); canlı kipte `pdftouch-mcp` sunucusunu çalıştırır | `slint` (+ `slint-build`), `rfd`, `windows-sys`, `png`, `winresource` (yalnızca build.rs: exe ikonu) |
+| L4 | `pdftouch-iced` | ikinci arayüz (iced, geçiş denemesi; `docs/ICED_GECIS.md`): `pdftouch-ui` üstünde | `iced`, `rfd` |
 
 Kurallar:
 - **Arayüz kütüphanesi (`slint`, `winit`, `rfd`; eskiden `eframe`/`egui`) yalnızca L4'te.**

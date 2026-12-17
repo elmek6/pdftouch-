@@ -117,6 +117,7 @@ set "DIST=%~dp0target\dist\PDFTouch"
 if exist "%DIST%" rmdir /S /Q "%DIST%"
 mkdir "%DIST%" >nul 2>&1
 copy /Y "%EXE%" "%DIST%\pdftouch.exe" >nul
+if exist "%~dp0target\release\pdftouch-iced.exe" copy /Y "%~dp0target\release\pdftouch-iced.exe" "%DIST%\pdftouch-iced.exe" >nul
 if exist "%~dp0target\release\pdfium.dll" copy /Y "%~dp0target\release\pdfium.dll" "%DIST%\pdfium.dll" >nul
 if exist "%~dp0vendor\BUILD_LICENSES" xcopy /E /I /Q /Y "%~dp0vendor\BUILD_LICENSES" "%DIST%\LICENSES" >nul
 if exist "%~dp0assets\icons\LICENSE.txt" copy /Y "%~dp0assets\icons\LICENSE.txt" "%DIST%\LICENSES\icons-LICENSE.txt" >nul
@@ -133,7 +134,7 @@ rem release'in onbellegini bozmaz. Dagitim klasoru yalnizca tam derlemede guncel
 :ltosuz
 echo.
 echo === Release, LTO kapali ^(dagitim atlandi^) ===
-cargo build --profile ltosuz -p pdftouch-app
+cargo build --profile ltosuz -p pdftouch-app -p pdftouch-iced
 if errorlevel 1 (
     echo.
     echo Derleme basarisiz.
@@ -147,7 +148,7 @@ rem Hizli: testler debug exe'yi zaten derledi; eksik kalirsa bu adim yalnizca on
 :hizli
 echo.
 echo === Hizli: debug derlemesi ^(release ve dagitim atlandi^) ===
-cargo build -p pdftouch-app
+cargo build -p pdftouch-app -p pdftouch-iced
 if errorlevel 1 (
     echo.
     echo Derleme basarisiz.

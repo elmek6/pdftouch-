@@ -58,11 +58,17 @@ const LAYERS: &[Layer] = &[
         name: "pdftouch-app",
         level: 6,
     },
+    // the second front end (iced), next to the Slint one
+    Layer {
+        name: "pdftouch-iced",
+        level: 6,
+    },
 ];
 
 /// Outside crates restricted to layers: (dependency, first allowed level, last allowed level).
 const CONFINED: &[(&str, u8, u8)] = &[
     ("eframe", 6, 6),
+    ("iced", 6, 6),
     ("slint", 6, 6),
     ("slint-build", 6, 6),
     ("egui", 6, 6),
