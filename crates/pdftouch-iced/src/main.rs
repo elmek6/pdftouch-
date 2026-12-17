@@ -1,9 +1,10 @@
-//! The iced front end of PDF Touch+ (steps I2-I4 of the iced migration): the menu bar of
+//! The iced front end of PDF Touch+ (steps I2-I5 of the iced migration): the menu bar of
 //! `pdftouch_ui::menu`, the strip of document tabs, the toolbars, the page view, the thumbnail
 //! and property panels, the search box and the status bar. The window only draws what
 //! `pdftouch_ui` decides; its layout follows the Slint window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod dialog;
 mod filedialog;
 mod icons;
 mod look;
@@ -23,6 +24,7 @@ use iced::widget::{column, container, row, scrollable, stack};
 use iced::{Element, Length, Size, Subscription, Task, Theme, event, keyboard, widget};
 use pdftouch_ui::action::{Action, Key};
 use pdftouch_ui::controller::{Controller, Effect};
+use pdftouch_ui::dialogform;
 use pdftouch_ui::gesture::{Cursor, Gesture, PageFrame, PageInput, Pointer};
 use pdftouch_ui::keymap::{self, Pressed};
 use pdftouch_ui::marks::{self, Mark, MarkKind};
@@ -31,6 +33,7 @@ use pdftouch_ui::store::Store;
 use pdftouch_ui::theme::ThemeKind;
 use pdftouch_ui::view::{self, Fit, Modifiers};
 
+use dialog::{DialogMessage, Dialogs};
 use icons::Icons;
 use menu::MenuState;
 use page_view::{PageEvent, PageMessage};
@@ -107,6 +110,8 @@ enum Message {
     PropFinished,
     /// Time to draw more thumbnails.
     Tick,
+    /// Something was done in a dialog.
+    Dialog(DialogMessage),
 }
 
 /// The window's state.
@@ -137,6 +142,8 @@ struct App {
     tick_waiting: bool,
     /// The window fills the screen.
     full_screen: bool,
+    /// The dialog that waits, if any.
+    dialogs: Dialogs,
 }
 
 /// The first size of the window.
@@ -164,6 +171,7 @@ impl App {
             page_typing: false,
             tick_waiting: false,
             full_screen: false,
+            dialogs: Dialogs::default(),
         };
         let task = app.sync();
         (app, task)
@@ -246,11 +254,8 @@ impl App {
     /// Write the window again from what the controller says now.
     fn sync(&mut self) -> Task<Message> {
         let mut tasks = self.carry_out();
-        // dialogs have no form in this window yet (step I5): say so rather than wait for them
-        if self.ctl.dialog.take().is_some() {
-            self.ctl
-                .shell
-                .say("This dialog is not in the iced window yet.");
+        if self.dialogs.sync(&mut self.ctl) {
+            tasks.push(widget::operation::focus(dialog::FOCUS_ID));
         }
         self.snapshot = Snapshot::take(&mut self.ctl, self.page_typing);
         let area = self.page_area();
@@ -325,6 +330,21 @@ impl App {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        // while a dialog waits, the keys belong to it: Escape cancels it, shortcuts wait
+        if self.dialogs.open() {
+            match message {
+                Message::Escape => {
+                    let cancel = if self.dialogs.unsaved.is_some() {
+                        DialogMessage::Unsaved(pdftouch_ui::controller::Answer::Cancel)
+                    } else {
+                        DialogMessage::Form(dialogform::Event::Cancel)
+                    };
+                    return self.update(Message::Dialog(cancel));
+                }
+                Message::Key(_) | Message::Arrow(..) | Message::Page(_) => return Task::none(),
+                _ => {}
+            }
+        }
         match message {
             Message::ToggleMenu(index) => {
                 self.menu.open = if self.menu.open == Some(index) {
@@ -496,6 +516,20 @@ impl App {
                 self.panels.prop_finished(&mut self.ctl, false);
                 return self.sync();
             }
+            Message::Dialog(DialogMessage::Unsaved(answer)) => {
+                if let Some(pdftouch_ui::controller::Dialog::Unsaved(target)) =
+                    self.ctl.dialog.take()
+                {
+                    self.ctl.answer_unsaved(target, answer);
+                }
+                return self.sync();
+            }
+            Message::Dialog(message) => {
+                if let Some(event) = self.dialogs.event(message) {
+                    dialogform::handle(&mut self.ctl, event);
+                    return self.sync();
+                }
+            }
             Message::Tick => {
                 self.tick_waiting = false;
                 return self.sync();
@@ -605,10 +639,14 @@ impl App {
             ));
         let main = container(main).style(look::panel(palette, None));
 
-        match menu::layer(snapshot, self.menu, &self.icons, palette, lift) {
-            Some(layer) => stack![main, layer].into(),
-            None => main.into(),
+        let mut layers = stack![main];
+        if let Some(layer) = menu::layer(snapshot, self.menu, &self.icons, palette, lift) {
+            layers = layers.push(layer);
         }
+        if let Some(shown) = self.dialogs.view(palette) {
+            layers = layers.push(shown.map(Message::Dialog));
+        }
+        layers.into()
     }
 
     fn theme(&self) -> Theme {
