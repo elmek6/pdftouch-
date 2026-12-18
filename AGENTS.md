@@ -78,6 +78,7 @@ Kurallar:
   Örnek PDF gerekiyorsa kodla üret. Tam ekran görüntüsü alma; yalnızca uygulamanın penceresi.
 - **Kişisel veri:** Python tarafındaki `tests/data/DHL01.pdf` ve `ss/` içeriği ekrana/çıktıya
   **basılmaz**; testlerde metin **hash** ile karşılaştırılır. Bu depoya kopyalanmaz (`.gitignore`).
+- **Sürüm:** derleme gerektiren her değişiklikte (commit başına bir kez) `Cargo.toml > [workspace.package] version` son hanesi bir artırılır (kullanıcı kararı 2026-12-18; 0.1.1'den başladı).
 - Her tamamlanmış adımdan sonra testler + **yerel git commit** (Türkçe mesaj). Push yok, uzak depo yok.
 - Arayüz Foxit sırasını izler (File, Edit, Object, Document, View, Filter, Window, Help).
   **Arayüz dili basit İngilizce**; sohbet ve commit mesajları Türkçe. Birim: sayfa/yazdırma mm, nesne konumları pt.
