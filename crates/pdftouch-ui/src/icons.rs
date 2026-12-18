@@ -35,6 +35,33 @@ pub struct Pixels {
 }
 
 impl Pixels {
+    /// Like [`Self::lifted`], but the lift is strongest for the darkest pixels and fades out
+    /// with brightness (squared): the dark outlines come up from a dark window while the
+    /// colourful fills keep their colour (a plain lift washes every icon out to pastel).
+    pub fn lifted_dark(&self, percent: u8) -> Pixels {
+        let percent = u32::from(percent.min(100));
+        let rgba = self
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|p| {
+                // brightness 0..=255 (integer Rec. 601 weights), darkness squared 0..=255^2
+                let luma =
+                    (u32::from(p[0]) * 299 + u32::from(p[1]) * 587 + u32::from(p[2]) * 114) / 1000;
+                let dark = 255 - luma;
+                let weight = dark * dark * percent / (255 * 255);
+                let lift = |c: u8| (u32::from(c) + (255 - u32::from(c)) * weight / 100) as u8;
+                [lift(p[0]), lift(p[1]), lift(p[2]), p[3]]
+            })
+            .collect();
+        Pixels {
+            width: self.width,
+            height: self.height,
+            rgba,
+        }
+    }
+
     /// The same icon with every colour moved `percent` of the way towards white, the
     /// transparency kept. A dark theme uses it so the icons' dark outlines stay visible.
     pub fn lifted(&self, percent: u8) -> Pixels {
@@ -126,6 +153,22 @@ mod tests {
         assert_eq!(half.rgba, vec![127, 177, 255, 200, 132, 132, 132, 0]);
         assert!(icon.lifted(100).rgba.chunks(4).all(|p| p[..3] == [255; 3]));
         assert_eq!(icon.lifted(200), icon.lifted(100));
+    }
+
+    #[test]
+    fn dark_lifting_raises_dark_pixels_most_and_keeps_white_and_alpha() {
+        let icon = Pixels {
+            width: 3,
+            height: 1,
+            rgba: vec![0, 0, 0, 255, 255, 255, 255, 255, 0, 160, 80, 90],
+        };
+        let lifted = icon.lifted_dark(60);
+        assert_eq!(lifted.rgba[..3], [153, 153, 153]);
+        assert_eq!(lifted.rgba[4..7], [255, 255, 255]);
+        // a colourful fill moves far less than black does, and keeps its alpha
+        assert!(lifted.rgba[9] < 160 + 40);
+        assert_eq!(lifted.rgba[11], 90);
+        assert_eq!(icon.lifted_dark(0), icon);
     }
 
     #[test]

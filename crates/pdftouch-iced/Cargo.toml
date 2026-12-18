@@ -14,8 +14,16 @@ path = "src/main.rs"
 [dependencies]
 pdftouch-ui = { path = "../pdftouch-ui" }
 pdftouch-mcp = { path = "../pdftouch-mcp" }
-iced = { version = "0.14.0", default-features = false, features = ["canvas", "wgpu", "tiny-skia", "crisp", "image-without-codecs", "thread-pool"] }
+iced = { version = "0.14.0", default-features = false, features = ["advanced", "canvas", "wgpu", "tiny-skia", "crisp", "image-without-codecs", "thread-pool"] }
 rfd = "0.16"
+
+[dev-dependencies]
+# window-free drawing for the picture tests (`src/headless.rs`)
+iced_renderer = { version = "0.14", default-features = false }
+iced_runtime = "0.14"
+iced_tiny_skia = { version = "0.14", default-features = false }
+tiny-skia = "0.11"
+png = { version = "0.18", default-features = false }
 
 [lints]
 workspace = true

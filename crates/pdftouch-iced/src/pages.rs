@@ -13,6 +13,7 @@ use pdftouch_ui::marks::Mark;
 use pdftouch_ui::printjob::Raster;
 use pdftouch_ui::render::library_error;
 use pdftouch_ui::strip::Strip;
+use pdftouch_ui::view;
 
 use crate::page_view::{PageCanvas, PageMessage};
 
@@ -22,6 +23,9 @@ const PAGE_MARGIN: f64 = 24.0;
 const SCROLL_BAR: f64 = 16.0;
 /// The space between two pages of the strip, in pixels.
 const PAGE_GAP: f64 = 12.0;
+
+/// The page area's container: live mode finds its place in the window by it.
+pub const AREA_ID: widget::Id = widget::Id::new("page-area");
 
 /// The scroll area's identity, for scrolling it by command.
 pub fn scroll_id() -> widget::Id {
@@ -105,6 +109,31 @@ impl Pages {
     pub fn scrolled(&mut self, viewport: &scrollable::Viewport) {
         self.scroll = f64::from(viewport.absolute_offset().y);
         self.area = viewport.bounds().size();
+    }
+
+    /// The page under a point of the page area (pixels from its top-left corner) and the point
+    /// in that page's view pixels. `only` names the page to answer for, wherever the point is
+    /// (the end of a drag). Horizontal scroll is not tracked, so a page wider than the area is
+    /// located as if scrolled to the left (TODO(I7c)).
+    pub fn locate(&self, x: f64, y: f64, only: Option<usize>) -> Option<(usize, view::Point)> {
+        let laid = self.laid.as_ref()?;
+        let width = (laid.widest + 2.0 * PAGE_MARGIN).max(f64::from(self.area.width) - SCROLL_BAR);
+        for (index, &(w, h)) in laid.dims.iter().enumerate() {
+            let page = laid.first + index;
+            let top = PAGE_MARGIN + laid.strip.top(index)? - self.scroll;
+            let left = PAGE_MARGIN + (width - 2.0 * PAGE_MARGIN - w) / 2.0;
+            let inside = x >= left && x < left + w && y >= top && y < top + h;
+            if only.map_or(inside, |wanted| wanted == page) {
+                return Some((
+                    page,
+                    view::Point {
+                        x: x - left,
+                        y: y - top,
+                    },
+                ));
+            }
+        }
+        None
     }
 
     /// The page most in view.
@@ -367,6 +396,7 @@ impl Pages {
             .width(Length::Fill)
             .height(Length::Fill);
         container(strip)
+            .id(AREA_ID)
             .width(Length::Fill)
             .height(Length::Fill)
             .style(grey)

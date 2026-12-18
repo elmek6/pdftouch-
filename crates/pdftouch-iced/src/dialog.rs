@@ -17,6 +17,9 @@ use pdftouch_ui::theme::Palette;
 
 use crate::look;
 
+/// The dialog's window (title bar and body): live mode finds its place in the window by it.
+pub const BOX_ID: iced::widget::Id = iced::widget::Id::new("dialog-box");
+
 /// The box that takes the keyboard when a form opens.
 pub const FOCUS_ID: iced::widget::Id = iced::widget::Id::new("form-focus");
 
@@ -125,6 +128,11 @@ impl Dialogs {
             }
         }
         !was_open && self.form.as_ref().is_some_and(has_focus)
+    }
+
+    /// Whether a form is open that has a box wanting the keyboard.
+    pub fn has_focus_field(&self) -> bool {
+        self.form.as_ref().is_some_and(has_focus)
     }
 
     /// Whether a dialog covers the window (keys go to it, not to the shortcuts).
@@ -258,6 +266,7 @@ fn modal<'a>(
         .width(Length::Fill)
         .style(look::panel(p, Some(p.menu)));
     let window = container(column![title_bar, container(inner).padding(14)])
+        .id(BOX_ID)
         .width(width)
         .max_height(760)
         .style(look::framed(p, p.window));

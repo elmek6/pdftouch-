@@ -11,8 +11,8 @@ use iced::futures::channel::mpsc as wake;
 use iced::futures::{SinkExt, Stream, StreamExt};
 use pdftouch_mcp::ShotTarget;
 use pdftouch_mcp::{
-    ActionRequest, At, Coords, ErrorCode, KeyName, MouseAction, MouseArgs, ToolError, ToolOutput,
-    WindowCall,
+    ActionRequest, At, Coords, ErrorCode, FocusedField, KeyName, MouseAction, MouseArgs, ToolError,
+    ToolOutput, WindowCall,
 };
 use pdftouch_ui::controller::Controller;
 use pdftouch_ui::dialogform::Event;
@@ -21,6 +21,7 @@ use pdftouch_ui::live::Live;
 use pdftouch_ui::pipe::{self, PipeEvent};
 use pdftouch_ui::view;
 
+use iced::advanced::widget::operation::{Operation, Outcome};
 use iced::keyboard;
 
 use crate::Message;
@@ -29,6 +30,32 @@ use crate::page_view::{PageEvent, PageMessage};
 
 /// The receiving end of the wake-ups, taken once by the subscription's stream.
 static WAKES: OnceLock<Mutex<Option<wake::UnboundedReceiver<()>>>> = OnceLock::new();
+
+/// When the person last used the mouse or keyboard on the window (real events only: the
+/// virtual ones are played as messages and never pass through iced's event stream).
+static LAST_USER_INPUT: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Note that the person just used the window.
+pub fn note_user_input() {
+    if let Ok(mut last) = LAST_USER_INPUT.lock() {
+        *last = Some(Instant::now());
+    }
+}
+
+fn last_user_input() -> Option<Instant> {
+    LAST_USER_INPUT.lock().ok().and_then(|last| *last)
+}
+
+/// What only the running window knows when a call is handled.
+pub struct Facts<'a> {
+    /// The window is minimized.
+    pub minimized: bool,
+    /// The text box that has the keyboard.
+    pub focused: Option<FocusedField>,
+    /// The page under a window point (pixels), with the point in that page's view pixels;
+    /// `Some(page)` answers for that page wherever the point is (the end of a drag).
+    pub locate: &'a dyn Fn(f64, f64, Option<usize>) -> Option<(usize, view::Point)>,
+}
 
 /// The window's side of live mode.
 pub struct Bridge {
@@ -127,24 +154,27 @@ impl Bridge {
 pub enum Work {
     /// The answer is ready.
     Done(Result<ToolOutput, ToolError>),
-    /// Take a picture of the window (iced's own drawing, never the screen).
-    Picture,
+    /// Take a picture of the window (iced's own drawing, never the screen), then keep the
+    /// part this target names.
+    Picture(ShotTarget),
     /// Play these messages, as if the person had done it, then answer with nothing.
     Play(Vec<Message>),
 }
 
-/// What a call only the window answers asks of it. `minimized` comes from the window.
-pub fn window_work(ctl: &mut Controller, call: &WindowCall, minimized: bool) -> Work {
-    let gate =
-        |ctl: &Controller| pdftouch_ui::live::input_gate(ctl, minimized, None, Instant::now());
-    // TODO(I8): the user-quiet gap (`last_user_input`): iced's update does not tell real
-    // presses from played ones yet
+/// What a call only the window answers asks of it.
+pub fn window_work(ctl: &mut Controller, call: &WindowCall, facts: &Facts) -> Work {
+    let minimized = facts.minimized;
+    let gate = |ctl: &Controller| {
+        pdftouch_ui::live::input_gate(ctl, minimized, last_user_input(), Instant::now())
+    };
     let played = match call {
         WindowCall::UiState => {
-            // TODO(I8): the focused text box (iced keeps widget focus to itself)
-            return Work::Done(Ok(
-                pdftouch_ui::live::ui_state(ctl, None, minimized).output()
-            ));
+            return Work::Done(Ok(pdftouch_ui::live::ui_state(
+                ctl,
+                facts.focused,
+                minimized,
+            )
+            .output()));
         }
         WindowCall::RunAction(_) => Err(ToolError::new(
             ErrorCode::Internal,
@@ -155,18 +185,16 @@ pub fn window_work(ctl: &mut Controller, call: &WindowCall, minimized: bool) -> 
             if minimized {
                 return Work::Done(Err(pdftouch_ui::live::minimized_error()));
             }
-            if args.target != ShotTarget::Window {
-                // TODO(I8): crop to the page area or the dialog (iced does not give the
-                // widgets' places)
+            if args.target == ShotTarget::Dialog && ctl.dialog.is_none() {
                 return Work::Done(Err(ToolError::new(
-                    ErrorCode::Unavailable,
-                    "the iced window takes pictures of the whole window only",
-                    "take target window instead",
+                    ErrorCode::NotFound,
+                    "no dialog is open",
+                    "ui_state() tells what is open",
                 )));
             }
-            return Work::Picture;
+            return Work::Picture(args.target);
         }
-        WindowCall::Mouse(args) => gate(ctl).and_then(|()| mouse(ctl, args)),
+        WindowCall::Mouse(args) => gate(ctl).and_then(|()| mouse(ctl, args, facts)),
         WindowCall::Key(args) => gate(ctl).map(|()| {
             let chord = args.keys;
             let mut modifiers = keyboard::Modifiers::empty();
@@ -238,17 +266,10 @@ fn typed(text: &str) -> Vec<Message> {
     out
 }
 
-/// The virtual mouse on the current page, in its points (PDF space, y up).
-fn mouse(ctl: &mut Controller, args: &MouseArgs) -> Result<Vec<Message>, ToolError> {
+/// The virtual mouse on the pages: points in page points (PDF space, y up) on the current
+/// page, or in window pixels on any page. iced cannot play a mouse event on the menus and bars.
+fn mouse(ctl: &mut Controller, args: &MouseArgs, facts: &Facts) -> Result<Vec<Message>, ToolError> {
     const STEPS: u16 = 8;
-    if args.coords == Coords::WindowPx {
-        // TODO(I8): window pixels (iced does not give the page's place in the window)
-        return Err(ToolError::new(
-            ErrorCode::Unavailable,
-            "the iced window takes the mouse in page points only",
-            "give coords: page_pt",
-        ));
-    }
     let no_page = || {
         ToolError::new(
             ErrorCode::Unavailable,
@@ -256,25 +277,48 @@ fn mouse(ctl: &mut Controller, args: &MouseArgs) -> Result<Vec<Message>, ToolErr
             "open a document first",
         )
     };
-    let page = ctl
-        .shell
-        .current()
-        .map(|open| open.page)
-        .ok_or_else(no_page)?;
-    let frame = PageFrame::of(&mut ctl.shell).ok_or_else(no_page)?;
-    let to_view = |at: At| {
-        let (x, y) = frame.view.apply(at.x, at.y);
-        view::Point { x, y }
+    // where the point is: a page and a place in its view pixels
+    let (page, from, end) = match args.coords {
+        Coords::PagePt => {
+            let page = ctl
+                .shell
+                .current()
+                .map(|open| open.page)
+                .ok_or_else(no_page)?;
+            let frame = PageFrame::of(&mut ctl.shell).ok_or_else(no_page)?;
+            let to_view = |at: At| {
+                let (x, y) = frame.view.apply(at.x, at.y);
+                view::Point { x, y }
+            };
+            (page, to_view(args.at), args.to.map(to_view))
+        }
+        Coords::WindowPx => {
+            let (page, from) = (facts.locate)(args.at.x, args.at.y, None).ok_or_else(|| {
+                ToolError::new(
+                    ErrorCode::InvalidArgument,
+                    "that window point is not on a page: the iced window takes window pixels on pages only",
+                    "give a point on a page, or use run_action for the menus and bars",
+                )
+            })?;
+            let end = args
+                .to
+                .and_then(|to| (facts.locate)(to.x, to.y, Some(page)))
+                .map(|(_, point)| point);
+            (page, from, end)
+        }
     };
     let message = |event: PageEvent, at: view::Point| {
+        let window = match args.coords {
+            Coords::WindowPx => (args.at.x as f32, args.at.y as f32),
+            Coords::PagePt => (at.x as f32, at.y as f32),
+        };
         Message::Page(PageMessage {
             page,
             event,
             at,
-            window: (at.x as f32, at.y as f32),
+            window,
         })
     };
-    let from = to_view(args.at);
     // a click on the page closes an open menu first, as a real one does
     let mut out = vec![Message::CloseMenu, message(PageEvent::Hover, from)];
     match args.action {
@@ -291,14 +335,13 @@ fn mouse(ctl: &mut Controller, args: &MouseArgs) -> Result<Vec<Message>, ToolErr
         ]),
         MouseAction::Right => out.push(message(PageEvent::Secondary, from)),
         MouseAction::Drag => {
-            let Some(to) = args.to else {
+            let Some(end) = end else {
                 return Err(ToolError::new(
                     ErrorCode::InvalidArgument,
                     "drag needs to",
                     "give to: {x, y}",
                 ));
             };
-            let end = to_view(to);
             out.push(message(PageEvent::Press, from));
             for step in 1..=STEPS {
                 let part = f64::from(step) / f64::from(STEPS);
@@ -314,14 +357,119 @@ fn mouse(ctl: &mut Controller, args: &MouseArgs) -> Result<Vec<Message>, ToolErr
     Ok(out)
 }
 
-/// The picture iced took of the window, as the tool's answer.
+/// The picture iced took of the window, as the tool's answer: the whole window, or the part
+/// of it in `part` (logical pixels; what `target` names).
 pub fn picture_of(
     shot: &iced::window::Screenshot,
     max_px: Option<u32>,
+    target: ShotTarget,
+    part: Option<iced::Rectangle>,
 ) -> Result<ToolOutput, ToolError> {
+    let cropped;
+    let shot = match (target, part) {
+        (ShotTarget::Window, _) => shot,
+        (_, Some(part)) => {
+            cropped = crop(shot, part)?;
+            &cropped
+        }
+        (_, None) => {
+            return Err(ToolError::new(
+                ErrorCode::Unavailable,
+                "that part of the window has no place now",
+                "take target window instead",
+            ));
+        }
+    };
     let width = usize::try_from(shot.size.width).unwrap_or(0);
     let height = usize::try_from(shot.size.height).unwrap_or(0);
-    pdftouch_mcp::picture(width, height, &shot.rgba, max_px, ShotTarget::Window)
+    pdftouch_mcp::picture(width, height, &shot.rgba, max_px, target)
+}
+
+/// The part of a picture, `part` being in logical pixels.
+fn crop(
+    shot: &iced::window::Screenshot,
+    part: iced::Rectangle,
+) -> Result<iced::window::Screenshot, ToolError> {
+    let scale = if shot.scale_factor.is_finite() && shot.scale_factor > 0.0 {
+        shot.scale_factor
+    } else {
+        1.0
+    };
+    let edge = |value: f32, most: u32| -> u32 {
+        let px = (value * scale).round();
+        if px.is_finite() && px > 0.0 {
+            (px as u32).min(most)
+        } else {
+            0
+        }
+    };
+    let (x0, y0) = (
+        edge(part.x, shot.size.width),
+        edge(part.y, shot.size.height),
+    );
+    let x1 = edge(part.x + part.width, shot.size.width);
+    let y1 = edge(part.y + part.height, shot.size.height);
+    let unusable = |what: &str| {
+        ToolError::new(
+            ErrorCode::Unavailable,
+            format!("that part of the window {what}"),
+            "take target window instead",
+        )
+    };
+    if x1 <= x0 || y1 <= y0 {
+        return Err(unusable("has no size now"));
+    }
+    shot.crop(iced::Rectangle {
+        x: x0,
+        y: y0,
+        width: x1 - x0,
+        height: y1 - y0,
+    })
+    .map_err(|_| unusable("could not be cut out"))
+}
+
+/// Finds a container's place in the window by its id.
+struct FindBounds {
+    id: iced::widget::Id,
+    found: Option<iced::Rectangle>,
+}
+
+impl Operation<Option<iced::Rectangle>> for FindBounds {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<Option<iced::Rectangle>>)) {
+        operate(self);
+    }
+
+    fn container(&mut self, id: Option<&iced::widget::Id>, bounds: iced::Rectangle) {
+        if id == Some(&self.id) {
+            self.found = Some(bounds);
+        }
+    }
+
+    fn finish(&self) -> Outcome<Option<iced::Rectangle>> {
+        Outcome::Some(self.found)
+    }
+}
+
+/// Where the container with this id is in the window (logical pixels), once the window is laid
+/// out; `None` when there is no such container.
+pub fn bounds_of(id: iced::widget::Id) -> iced::Task<Option<iced::Rectangle>> {
+    iced::advanced::widget::operate(FindBounds { id, found: None })
+}
+
+/// The text box that has the keyboard (`None`: none has).
+pub fn focus_probe() -> iced::Task<Option<FocusedField>> {
+    use iced::widget::operation::is_focused;
+    is_focused(crate::FIND_ID).then(|find| {
+        if find {
+            return iced::Task::done(Some(FocusedField::FindBox));
+        }
+        is_focused(crate::PAGE_BOX_ID).then(|page| {
+            if page {
+                return iced::Task::done(Some(FocusedField::PageBox));
+            }
+            is_focused(crate::PROP_EDIT_ID).map(|prop| prop.then_some(FocusedField::PropertyEdit))
+        })
+    })
 }
 
 /// One wake-up for each event the pipe queued.
@@ -350,8 +498,18 @@ mod tests {
     #[test]
     fn calls_become_answers_pictures_or_played_messages() {
         let mut ctl = Controller::new(Store::in_memory());
+        let nowhere = |_: f64, _: f64, _: Option<usize>| None;
+        let window = Facts {
+            minimized: false,
+            focused: None,
+            locate: &nowhere,
+        };
+        let hidden = Facts {
+            minimized: true,
+            ..window
+        };
         assert!(matches!(
-            window_work(&mut ctl, &WindowCall::UiState, false),
+            window_work(&mut ctl, &WindowCall::UiState, &window),
             Work::Done(Ok(_))
         ));
         let shot = |target| {
@@ -361,15 +519,15 @@ mod tests {
             })
         };
         assert!(matches!(
-            window_work(&mut ctl, &shot(ShotTarget::Window), false),
-            Work::Picture
+            window_work(&mut ctl, &shot(ShotTarget::Window), &window),
+            Work::Picture(ShotTarget::Window)
         ));
         assert!(matches!(
-            window_work(&mut ctl, &shot(ShotTarget::Window), true),
+            window_work(&mut ctl, &shot(ShotTarget::Window), &hidden),
             Work::Done(Err(_))
         ));
         assert!(matches!(
-            window_work(&mut ctl, &shot(ShotTarget::Dialog), false),
+            window_work(&mut ctl, &shot(ShotTarget::Dialog), &window),
             Work::Done(Err(_))
         ));
         let key = WindowCall::Key(pdftouch_mcp::KeyArgs {
@@ -380,7 +538,7 @@ mod tests {
                 alt: false,
             },
         });
-        let Work::Play(played) = window_work(&mut ctl, &key, false) else {
+        let Work::Play(played) = window_work(&mut ctl, &key, &window) else {
             panic!("a key is played");
         };
         assert!(matches!(played.as_slice(), [Message::Key(_)]));

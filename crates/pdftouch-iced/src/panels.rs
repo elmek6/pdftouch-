@@ -64,6 +64,11 @@ impl Panels {
         }
     }
 
+    /// Whether a property row is being typed in.
+    pub fn editing(&self) -> bool {
+        self.props.editing.is_some()
+    }
+
     /// The thumbnail view's height, as far as the window says.
     pub fn set_height(&mut self, height: f32) {
         self.height = height.max(1.0);

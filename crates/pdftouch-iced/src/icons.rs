@@ -20,7 +20,7 @@ impl Icons {
             .borrow_mut()
             .entry((action, size, lift))
             .or_insert_with(|| {
-                let pixels = icons::load(action.icon()?, size)?.lifted(lift);
+                let pixels = icons::load(action.icon()?, size)?.lifted_dark(lift);
                 Some(image::Handle::from_rgba(
                     u32::try_from(pixels.width).ok()?,
                     u32::try_from(pixels.height).ok()?,

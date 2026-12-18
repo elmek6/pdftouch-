@@ -6,6 +6,8 @@
 
 mod dialog;
 mod filedialog;
+#[cfg(test)]
+mod headless;
 mod icons;
 mod live;
 mod look;
@@ -22,7 +24,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use iced::widget::{column, container, row, scrollable, stack};
-use iced::{Element, Length, Size, Subscription, Task, Theme, event, keyboard, widget};
+use iced::{Element, Length, Size, Subscription, Task, Theme, event, keyboard, mouse, widget};
 use pdftouch_ui::action::{Action, Key};
 use pdftouch_ui::controller::{Controller, Effect};
 use pdftouch_ui::dialogform;
@@ -115,10 +117,19 @@ enum Message {
     Dialog(DialogMessage),
     /// Live mode: the pipe queued an event.
     LiveWake,
-    /// Live mode: iced took the picture a call asked for.
+    /// Live mode: iced took the picture a call asked for, and found the part of it wanted.
     Shot(
         std::sync::Arc<pdftouch_mcp::ActionRequest>,
         Option<iced::window::Screenshot>,
+        Option<iced::Rectangle>,
+    ),
+    /// Live mode: whether the window is minimized, asked for a call of the window.
+    Asked(std::sync::Arc<pdftouch_mcp::ActionRequest>, bool),
+    /// Live mode: the box that has the keyboard, asked for `ui_state` (and the minimized state).
+    Focused(
+        std::sync::Arc<pdftouch_mcp::ActionRequest>,
+        bool,
+        Option<pdftouch_mcp::FocusedField>,
     ),
     /// The monitor's scale factor (at the start, and when the window moves to another monitor).
     Rescaled(f32),
@@ -167,6 +178,11 @@ impl App {
     fn new(files: Vec<PathBuf>) -> (Self, Task<Message>) {
         let mut ctl = Controller::new(Store::open());
         ctl.open_files(files);
+        Self::with(ctl)
+    }
+
+    /// The window over a controller that is set up already.
+    fn with(mut ctl: Controller) -> (Self, Task<Message>) {
         let snapshot = Snapshot::take(&mut ctl, false);
         let mut app = Self {
             ctl,
@@ -354,24 +370,80 @@ impl App {
         self.sync()
     }
 
-    /// Carry out a call of live mode that only the window can (a picture, virtual input).
+    /// Carry out a call of live mode that only the window can (a picture, virtual input): first
+    /// ask iced whether the window is minimized (a task, not a value).
     fn window_work(&mut self, request: pdftouch_mcp::ActionRequest) -> Task<Message> {
-        // TODO(I8): iced's minimized state (window::is_minimized is a task, not a value)
-        match live::window_work(&mut self.ctl, &request.call, false) {
+        let request = std::sync::Arc::new(request);
+        iced::window::latest().then(move |id| {
+            let request = std::sync::Arc::clone(&request);
+            match id {
+                Some(id) => iced::window::is_minimized(id).map(move |minimized| {
+                    Message::Asked(std::sync::Arc::clone(&request), minimized.unwrap_or(false))
+                }),
+                None => Task::done(Message::Asked(request, false)),
+            }
+        })
+    }
+
+    /// The top-left corner of the page area in the window, as the view lays the bars out.
+    fn page_origin(&self) -> (f32, f32) {
+        let snapshot = &self.snapshot;
+        let mut x = 0.0;
+        let mut y = menu::BAR_HEIGHT;
+        y += toolbar::ROW_HEIGHT * if snapshot.edit { 2.0 } else { 1.0 };
+        if !snapshot.tabs.is_empty() {
+            if snapshot.tabs_vertical {
+                x += tabs::LIST_WIDTH;
+            } else {
+                y += tabs::HEIGHT;
+            }
+        }
+        if self.props_shown() {
+            x += panels::PROPS_WIDTH;
+        }
+        (x, y)
+    }
+
+    /// A call of the window, now that it is known whether the window is minimized.
+    fn window_call(
+        &mut self,
+        request: &std::sync::Arc<pdftouch_mcp::ActionRequest>,
+        minimized: bool,
+        focused: Option<pdftouch_mcp::FocusedField>,
+    ) -> Task<Message> {
+        let (left, top) = self.page_origin();
+        let pages = &self.pages;
+        let locate = |x: f64, y: f64, only: Option<usize>| {
+            pages.locate(x - f64::from(left), y - f64::from(top), only)
+        };
+        let facts = live::Facts {
+            minimized,
+            focused,
+            locate: &locate,
+        };
+        match live::window_work(&mut self.ctl, &request.call, &facts) {
             live::Work::Done(outcome) => {
-                self.bridge.answer(&request, outcome);
+                self.bridge.answer(request, outcome);
                 Task::none()
             }
-            live::Work::Picture => {
-                let request = std::sync::Arc::new(request);
-                iced::window::latest().then(move |id| {
+            live::Work::Picture(target) => {
+                let request = std::sync::Arc::clone(request);
+                let part = match target {
+                    pdftouch_mcp::ShotTarget::Window => Task::done(None),
+                    pdftouch_mcp::ShotTarget::PageArea => live::bounds_of(pages::AREA_ID),
+                    pdftouch_mcp::ShotTarget::Dialog => live::bounds_of(dialog::BOX_ID),
+                };
+                part.then(move |part| {
                     let request = std::sync::Arc::clone(&request);
-                    match id {
-                        Some(id) => iced::window::screenshot(id).map(move |shot| {
-                            Message::Shot(std::sync::Arc::clone(&request), Some(shot))
-                        }),
-                        None => Task::done(Message::Shot(request, None)),
-                    }
+                    iced::window::latest().then(move |id| {
+                        let request = std::sync::Arc::clone(&request);
+                        match id {
+                            Some(id) => iced::window::screenshot(id).map(move |shot| {
+                                Message::Shot(std::sync::Arc::clone(&request), Some(shot), part)
+                            }),
+                            None => Task::done(Message::Shot(request, None, part)),
+                        }
+                    })
                 })
             }
             live::Work::Play(messages) => {
@@ -380,7 +452,7 @@ impl App {
                     .map(|message| self.update(message))
                     .collect();
                 self.bridge
-                    .answer(&request, Ok(pdftouch_mcp::ToolOutput::Empty));
+                    .answer(request, Ok(pdftouch_mcp::ToolOutput::Empty));
                 Task::batch(tasks)
             }
         }
@@ -639,13 +711,33 @@ impl App {
                 }
                 return Task::batch(tasks);
             }
-            Message::Shot(request, shot) => {
-                let max_px = match &request.call {
-                    pdftouch_mcp::WindowCall::Screenshot(args) => args.max_px,
-                    _ => None,
+            Message::Asked(request, minimized) => {
+                if matches!(request.call, pdftouch_mcp::WindowCall::UiState) {
+                    // a box of a dialog says so itself; the others are asked of iced
+                    if self.dialogs.has_focus_field() {
+                        let field = Some(pdftouch_mcp::FocusedField::DialogField);
+                        return self.window_call(&request, minimized, field);
+                    }
+                    let editing = self.panels.editing();
+                    return live::focus_probe().map(move |field| {
+                        let field = field.filter(|_| {
+                            editing || field != Some(pdftouch_mcp::FocusedField::PropertyEdit)
+                        });
+                        Message::Focused(std::sync::Arc::clone(&request), minimized, field)
+                    });
+                }
+                return self.window_call(&request, minimized, None);
+            }
+            Message::Focused(request, minimized, focused) => {
+                return self.window_call(&request, minimized, focused);
+            }
+            Message::Shot(request, shot, part) => {
+                let (max_px, target) = match &request.call {
+                    pdftouch_mcp::WindowCall::Screenshot(args) => (args.max_px, args.target),
+                    _ => (None, pdftouch_mcp::ShotTarget::Window),
                 };
                 let outcome = match shot {
-                    Some(shot) => live::picture_of(&shot, max_px),
+                    Some(shot) => live::picture_of(&shot, max_px, target, part),
                     None => Err(pdftouch_mcp::ToolError::new(
                         pdftouch_mcp::ErrorCode::Internal,
                         "the window could not be drawn",
@@ -669,6 +761,21 @@ impl App {
                     key_message(key.as_ref(), modifiers)
                 }
                 _ => None,
+            }),
+            // the person's own input, for live mode's "the user is at work" rule (virtual input is
+            // played as messages and never comes through here)
+            event::listen_with(|event, _, _| {
+                if matches!(
+                    event,
+                    iced::Event::Mouse(
+                        mouse::Event::CursorMoved { .. }
+                            | mouse::Event::ButtonPressed(_)
+                            | mouse::Event::WheelScrolled { .. }
+                    ) | iced::Event::Keyboard(keyboard::Event::KeyPressed { .. })
+                ) {
+                    live::note_user_input();
+                }
+                None
             }),
             iced::window::resize_events().map(|(_, size)| Message::Resized(size)),
             iced::window::events().filter_map(|(_, event)| match event {
