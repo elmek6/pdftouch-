@@ -44,8 +44,8 @@ sunucunun kendini tanıtırken yapay zekaya verdiği metindir (İngilizce, oldu�
     sonucu (ve istenirse render'ı) döndürür, sonra geri alır.
 13. **Toplu iş hep ya da hiç.** `batch` = tek çağrıda birden çok adım. Biri hata verirse öncekiler de geri
     alınır, belge yarım kalmaz; hata hangi adımda olduğunu söyler (`step`). Başarılı `batch` undo'da tek adımdır.
-14. **Katman kuralı.** `pdftouch-mcp` L3.5 düzeyinde (M6a'dan beri), Slint **bilmez**; `pdftouch-doc`,
-    `pdftouch-pdfium`, `pdftouch-pdf`, `pdftouch-core`'a bağlanır. `pdftouch-app` (L4) ona bağlanır ve canlı
+14. **Katman kuralı.** `pdftouch-mcp` L3.5 düzeyinde (M6a'dan beri), pencere kütüphanesi **bilmez**; `pdftouch-doc`,
+    `pdftouch-pdfium`, `pdftouch-pdf`, `pdftouch-core`'a bağlanır. `pdftouch-iced` (L4, eskiden Slint'li `pdftouch-app`) ona bağlanır ve canlı
     kipte aynı sunucuyu pencerenin içinde çalıştırır. Crate eklemek kullanıcı kararı; katman tablosu
     `tests/layers.rs`'te güncellenir.
 
@@ -210,6 +210,11 @@ file_exists, pdf_error, font_missing_glyph, limit_exceeded, unavailable, job_exp
 
 ### Canlı kip mimarisi (M6a)
 
+> **2026-12-18 (I8):** Slint ön yüzü (`pdftouch-app`, `slintapp.rs`) silindi. Aşağıdaki M6a/M6b anlatısı
+> Slint dönemini anlatır; bugün pencere `pdftouch-iced`: boru olayları iced `Subscription`'ı (`src/live.rs`),
+> ekran resmi iced `window::screenshot`, `dialog`/`page_area` kırpması container kimliğiyle, sanal olaylar iced
+> mesajı olarak oynatılır. Mantık (`live.rs`, `pipe.rs`, `LiveDocs`) `pdftouch-ui`'de.
+
 `pdftouch-mcp.exe --live` yalnızca köprüdür: stdin satırlarını `\\.\pipe\pdftouch-<kullanıcı adının sha256'sı>-in`
 borusuna yazar, `-out` borusundan geleni stdout'a (iki boru: senkron boru tutamacı aynı anda okuyup yazamaz).
 Pencere yoksa köprü `initialize`/`tools/list`/`help`/`status`'u kendi cevaplar, diğer her araç `unavailable`
@@ -241,7 +246,7 @@ pencere konumu ve kaydırması (`area-x/y`, `area-content-x/y`). Tuşlar `KeyNam
 ctrl/shift/alt. Sınırlar: kullanıcı son 1 sn içinde fare/klavye kullandıysa `busy` (`live::USER_QUIET`,
 winit olayından ölçülür); Allow/Deny açıkken sanal girdi `denied_by_user` ("only the user can answer
 this"); simge durumunda `unavailable`. `ui_state` `menu_open` vermez (Slint menünün açık olduğunu
-söylemiyor); yerine `minimized`.
+söylemiyordu; iced sürümünde de yok); yerine `minimized`.
 
 ### Kullanıcı kararları (M0, 2026-11-17)
 - JSON: **`serde_json`** (yalnızca `pdftouch-mcp`'de); ileride istenirse kendi çözücümüz.
@@ -283,7 +288,7 @@ claude mcp add pdftouch-live -- "<proje>\target\release\pdftouch-mcp.exe" --live
 ## 10. Bilinen sapmalar
 
 - `add_text` konumu taban çizgisi başlangıcı (uygulama: kutunun sol üst köşesi).
-- `ui_state`'te `menu_open` yok (Slint bildirmiyor); yerine `minimized`.
+- `ui_state`'te `menu_open` yok (Slint bildirmiyordu, iced'de de eklenmedi); yerine `minimized`.
 - `key` kendi 64 tuşluk `KeyName` enum'unu kullanır (app'in `Key`'i yalnızca kısayol tuşları).
 - `new_document` belgeyi dirty açar (`Document::new_with` gibi); kapatmak `discard:true` ister.
 - Renk ayrıştırma ve yazı boyutu sınırı app'ten kopyalandı (pdftouch-mcp app'e bağlanamaz).

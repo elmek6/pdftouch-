@@ -1,5 +1,8 @@
 # Sıkı (Qt ölçülü) diyalog biçimi
 
+> **Tarihçe (2026-12-18):** Slint ön yüzü I8'de silindi; `main.slint` artık yok. Bu ölçüler iced
+> tarafında `crates/pdftouch-iced/src/look.rs`'te izlenir (düğmeler `look::compact`). Aşağısı Slint dönemini anlatır.
+
 PDF Touch+'ta 2026-11-17'de form diyaloglarına uygulanan ölçü düzeni (`30a9873`). Amaç: Slint
 Fluent stilinin uzun, bol boşluklu kontrolleri yerine Windows/Qt (Fusion) diyaloglarının sıkı görünümü.
 Başka Slint programlarına da aynen taşınabilir.

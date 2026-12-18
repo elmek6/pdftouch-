@@ -25,8 +25,8 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
 
 1. Rust kodu **ayrı depoda**, Python projesi olduğu gibi kalır, yalnızca okunur (istisnalar
    AGENTS.md'de). **PyO3 köprüsü yok.**
-2. Arayüz **saf Rust**: Slint 1.18 (software renderer, winit, erişilebilirlik; çerçevesiz pencere,
-   başlık çubuğu + sekmeler + menü Slint'te çizilir). egui'nin yerini aldı (karar 2026-10-23:
+2. Arayüz **saf Rust**: **iced 0.14** (2026-12-17 kararı; Slint 2026-12-18'de, I8'de silindi). Önceki: Slint 1.18 (software renderer, winit, erişilebilirlik; çerçevesiz pencere,
+   başlık çubuğu + sekmeler + menü Slint'te çizilirdi). Slint egui'nin yerini almıştı (karar 2026-10-23:
    egui Windows'ta yerel hissettirmiyordu). Dosya diyalogları `rfd`. Slint lisansı seçilmeyecek:
    program yalnızca kullanıcının kendi kullanımı için (kullanıcı kararı 2026-10-26).
 3. **Aşamalı**: her aşama sonunda çalışan program + yerel commit. Push yok.
@@ -35,8 +35,8 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
    tuş beklemez** (2026-10-25; hata olursa mesaj 30 sn görünür, pencere kendiliğinden kapanır).
 6. Bir parça bilinçli olarak sonraya bırakılabilir; bırakılan şey "Açık kalemler"e yazılır.
 7. Program ikonu Python sürümünün ikonu (2026-10-25): `assets/app/pdftouch.ico`, Python'un
-   `src/assets/pdftouch.png`'sinden 16–256 px üretildi; exe'ye `build.rs` gömer, Slint başlık
-   çubuğu 32 px resmini 16 px çizer.
+   `src/assets/pdftouch.png`'sinden 16–256 px üretildi; exe'ye `pdftouch-iced/build.rs` gömer, pencere
+   ikonu 32 px resmidir (`appicon.rs`).
 
 ## Aşama durumu
 
@@ -61,8 +61,11 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
 | Form doldurma (MCP): `list_form_fields`, `fill_form`; AcroForm okuma/yazma `pdftouch-pdf/src/form.rs` | 2026-12-08 | `pdf/tests/form.rs` (6), `mcp/tests/form.rs` (3), clippy temiz; gerçek formla elle denenmedi |
 | Düşman girdi: `tests/hostile.rs` (sabit tohumlu bozma, 6 okuyucu); iki gerçek hata: `bfrange` ve `/W` aralığı milyarlarca kayıt üretiyordu, `/W` ve `/Differences` taşıyordu | 2026-11-14 | `Derle.bat`; 200 bin tur de temiz |
 | Görünüm uyumu (Python'a): pencere açmadan PNG üretimi (`screens.rs`, `Headless`), ana pencere (özellik başlığı, Filter düğmesi, zoom kutusu), Print penceresi, sayfa diyalogları/Import/About/Unsaved/Shift+Tab | `e382ca5`…`9004461`, `b1ba14d`, `d8d8bbf`, `f90f8a9`, `5a5dffe` | `Derle.bat --qe` temiz; pencerede denendi (2026-11-17): ana pencere, Filter menüsü, Print, Delete Pages, Unsaved, Shift+Tab |
+| **Slint → iced geçişi I1–I8** (dal `iced`; plan `docs/ICED_GECIS.md`): `pdftouch-ui` (L3.8) + `pdftouch-iced` (L4); kabuk, sayfa görünümü, diyaloglar, canlı kip, pano, yazdırma, kısayollar, tema, DPI; **I8: Slint silindi, iced = `pdftouch.exe`** | `143b755`…`7a2484f`, I8 `cf38daf` (2026-12-17/18) | `Derle.bat --hizli` temiz; pencere-siz PNG (`headless.rs`); kullanıcı turu yapılmadı |
 
 ## Sıradaki adımlar
+
+**iced geçişi (2026-12-18):** I1–I8 bitti; I8 `cf38daf` Slint'i sildi (`pdftouch.exe` artık iced). Sıradaki: kullanıcı turu (iced penceresi elle). Slint'le birlikte giden ve iced'de karşılığı olmayan testler: canlı kip pencere testi (`livewindow.rs`: ekran resmi, sanal fare/tuş, `busy`, Allow/Deny sırasında ret) ve başsız ekran görüntüleri (`screens.rs`) — TODO: iced `headless.rs` ile yeniden yazılmalı (kullanıcı kararı).
 
 **Görünüm uyumu işi (kullanıcı isteği, 2026-11-14):** Rust arayüzü Python'a görsel olarak çok
 benzemeli; piksel piksel değil, **fark en çok %5**. Öncelik **Print penceresi** (önizleme dahil).
@@ -150,14 +153,17 @@ crates/pdftouch-pdf/      lopdf üzerine nesne modeli, gömme, tek sayfa, pano P
 crates/pdftouch-doc/      geri alma, sayfa işlemleri, sürüm sayaçları
 crates/pdftouch-pdfium/   PDFium render, kaplama, arama
 crates/pdftouch-print/    yazdırma yerleşim aritmetiği;  crates/pdftouch-settings/  ayar anahtarları
-crates/pdftouch-app/      arayüz, ikili `pdftouch`. Slint bilmeyenler: action, menu, controller, shell
-                          (+shell/*), view, gesture, marks, strip, thumbs, tabs, panelstate, dialogform,
-                          pagedialog, printdialog, printform, printjob, winprint, store, sysclip, keymap,
-                          shellreg, password, colour, theme, icons, icons_data, appicon, render, slintmenu.
-                          Slint: slintapp + ui/main.slint (+ build.rs: slint-build, exe ikonu)
+crates/pdftouch-mcp/      MCP sunucusu (stdio, --live köprüsü);  crates/pdftouch-ocr/  Windows OCR
+crates/pdftouch-ui/       pencere kütüphanesi bilmeyen arayüz mantığı: action, menu, controller, shell,
+                          view, gesture, marks, strip, panelstate, dialogform, printform, store, live, pipe ...
+crates/pdftouch-iced/     arayüz (iced), ikili `pdftouch`; build.rs exe ikonu; headless.rs başsız PNG;
+                          tests/layers.rs katman testi (Slint ön yüzü `pdftouch-app` I8'de silindi)
 ```
 
-## Arayüz (Slint) — kod nerede, nasıl değişir
+## Arayüz (Slint, tarihçe) — kod nerede, nasıl değişir
+
+> **2026-12-18 (I8):** Slint ön yüzü silindi; bu bölüm `main` dalındaki Slint sürümünü anlatır. Bugünkü
+> arayüz `crates/pdftouch-iced/` (iced), mantık `pdftouch-ui`'de; görünüm denetimi `headless.rs` PNG'leriyle.
 
 - `slintapp.rs` + `ui/main.slint` Slint'i bilen tek yer: modelleri doldurur (`sync`), geri
   çağrıları `Controller`'a bağlar, `Effect`leri uygular. Mantık pencere-siz: `controller`,
@@ -181,7 +187,7 @@ crates/pdftouch-app/      arayüz, ikili `pdftouch`. Slint bilmeyenler: action, 
   `SetCursorPos` + `mouse_event` ile tık, `SendKeys` ile tuş.
 - Program `$env:LOCALAPPDATA = "<scratchpad>\lad"` ile başlatılır: ayarlar ve Recent Files
   kullanıcınınkinden ayrı kalır (kişisel veri ekrana gelmez, ilk açılış da denenebilir).
-- Yüksek DPI: sistem ölçeğine dokunmadan `$env:SLINT_SCALE_FACTOR = "1.5"` ile başlat.
+- Yüksek DPI: sistem ölçeğine dokunmadan `$env:SLINT_SCALE_FACTOR = "1.5"` ile başlat (Slint dönemi; iced için karşılığı denenmedi — TODO).
 - Sürükle-bırak: betikte bir WinForms penceresi `MouseDown`'da `DoDragDrop(FileDropList)` çağırır,
   ayrı bir runspace `SetCursorPos` + `mouse_event` ile basıp uygulamaya taşır ve bırakır.
 - Snap: `keybd_event` yerine `SendInput` (Win + ok, genişletilmiş bayrak); Snap Assist sonraki tuşu
@@ -222,6 +228,8 @@ göstergedir. Ölçüm 2026-10-26, S7 sonrası (yalnızca Slint):
 - Bellek: boş pencere ~32 MB, 12 sayfalık belgeyle ~42 MB (çalışma kümesi).
 - **Görünüm uyumu işi (2026-11-17):** app `src/` 16659, `.slint` 3375, `tests/` 6252 satır (`wc -l`); işin kendisi ~+250 satır (`Headless`, `screens.rs`, form satırları). Print penceresi 22 alan satırından ~14 satıra indi.
 - **Görünüm uyumu oturumu (2026-11-17):** 4 ajan + ana oturum, `git diff --shortstat c7cdec2 HEAD`: 15 dosya, +453 / −129 satır (net ~+324). Ajan süreleri kabaca: ajan 1 ~15 dk duvar (~25 dk ajan süresi), ajan 2 ~37 dk, ajan 3 ~1,5 sa, ana oturum (doğrulama + DURUM) ~35 dk, bunun ~10 dk'sı `Derle.bat` (tam derleme). Sonrası: app `src/` 16.874, `.slint` 3.452, `tests/` 6.286 satır.
+- **iced geçişi I1–I7 (2026-12-18):** `pdftouch-iced` `src/` 5.079 satır (testler içinde), `pdftouch-ui` `src/` 16.035 (çoğu Slint'ten taşındı); iced debug exe 45,7 MB (I5) → 49,3 MB (I7d); `--hizli` toplam 87 sn (I7d, testler dahil) ile 3 dk 38 sn (I6) arası; 5 ajan oturumu sırayla (Opus-low ve Sonnet-medium) + ana oturumda küçük işler.
+- **I8, Slint'in silinmesi (2026-12-18, `cf38daf`):** commit 46 dosya, +322 / −10.049 satır (`pdftouch-app` tek başına −7.692: `slintapp.rs` 2.614, `main.slint` 3.838; kalanı çoğu `Cargo.lock`). Test sayısı 869 → 864 (Slint'e bağlı 5 test gitti: `livewindow`, `screens`, 3 menü bloğu/slot testi; katman 5, ikon 2, menü 3 testi taşındı). `Derle.bat --hizli` 137 sn (testler dahil, artımlı). Debug exe 49,3 MB. **LTO'lu release exe 21,6 MB** (Slint `pdftouch.exe` ~26,6 MB: −5 MB); yalnızca `pdftouch-iced` release derlemesi 3 dk 44 sn (Slint'te tam release ~4 dk 50 sn). Bir ajan oturumu (Opus).
 - **Gözlem:** Rust'ta çekirdek ucuz ve doğrulanabilir; pahalı kalem arayüz (egui'de her şey elle
   kurulur). B4+B7 app'e ~2.700 satır, B3 ~1.050, B6 ~1.500 satır `src/` ekledi.
 
