@@ -339,3 +339,59 @@ pub const EDIT_BAR: &[Entry] = &[
     Entry::Command(Action::MovePage),
     Entry::Command(Action::ExportPages),
 ];
+
+/// The letter that opens a menu together with Alt, the underlined one: the first, except that
+/// File already has the F of Filter.
+pub fn mnemonic(menu: Menu) -> char {
+    match menu {
+        Menu::Filter => 'l',
+        other => other
+            .label()
+            .chars()
+            .next()
+            .map_or(' ', |first| first.to_ascii_lowercase()),
+    }
+}
+
+/// The place in the bar of the menu that Alt and `letter` open.
+pub fn menu_for_mnemonic(letter: char) -> Option<usize> {
+    let letter = letter.to_ascii_lowercase();
+    Menu::ALL.iter().position(|menu| mnemonic(*menu) == letter)
+}
+
+/// The title split round its underlined letter: before, the letter, after.
+pub fn title_parts(menu: Menu) -> [String; 3] {
+    let label = menu.label();
+    let letter = mnemonic(menu);
+    match label
+        .char_indices()
+        .find(|(_, c)| c.to_ascii_lowercase() == letter)
+    {
+        Some((at, c)) => [
+            label[..at].to_owned(),
+            c.to_string(),
+            label[at + c.len_utf8()..].to_owned(),
+        ],
+        None => [label.to_owned(), String::new(), String::new()],
+    }
+}
+
+#[cfg(test)]
+mod mnemonic_tests {
+    use super::*;
+
+    #[test]
+    fn every_menu_has_its_own_letter_in_its_title() {
+        let mut seen = Vec::new();
+        for (index, menu) in Menu::ALL.into_iter().enumerate() {
+            let letter = mnemonic(menu);
+            assert!(!seen.contains(&letter));
+            seen.push(letter);
+            assert_eq!(menu_for_mnemonic(letter), Some(index));
+            let [before, mark, after] = title_parts(menu);
+            assert_eq!(format!("{before}{mark}{after}"), menu.label());
+            assert!(!mark.is_empty());
+        }
+        assert_eq!(menu_for_mnemonic('x'), None);
+    }
+}

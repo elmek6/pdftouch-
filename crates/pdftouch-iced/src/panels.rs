@@ -339,10 +339,10 @@ impl Panels {
                     .into()
                 };
                 row![
-                    text(line.label.clone())
-                        .size(TEXT)
-                        .wrapping(Wrapping::None)
-                        .width(Length::FillPortion(2)),
+                    // a long label is cut at its column, not drawn over the value
+                    container(text(line.label.clone()).size(TEXT).wrapping(Wrapping::None))
+                        .width(Length::FillPortion(2))
+                        .clip(true),
                     container(value).width(Length::FillPortion(3)).clip(true),
                 ]
                 .padding(iced::Padding::default().left(16))

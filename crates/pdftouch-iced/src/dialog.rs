@@ -31,6 +31,8 @@ pub enum DialogMessage {
     Moved(Id, Point),
     /// The unsaved-changes question was answered.
     Unsaved(Answer),
+    /// Live mode's `type_text`: the words go to the end of the box that has the keyboard.
+    Type(String),
     /// Something was done in a box of several lines.
     Edit(Id, text_editor::Action),
 }
@@ -151,6 +153,26 @@ impl Dialogs {
                 let edits = action.is_edit();
                 content.perform(action);
                 edits.then(|| Event::Text(id, content.text()))
+            }
+            DialogMessage::Type(words) => {
+                let form = self.form.as_ref()?;
+                // the box that has the keyboard, else the first box to type in
+                let all = || form.fields.iter().chain(&form.side);
+                let typable = |field: &&Field| {
+                    matches!(field.kind, Kind::Text | Kind::Password | Kind::Multiline)
+                };
+                let field = all()
+                    .find(|field| field.focus)
+                    .or_else(|| all().find(typable))?;
+                let id = field.id;
+                let text = format!("{}{words}", field.text);
+                if let Some(content) = self.kept.editors.get_mut(&id) {
+                    // typed at the end, as keys would (a new content would not be redrawn)
+                    content.perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
+                    let words = std::sync::Arc::new(words);
+                    content.perform(text_editor::Action::Edit(text_editor::Edit::Paste(words)));
+                }
+                Some(Event::Text(id, text))
             }
             DialogMessage::Unsaved(_) => None,
         }
@@ -766,6 +788,32 @@ mod tests {
         assert_eq!(
             dialogs.event(DialogMessage::Form(Event::Cancel)),
             Some(Event::Cancel)
+        );
+    }
+
+    #[test]
+    fn typed_words_go_to_the_focused_box() {
+        let mut dialogs = Dialogs {
+            form: Some(Form {
+                title: String::new(),
+                fields: vec![Field {
+                    kind: Kind::Multiline,
+                    text: "a".to_owned(),
+                    focus: true,
+                    id: Id::Text,
+                    ..Field::note("")
+                }],
+                side: Vec::new(),
+                ok: "OK".to_owned(),
+                ok_enabled: true,
+                close: false,
+                width: 300.0,
+            }),
+            ..Dialogs::default()
+        };
+        assert_eq!(
+            dialogs.event(DialogMessage::Type("bc".to_owned())),
+            Some(Event::Text(Id::Text, "abc".to_owned()))
         );
     }
 }

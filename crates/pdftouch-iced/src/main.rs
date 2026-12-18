@@ -115,6 +115,15 @@ enum Message {
     Dialog(DialogMessage),
     /// Live mode: the pipe queued an event.
     LiveWake,
+    /// Live mode: iced took the picture a call asked for.
+    Shot(
+        std::sync::Arc<pdftouch_mcp::ActionRequest>,
+        Option<iced::window::Screenshot>,
+    ),
+    /// The monitor's scale factor (at the start, and when the window moves to another monitor).
+    Rescaled(f32),
+    /// Alt and a menu's letter: open that menu.
+    OpenMenu(usize),
 }
 
 /// The window's state.
@@ -179,7 +188,11 @@ impl App {
             dialogs: Dialogs::default(),
             bridge: live::Bridge::start(),
         };
-        let task = app.sync();
+        // the monitor's scale, for sharp page pictures
+        let scale = iced::window::latest()
+            .and_then(iced::window::scale_factor)
+            .map(Message::Rescaled);
+        let task = Task::batch([app.sync(), scale]);
         (app, task)
     }
 
@@ -260,6 +273,8 @@ impl App {
     /// Write the window again from what the controller says now.
     fn sync(&mut self) -> Task<Message> {
         let mut tasks = self.carry_out();
+        // the Text tool's click, a double click's object edit, a locked file's password
+        self.ctl.open_wanted_dialogs();
         if self.dialogs.sync(&mut self.ctl) {
             tasks.push(widget::operation::focus(dialog::FOCUS_ID));
         }
@@ -339,6 +354,38 @@ impl App {
         self.sync()
     }
 
+    /// Carry out a call of live mode that only the window can (a picture, virtual input).
+    fn window_work(&mut self, request: pdftouch_mcp::ActionRequest) -> Task<Message> {
+        // TODO(I8): iced's minimized state (window::is_minimized is a task, not a value)
+        match live::window_work(&mut self.ctl, &request.call, false) {
+            live::Work::Done(outcome) => {
+                self.bridge.answer(&request, outcome);
+                Task::none()
+            }
+            live::Work::Picture => {
+                let request = std::sync::Arc::new(request);
+                iced::window::latest().then(move |id| {
+                    let request = std::sync::Arc::clone(&request);
+                    match id {
+                        Some(id) => iced::window::screenshot(id).map(move |shot| {
+                            Message::Shot(std::sync::Arc::clone(&request), Some(shot))
+                        }),
+                        None => Task::done(Message::Shot(request, None)),
+                    }
+                })
+            }
+            live::Work::Play(messages) => {
+                let tasks: Vec<Task<Message>> = messages
+                    .into_iter()
+                    .map(|message| self.update(message))
+                    .collect();
+                self.bridge
+                    .answer(&request, Ok(pdftouch_mcp::ToolOutput::Empty));
+                Task::batch(tasks)
+            }
+        }
+    }
+
     fn update(&mut self, message: Message) -> Task<Message> {
         // while a dialog waits, the keys belong to it: Escape cancels it, shortcuts wait
         if self.dialogs.open() {
@@ -374,6 +421,19 @@ impl App {
                 }
             }
             Message::CloseMenu => self.menu = MenuState::default(),
+            Message::Rescaled(factor) => {
+                let factor = f64::from(factor);
+                if factor.is_finite() && factor > 0.0 && factor != self.pages.scale {
+                    self.pages.scale = factor.clamp(0.5, 4.0);
+                    return self.sync();
+                }
+            }
+            Message::OpenMenu(index) => {
+                self.menu = MenuState {
+                    open: Some(index),
+                    ..MenuState::default()
+                };
+            }
             Message::OpenSub(sub) => self.menu.sub = sub,
             Message::Perform(action) => return self.perform(action),
             Message::OpenRecent(index) => return self.perform(Action::OpenRecent(index)),
@@ -569,9 +629,30 @@ impl App {
                 return self.sync();
             }
             Message::LiveWake => {
-                if self.bridge.take_events(&mut self.ctl) {
-                    return self.sync();
+                let (any, work) = self.bridge.take_events(&mut self.ctl);
+                let mut tasks = Vec::new();
+                for request in work {
+                    tasks.push(self.window_work(request));
                 }
+                if any {
+                    tasks.push(self.sync());
+                }
+                return Task::batch(tasks);
+            }
+            Message::Shot(request, shot) => {
+                let max_px = match &request.call {
+                    pdftouch_mcp::WindowCall::Screenshot(args) => args.max_px,
+                    _ => None,
+                };
+                let outcome = match shot {
+                    Some(shot) => live::picture_of(&shot, max_px),
+                    None => Err(pdftouch_mcp::ToolError::new(
+                        pdftouch_mcp::ErrorCode::Internal,
+                        "the window could not be drawn",
+                        "try again",
+                    )),
+                };
+                self.bridge.answer(&request, outcome);
             }
         }
         Task::none()
@@ -585,29 +666,15 @@ impl App {
                     Some(Message::Modifiers(keys))
                 }
                 iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
-                    use keyboard::key::Named;
-                    let shift = modifiers.shift();
-                    let plain = !modifiers.control() && !modifiers.alt();
-                    match key.as_ref() {
-                        keyboard::Key::Named(Named::Escape) => Some(Message::Escape),
-                        keyboard::Key::Named(Named::ArrowLeft) if plain => {
-                            Some(Message::Arrow(-1.0, 0.0, shift))
-                        }
-                        keyboard::Key::Named(Named::ArrowRight) if plain => {
-                            Some(Message::Arrow(1.0, 0.0, shift))
-                        }
-                        keyboard::Key::Named(Named::ArrowUp) if plain => {
-                            Some(Message::Arrow(0.0, -1.0, shift))
-                        }
-                        keyboard::Key::Named(Named::ArrowDown) if plain => {
-                            Some(Message::Arrow(0.0, 1.0, shift))
-                        }
-                        other => pressed(other, modifiers).map(Message::Key),
-                    }
+                    key_message(key.as_ref(), modifiers)
                 }
                 _ => None,
             }),
             iced::window::resize_events().map(|(_, size)| Message::Resized(size)),
+            iced::window::events().filter_map(|(_, event)| match event {
+                iced::window::Event::Rescaled(factor) => Some(Message::Rescaled(factor)),
+                _ => None,
+            }),
             Subscription::run(live::wakes).map(|()| Message::LiveWake),
         ])
     }
@@ -695,15 +762,37 @@ impl App {
     }
 
     fn theme(&self) -> Theme {
-        match self.ctl.theme.kind {
-            ThemeKind::Light => Theme::Light,
-            ThemeKind::Dark => Theme::Dark,
-        }
+        look::theme(self.ctl.theme.kind, self.ctl.theme.colors)
     }
 
     fn title(&self) -> String {
         // "- AI connected" while the assistant's bridge is connected, as in the Slint window
         self.ctl.window_title()
+    }
+}
+
+/// The message a key press stands for (real presses and live mode's virtual ones alike).
+fn key_message(key: keyboard::Key<&str>, modifiers: keyboard::Modifiers) -> Option<Message> {
+    use keyboard::key::Named;
+    let shift = modifiers.shift();
+    let plain = !modifiers.control() && !modifiers.alt();
+    match key.clone() {
+        keyboard::Key::Named(Named::Escape) => Some(Message::Escape),
+        keyboard::Key::Named(Named::ArrowLeft) if plain => Some(Message::Arrow(-1.0, 0.0, shift)),
+        keyboard::Key::Named(Named::ArrowRight) if plain => Some(Message::Arrow(1.0, 0.0, shift)),
+        keyboard::Key::Named(Named::ArrowUp) if plain => Some(Message::Arrow(0.0, -1.0, shift)),
+        keyboard::Key::Named(Named::ArrowDown) if plain => Some(Message::Arrow(0.0, 1.0, shift)),
+        // Alt and a menu's underlined letter opens that menu
+        keyboard::Key::Character(letter) if modifiers.alt() && !modifiers.control() => {
+            let mut chars = letter.chars();
+            match (chars.next(), chars.next()) {
+                (Some(first), None) => pdftouch_ui::menu::menu_for_mnemonic(first)
+                    .map(Message::OpenMenu)
+                    .or_else(|| pressed(key.clone(), modifiers).map(Message::Key)),
+                _ => pressed(key.clone(), modifiers).map(Message::Key),
+            }
+        }
+        other => pressed(other, modifiers).map(Message::Key),
     }
 }
 

@@ -68,6 +68,9 @@ pub struct Pages {
     ghost: Option<((PageKey, Vec<usize>), image::Handle)>,
     /// The page the view was last sent to.
     pub seen_page: Option<usize>,
+    /// Device pixels per logical pixel (1.5 on a 150% monitor): pictures are drawn this much
+    /// larger and shown at their logical size, so that they stay sharp.
+    pub scale: f64,
 }
 
 impl Pages {
@@ -81,6 +84,7 @@ impl Pages {
             sizes: None,
             ghost: None,
             seen_page: None,
+            scale: 1.0,
         }
     }
 
@@ -194,10 +198,12 @@ impl Pages {
             .iter()
             .map(|seen| first + seen.page)
             .collect();
+        // the pictures are drawn at the monitor's scale, so that they are sharp on it
+        let sharp = zoom * self.scale;
         let wanted = |ctl: &Controller, page: usize| -> Option<PageKey> {
             ctl.shell.current().map(|open| {
                 let version = open.document.page_version(page);
-                (doc, version.epoch, version.page, page, zoom.to_bits())
+                (doc, version.epoch, version.page, page, sharp.to_bits())
             })
         };
         for &page in &in_view {
@@ -207,7 +213,7 @@ impl Pages {
             if self.images.get(&page).map(|(drawn, _)| *drawn) == Some(key) {
                 continue;
             }
-            if let Some(bitmap) = ctl.shell.render_page(page, zoom, true) {
+            if let Some(bitmap) = ctl.shell.render_page(page, sharp, true) {
                 let raster = Raster::of(&bitmap);
                 let mut rgba = Vec::with_capacity(raster.rgb.len() / 3 * 4);
                 for pixel in raster.rgb.as_chunks::<3>().0 {
@@ -261,7 +267,7 @@ impl Pages {
         if self.ghost.as_ref().is_some_and(|(made, _)| *made == key) {
             return;
         }
-        let zoom = ctl.shell.zoom();
+        let zoom = ctl.shell.zoom() * self.scale;
         self.ghost = ctl.shell.render_selection(zoom).and_then(|pixels| {
             Some((
                 key,

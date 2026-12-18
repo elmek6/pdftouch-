@@ -76,3 +76,24 @@ pub fn tinted(ground: Color, text: Color) -> impl Fn(&Theme, button::Status) -> 
         ..button::Style::default()
     }
 }
+
+/// iced's theme made from the window's palette, so that the widgets drawn with iced's own
+/// styles (text boxes, lists, check boxes, scroll bars, dialog buttons) match the rest in the
+/// light and the dark theme alike.
+pub fn theme(kind: pdftouch_ui::theme::ThemeKind, p: Palette) -> Theme {
+    let name = match kind {
+        pdftouch_ui::theme::ThemeKind::Light => "PDF Touch+ Light",
+        pdftouch_ui::theme::ThemeKind::Dark => "PDF Touch+ Dark",
+    };
+    Theme::custom(
+        name,
+        iced::theme::Palette {
+            background: color(p.input),
+            text: color(p.text),
+            primary: color(p.accent),
+            success: Color::from_rgb8(0x2e, 0x9e, 0x44),
+            warning: Color::from_rgb8(0xe0, 0xa0, 0x00),
+            danger: color(p.error),
+        },
+    )
+}
