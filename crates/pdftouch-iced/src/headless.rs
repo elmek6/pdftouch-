@@ -4,7 +4,7 @@
 
 use iced::advanced::graphics::Viewport;
 use iced::advanced::{mouse, renderer};
-use iced::{Color, Element, Font, Pixels, Rectangle, Size, Theme};
+use iced::{Color, Element, Pixels, Rectangle, Size, Theme};
 use iced_runtime::user_interface::{Cache, UserInterface};
 
 /// A drawn picture: straight RGBA, `width` * `height` pixels.
@@ -46,7 +46,7 @@ pub fn draw<'a, M: 'a>(
     theme: &Theme,
     ground: Color,
 ) -> Option<Picture> {
-    let tiny = iced_tiny_skia::Renderer::new(Font::DEFAULT, Pixels(16.0));
+    let tiny = iced_tiny_skia::Renderer::new(crate::FONT, Pixels(16.0));
     let mut renderer: iced::Renderer = iced_renderer::fallback::Renderer::Secondary(tiny);
     let mut interface = UserInterface::build(view, size, Cache::new(), &mut renderer);
     // Widgets such as buttons learn their status from the first redraw; without it they are
@@ -219,7 +219,7 @@ mod place_tests {
     use pdftouch_ui::store::Store;
 
     fn places(app: &App) -> Vec<(iced::widget::Id, Rectangle)> {
-        let tiny = iced_tiny_skia::Renderer::new(Font::DEFAULT, Pixels(16.0));
+        let tiny = iced_tiny_skia::Renderer::new(crate::FONT, Pixels(16.0));
         let mut renderer: iced::Renderer = iced_renderer::fallback::Renderer::Secondary(tiny);
         let mut interface =
             UserInterface::build(app.view(), app.window, Cache::new(), &mut renderer);

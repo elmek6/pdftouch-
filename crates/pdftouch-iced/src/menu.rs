@@ -39,6 +39,15 @@ pub struct MenuState {
     pub sub: Option<Submenu>,
     /// The right-click menu of the page, open at this place of the window.
     pub context: Option<(f32, f32)>,
+    /// The recent files under the arrow beside Open, at this place of the window.
+    pub recent: Option<(f32, f32)>,
+}
+
+impl MenuState {
+    /// Whether any menu is open.
+    pub fn any_open(&self) -> bool {
+        self.open.is_some() || self.context.is_some() || self.recent.is_some()
+    }
 }
 
 /// One line of a drop-down.
@@ -232,6 +241,32 @@ pub fn context_layer<'a>(
         ));
     }
     Some(stack(parts).into())
+}
+
+/// The recent files under the arrow beside Open, kept inside a window of `window`'s size.
+pub fn recent_layer<'a>(
+    snapshot: &'a Snapshot,
+    state: MenuState,
+    window: Size,
+    icons: &Icons,
+    p: Palette,
+    lift: u8,
+) -> Option<Element<'a, Message>> {
+    let (x, y) = state.recent?;
+    let lines = items(Submenu::Recent.entries(), Some(snapshot), None);
+    let height = lines.iter().map(Item::height).sum::<f32>() + 2.0 * PAD;
+    let left = x.min(window.width - WIDTH).max(0.0);
+    let top = y.min(window.height - height).max(0.0);
+    Some(
+        stack([
+            mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
+                .on_press(Message::CloseMenu)
+                .on_right_press(Message::CloseMenu)
+                .into(),
+            place(pane(&lines, snapshot, icons, p, lift), left, top),
+        ])
+        .into(),
+    )
 }
 
 /// Put `content` at a place in the window.

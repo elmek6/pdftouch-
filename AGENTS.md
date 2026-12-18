@@ -148,6 +148,7 @@ Kullanıcı komut satırı kullanmak istemiyor: her değişiklikten sonra `Derle
 `[profile.ltosuz]`, `target\ltosuz`), 3 = tam (LTO + dağıtım). Aşama "bitti" demeden önce tam koşar.
 **Ajan denemeleri hep `--hizli`** (`cmd //c ".\Derle.bat --qe --hizli < nul"`); kullanıcı çıktı
 (exe/dağıtım) isteyince hangi seçeneği istediği **sorulur** (kullanıcı kararı 2026-12-10).
+Derle sonunda `tools/target_temizle.ps1` bu derlemenin kullanmadığı derleme artıklarını `target`'tan siler (kullanıcı isteği 2026-12-18: iş biten hemen silinir).
 Seçim dışında `Derle.bat` hiçbir yerde tuş beklemez (kullanıcı kararı 2026-10-25); `pause` eklenmez.
 Çift tıklanınca kendini QuickEdit kapalı yeni pencerede yeniden başlatır (pencereye tıklamak
 çıktıyı dondurmasın). Ajan otomatik çalıştırırken `cmd //c ".\Derle.bat --qe < nul"` (Bash) kullanır; yeni pencere açılmaz.

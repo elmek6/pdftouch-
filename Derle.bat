@@ -58,6 +58,8 @@ if exist "%EXE%" (
 )
 
 :derle
+rem Derlemenin baslama zamani: sonda bu derlemenin yazmadigi artimli onbellek silinir.
+for /f %%t in ('powershell -NoProfile -Command "(Get-Date).ToFileTime()"') do set "BASLA=%%t"
 echo === Bicim denetimi ===
 cargo fmt --check
 if errorlevel 1 (
@@ -157,6 +159,12 @@ if exist "%~dp0vendor\pdfium.dll" copy /Y "%~dp0vendor\pdfium.dll" "%~dp0target\
 if not exist "%~dp0target\debug\pdfium.dll" echo UYARI: pdfium.dll yok, program PDF acamaz.
 
 :ac
+rem Isi biten derleme artiklarini sil: bu derlemenin kullanmadigi her birim (tools\target_temizle.ps1).
+echo.
+echo === Eski derleme artiklari siliniyor ===
+if "%KIP%"=="" (set "TKIP=tam") else set "TKIP=%KIP%"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\target_temizle.ps1" -Kip %TKIP% -Basla %BASLA%
+
 echo.
 echo Hazir: %EXE%  ^(yeni surum aciliyor^)
 start "" "%EXE%"

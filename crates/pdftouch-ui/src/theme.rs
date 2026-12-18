@@ -121,7 +121,8 @@ impl Palette {
         text: Rgb::hex(0x000000),
         text_weak: Rgb::hex(0x606060),
         text_disabled: Rgb::hex(0x9a9a9a),
-        accent: Rgb::hex(0x0078d7),
+        // check boxes, radio buttons, the current tab: a light blue (user request 2026-12-18)
+        accent: Rgb::hex(0x3399ff),
         error: Rgb::hex(0xaa3c3c),
         icon_lift: 0,
     };

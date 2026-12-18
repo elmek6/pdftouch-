@@ -513,7 +513,7 @@ fn field_view<'a>(field: &'a Field, kept: &'a Kept, p: Palette) -> Element<'a, D
                         .size(look::TEXT)
                         .font(Font {
                             weight: iced::font::Weight::Bold,
-                            ..Font::DEFAULT
+                            ..crate::FONT
                         })
                         .color(look::color(p.text))
                 )

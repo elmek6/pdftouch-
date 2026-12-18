@@ -103,6 +103,15 @@ fn buttons<'a>(
         match entry {
             Entry::Command(action) => {
                 items = items.push(button_of(*action, snapshot, icons, p, lift));
+                if *action == Action::Open {
+                    // the small arrow beside Open lists the recent files (Python's `MenuButtonPopup`)
+                    items = items.push(
+                        button(text("\u{25bc}").size(8))
+                            .padding([8, 2])
+                            .style(look::flat(p, false))
+                            .on_press(Message::RecentList),
+                    );
+                }
             }
             Entry::Separator => {
                 items = items.push(
@@ -140,7 +149,7 @@ fn button_of<'a>(
         };
         let face = button(text(name).size(TEXT).font(iced::Font {
             weight: iced::font::Weight::Bold,
-            ..iced::Font::DEFAULT
+            ..crate::FONT
         }))
         .padding([4, 10])
         .style(look::tinted(ground, ink))

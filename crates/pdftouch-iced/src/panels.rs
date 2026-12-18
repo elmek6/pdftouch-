@@ -302,7 +302,7 @@ impl Panels {
                 text(if line.folded { "▸" } else { "▾" }).size(TEXT),
                 text(line.label.clone()).size(TEXT).font(iced::Font {
                     weight: iced::font::Weight::Bold,
-                    ..iced::Font::DEFAULT
+                    ..crate::FONT
                 }),
             ]
             .spacing(6)

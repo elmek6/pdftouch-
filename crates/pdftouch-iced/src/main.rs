@@ -68,6 +68,8 @@ enum Message {
     Perform(Action),
     /// A recent file was picked.
     OpenRecent(usize),
+    /// The arrow beside Open: list the recent files under the pointer.
+    RecentList,
     /// A document was picked (its tab or the Window menu).
     SwitchDoc(usize),
     /// The close button of a tab.
@@ -174,6 +176,22 @@ struct App {
 
 /// The first size of the window.
 const WINDOW: Size = Size::new(1100.0, 800.0);
+
+/// The program's typeface: the one the Slint window used (and Windows' own), not iced's default.
+pub const FONT: iced::Font = iced::Font::with_name("Segoe UI");
+
+/// Where the pointer was last seen in the window (logical pixels), for menus that open at it.
+static CURSOR: std::sync::Mutex<(f32, f32)> = std::sync::Mutex::new((0.0, 0.0));
+
+fn note_cursor(at: iced::Point) {
+    if let Ok(mut cursor) = CURSOR.lock() {
+        *cursor = (at.x, at.y);
+    }
+}
+
+fn last_cursor() -> (f32, f32) {
+    CURSOR.lock().map(|cursor| *cursor).unwrap_or((0.0, 0.0))
+}
 
 impl App {
     fn new(files: Vec<PathBuf>) -> (Self, Task<Message>) {
@@ -488,12 +506,18 @@ impl App {
                 if self.menu.open.is_some() && self.menu.open != Some(index) {
                     self.menu = MenuState {
                         open: Some(index),
-                        sub: None,
-                        context: None,
+                        ..MenuState::default()
                     };
                 }
             }
             Message::CloseMenu => self.menu = MenuState::default(),
+            Message::RecentList => {
+                let (x, y) = last_cursor();
+                self.menu = MenuState {
+                    recent: Some((x - 12.0, y + 12.0)),
+                    ..MenuState::default()
+                };
+            }
             Message::Rescaled(factor) => {
                 let factor = f64::from(factor);
                 if factor.is_finite() && factor > 0.0 && factor != self.pages.scale {
@@ -598,7 +622,7 @@ impl App {
                 }
             }
             Message::Escape => {
-                if self.menu.open.is_some() || self.menu.context.is_some() {
+                if self.menu.any_open() {
                     self.menu = MenuState::default();
                     return Task::none();
                 }
@@ -776,6 +800,9 @@ impl App {
                 ) {
                     live::note_user_input();
                 }
+                if let iced::Event::Mouse(mouse::Event::CursorMoved { position }) = event {
+                    note_cursor(position);
+                }
                 None
             }),
             iced::window::resize_events().map(|(_, size)| Message::Resized(size)),
@@ -863,6 +890,11 @@ impl App {
         {
             layers = layers.push(layer);
         }
+        if let Some(layer) =
+            menu::recent_layer(snapshot, self.menu, self.window, &self.icons, palette, lift)
+        {
+            layers = layers.push(layer);
+        }
         if let Some(shown) = self.dialogs.view(palette) {
             layers = layers.push(shown.map(Message::Dialog));
         }
@@ -941,6 +973,7 @@ fn main() -> iced::Result {
         .title(App::title)
         .theme(App::theme)
         .subscription(App::subscription)
+        .default_font(FONT)
         .window(iced::window::Settings {
             size: WINDOW,
             icon: appicon::window_icon(),
