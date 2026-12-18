@@ -61,6 +61,8 @@ pub struct PageMessage {
     pub event: PageEvent,
     /// Where, in view pixels of that page.
     pub at: view::Point,
+    /// Where, in the window (the right-click menu opens there).
+    pub window: (f32, f32),
 }
 
 /// The canvas of one page.
@@ -109,6 +111,7 @@ impl canvas::Program<PageMessage> for PageCanvas<'_> {
                 page: self.page,
                 event,
                 at: view::Point::new(f64::from(at.x), f64::from(at.y)),
+                window: cursor.position().map_or((0.0, 0.0), |at| (at.x, at.y)),
             })
         };
         match event {

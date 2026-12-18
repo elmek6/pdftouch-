@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use iced::widget::{
     Space, button, checkbox, column, container, image, mouse_area, pick_list, progress_bar, radio,
-    row, rule, scrollable, stack, text, text_input,
+    row, rule, scrollable, stack, text, text_editor, text_input, tooltip,
 };
 use iced::{Alignment, Background, Border, Color, Element, Font, Length, Padding, Point, mouse};
 use pdftouch_ui::controller::{Answer, Controller};
@@ -31,6 +31,38 @@ pub enum DialogMessage {
     Moved(Id, Point),
     /// The unsaved-changes question was answered.
     Unsaved(Answer),
+    /// Something was done in a box of several lines.
+    Edit(Id, text_editor::Action),
+}
+
+/// What the fields keep between frames: pictures and the state of the boxes of several lines.
+#[derive(Default)]
+struct Kept {
+    /// Pictures made from the form's rasters, by their key.
+    pictures: HashMap<(u64, usize), image::Handle>,
+    /// The boxes of several lines, by their field.
+    editors: HashMap<Id, text_editor::Content>,
+}
+
+impl Kept {
+    /// Keep one editor for each box of several lines; one whose text changed elsewhere (or a
+    /// new one) starts again from the form's text.
+    fn sync_editors(&mut self, form: &Form) {
+        let mut editors = HashMap::new();
+        let boxes = form
+            .fields
+            .iter()
+            .chain(&form.side)
+            .filter(|field| field.kind == Kind::Multiline);
+        for field in boxes {
+            let content = match self.editors.remove(&field.id) {
+                Some(content) if content.text() == field.text => content,
+                _ => text_editor::Content::with_text(&field.text),
+            };
+            editors.insert(field.id, content);
+        }
+        self.editors = editors;
+    }
 }
 
 /// The form that is open and what it needs between frames.
@@ -43,8 +75,8 @@ pub struct Dialogs {
     /// The unsaved-changes question, when it waits.
     pub unsaved: Option<String>,
     previews: Option<Previews>,
-    /// Pictures made from the form's rasters, by their key.
-    pictures: HashMap<(u64, usize), image::Handle>,
+    /// What the fields keep between frames.
+    kept: Kept,
     /// The mouse is down on a picture, last seen here.
     drag: Option<Option<Point>>,
 }
@@ -68,6 +100,7 @@ impl Dialogs {
                 let mut kept = HashMap::new();
                 for picture in pictures {
                     let handle = self
+                        .kept
                         .pictures
                         .remove(&picture.key)
                         .or_else(|| picture.raster.as_deref().map(handle_of));
@@ -75,10 +108,11 @@ impl Dialogs {
                         kept.insert(picture.key, handle);
                     }
                 }
-                self.pictures = kept;
+                self.kept.pictures = kept;
+                self.kept.sync_editors(form);
             }
             None => {
-                self.pictures.clear();
+                self.kept = Kept::default();
                 self.drag = None;
                 if let Some(pdftouch_ui::controller::Dialog::Unsaved(target)) = &ctl.dialog {
                     self.unsaved = Some(ctl.unsaved_question(*target));
@@ -112,6 +146,12 @@ impl Dialogs {
                 let before = last.replace(at);
                 before.map(|from| Event::Drag(id, at.x - from.x, at.y - from.y))
             }
+            DialogMessage::Edit(id, action) => {
+                let content = self.kept.editors.get_mut(&id)?;
+                let edits = action.is_edit();
+                content.perform(action);
+                edits.then(|| Event::Text(id, content.text()))
+            }
             DialogMessage::Unsaved(_) => None,
         }
     }
@@ -127,14 +167,14 @@ impl Dialogs {
             ));
         }
         let form = self.form.as_ref()?;
-        let fields = fields_view(&form.fields, &self.pictures, p);
+        let fields = fields_view(&form.fields, &self.kept, p);
         let body: Element<'_, DialogMessage> = if form.side.is_empty() {
             fields
         } else {
             let (left, right) = form.column_widths();
             row![
                 container(fields).width(left),
-                container(fields_view(&form.side, &self.pictures, p)).width(right)
+                container(fields_view(&form.side, &self.kept, p)).width(right)
             ]
             .spacing(16)
             .into()
@@ -234,18 +274,14 @@ fn unsaved_view(question: &str, p: Palette) -> Element<'_, DialogMessage> {
 }
 
 /// The fields of one column: lines of one or two fields, the group boxes framed.
-fn fields_view<'a>(
-    fields: &'a [Field],
-    pictures: &'a HashMap<(u64, usize), image::Handle>,
-    p: Palette,
-) -> Element<'a, DialogMessage> {
+fn fields_view<'a>(fields: &'a [Field], kept: &'a Kept, p: Palette) -> Element<'a, DialogMessage> {
     let mut out = column![].spacing(6);
     let mut boxed: Option<iced::widget::Column<'a, DialogMessage>> = None;
     for line in lines(fields) {
         let Some(first) = line.first() else { continue };
         let mut shown = row![].spacing(10).align_y(Alignment::Center);
         for field in &line {
-            shown = shown.push(field_view(field, pictures, p));
+            shown = shown.push(field_view(field, kept, p));
         }
         match first.frame {
             Frame::None => out = out.push(shown),
@@ -297,19 +333,20 @@ fn label_of<'a>(field: &'a Field, p: Palette) -> Option<Element<'a, DialogMessag
     let label = text(field.label.as_str())
         .size(look::TEXT)
         .color(look::color(p.text));
-    Some(if field.narrow && !field.beside {
-        container(label).width(112).into()
-    } else {
-        label.into()
+    // a colour's label is shorter: its row (box and ten swatches) has to fit the Edit window
+    let room = match field.kind {
+        Kind::Color => Some(96),
+        _ if field.narrow => Some(112),
+        _ => None,
+    };
+    Some(match room.filter(|_| !field.beside) {
+        Some(width) => container(label).width(width).into(),
+        None => label.into(),
     })
 }
 
 /// One field.
-fn field_view<'a>(
-    field: &'a Field,
-    pictures: &'a HashMap<(u64, usize), image::Handle>,
-    p: Palette,
-) -> Element<'a, DialogMessage> {
+fn field_view<'a>(field: &'a Field, kept: &'a Kept, p: Palette) -> Element<'a, DialogMessage> {
     let id = field.id;
     let plain = |value: &'a str| text(value).size(look::TEXT).color(look::color(p.text));
     match field.kind {
@@ -327,7 +364,11 @@ fn field_view<'a>(
             .into(),
         Kind::Group => container(plain(&field.label)).padding([4, 0]).into(),
         Kind::Rule => rule::horizontal(1).into(),
-        Kind::Text | Kind::Password | Kind::Multiline => text_box(field, p),
+        Kind::Multiline => match kept.editors.get(&field.id) {
+            Some(content) => multiline_box(field, content, p),
+            None => text_box(field, p),
+        },
+        Kind::Text | Kind::Password => text_box(field, p),
         Kind::Choice => {
             let options = field.options.clone();
             let chosen = field.options.get(field.selected).cloned();
@@ -376,17 +417,21 @@ fn field_view<'a>(
                     .then_some(DialogMessage::Form(Event::Press(id))),
             )
             .into(),
-        Kind::Picture => picture_view(field, pictures, p),
+        Kind::Picture => picture_view(field, &kept.pictures, p),
         Kind::Steps => {
-            // TODO(I7): a tooltip with the long name of each step (First sheet ...)
+            // each step carries its long name (First sheet ...) as a tooltip
             let step = |at: usize| -> Element<'a, DialogMessage> {
                 let short = ["|<", "<", ">", ">|"].get(at).copied().unwrap_or("");
                 let on = field.flags.get(at).copied().unwrap_or(false);
-                button(text(short).size(look::TEXT))
+                let face = button(text(short).size(look::TEXT))
                     .on_press_maybe(on.then_some(DialogMessage::Form(Event::Select(id, at))))
                     .padding([2, 8])
                     .style(look::flat(p, false))
-                    .width(Length::Shrink)
+                    .width(Length::Shrink);
+                let tip = field.options.get(at).cloned().unwrap_or_default();
+                tooltip(face, text(tip).size(12), tooltip::Position::Bottom)
+                    .gap(4)
+                    .style(look::framed(p, p.menu))
                     .into()
             };
             row![
@@ -460,7 +505,6 @@ fn text_box(field: &Field, p: Palette) -> Element<'_, DialogMessage> {
     if let Some(label) = label_of(field, p) {
         line = line.push(label);
     }
-    // TODO(I7): several lines for Kind::Multiline (iced's text_editor keeps its own state)
     let mut input = text_input(&field.hint, &field.text)
         .size(look::TEXT)
         .secure(field.kind == Kind::Password)
@@ -479,15 +523,22 @@ fn text_box(field: &Field, p: Palette) -> Element<'_, DialogMessage> {
         input.width(Length::Fill)
     });
     if let Some(spin) = field.spin.filter(|_| field.enabled) {
-        let arrow = |sign: &'static str, delta: i32| {
-            button(text(sign).size(10))
+        // the same words as the Slint arrows' accessible labels
+        let arrow = |sign: &'static str, tip: &'static str, delta: i32| {
+            let face = button(text(sign).size(10))
                 .padding([0, 4])
                 .on_press(DialogMessage::Form(Event::Text(
                     id,
                     spin.stepped(&field.text, delta),
-                )))
+                )));
+            tooltip(face, text(tip).size(12), tooltip::Position::Right)
+                .gap(4)
+                .style(look::framed(p, p.menu))
         };
-        line = line.push(column![arrow("\u{25b2}", 1), arrow("\u{25bc}", -1)]);
+        line = line.push(column![
+            arrow("\u{25b2}", "Increase", 1),
+            arrow("\u{25bc}", "Decrease", -1)
+        ]);
     }
     if !field.suffix.is_empty() {
         line = line.push(
@@ -497,6 +548,30 @@ fn text_box(field: &Field, p: Palette) -> Element<'_, DialogMessage> {
         );
     }
     line.into()
+}
+
+/// A box of several lines (Enter starts a new line, as in the Slint window).
+fn multiline_box<'a>(
+    field: &'a Field,
+    content: &'a text_editor::Content,
+    p: Palette,
+) -> Element<'a, DialogMessage> {
+    let id = field.id;
+    let mut editor = text_editor(content)
+        .placeholder(field.hint.as_str())
+        .size(look::TEXT)
+        .height(96);
+    if field.enabled {
+        editor = editor.on_action(move |action| DialogMessage::Edit(id, action));
+    }
+    if field.focus {
+        editor = editor.id(FOCUS_ID);
+    }
+    let mut line = column![].spacing(4);
+    if let Some(label) = label_of(field, p) {
+        line = line.push(label);
+    }
+    line.push(editor).into()
 }
 
 /// A swatch filled with one colour.
@@ -526,7 +601,7 @@ fn color_box(field: &Field, p: Palette) -> Element<'_, DialogMessage> {
     line = line.push(swatch(field.color, 20.0)).push(
         text_input("", &field.text)
             .size(look::TEXT)
-            .width(80)
+            .width(72)
             .on_input_maybe(
                 field
                     .enabled
@@ -534,10 +609,10 @@ fn color_box(field: &Field, p: Palette) -> Element<'_, DialogMessage> {
             )
             .on_submit(DialogMessage::Form(Event::Ok)),
     );
-    let mut presets = row![].spacing(3);
+    let mut presets = row![].spacing(2);
     for preset in PRESETS {
         presets = presets.push(
-            button(swatch(preset, 14.0))
+            button(swatch(preset, 12.0))
                 .padding(0)
                 .style(look::flat(p, preset == field.color))
                 .on_press_maybe(
@@ -625,6 +700,31 @@ mod tests {
         ];
         let sizes: Vec<usize> = lines(&fields).iter().map(Vec::len).collect();
         assert_eq!(sizes, [2, 3]);
+    }
+
+    #[test]
+    fn typing_in_a_multiline_box_sends_the_whole_text() {
+        let mut dialogs = Dialogs::default();
+        let mut field = Field::note("");
+        field.id = Id::Text;
+        field.kind = Kind::Multiline;
+        field.text = "ab".to_owned();
+        let form = Form {
+            title: String::new(),
+            fields: vec![field],
+            side: Vec::new(),
+            ok: "OK".to_owned(),
+            ok_enabled: true,
+            close: false,
+            width: 300.0,
+        };
+        dialogs.kept.sync_editors(&form);
+        let typed = text_editor::Action::Edit(text_editor::Edit::Insert('c'));
+        let event = dialogs.event(DialogMessage::Edit(Id::Text, typed));
+        assert!(matches!(event, Some(Event::Text(Id::Text, _))));
+        // moving the caret changes nothing in the form
+        let moved = text_editor::Action::Move(text_editor::Motion::Left);
+        assert_eq!(dialogs.event(DialogMessage::Edit(Id::Text, moved)), None);
     }
 
     #[test]

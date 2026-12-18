@@ -369,6 +369,7 @@ impl App {
                     self.menu = MenuState {
                         open: Some(index),
                         sub: None,
+                        context: None,
                     };
                 }
             }
@@ -415,7 +416,12 @@ impl App {
                 };
                 self.overlay();
             }
-            Message::Page(PageMessage { page, event, at }) => {
+            Message::Page(PageMessage {
+                page,
+                event,
+                at,
+                window,
+            }) => {
                 if let PageEvent::Zoom(notches) = event {
                     let notches = f64::from(notches).clamp(-4.0, 4.0);
                     Pointer::zoom_by(&mut self.ctl.shell, 1.1_f64.powf(notches));
@@ -439,7 +445,12 @@ impl App {
                 if let Some(page) = outcome.switched {
                     self.pages.seen_page = Some(page);
                 }
-                // TODO(I7): the right-click menu (`outcome.menu`)
+                if outcome.menu {
+                    self.menu = MenuState {
+                        context: Some(window),
+                        ..MenuState::default()
+                    };
+                }
                 if outcome.changed {
                     return self.sync();
                 }
@@ -454,7 +465,7 @@ impl App {
                 }
             }
             Message::Escape => {
-                if self.menu.open.is_some() {
+                if self.menu.open.is_some() || self.menu.context.is_some() {
                     self.menu = MenuState::default();
                     return Task::none();
                 }
@@ -670,6 +681,11 @@ impl App {
 
         let mut layers = stack![main];
         if let Some(layer) = menu::layer(snapshot, self.menu, &self.icons, palette, lift) {
+            layers = layers.push(layer);
+        }
+        if let Some(layer) =
+            menu::context_layer(snapshot, self.menu, self.window, &self.icons, palette, lift)
+        {
             layers = layers.push(layer);
         }
         if let Some(shown) = self.dialogs.view(palette) {

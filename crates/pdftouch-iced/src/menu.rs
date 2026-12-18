@@ -6,10 +6,10 @@
 //! a submenu beside its line) is arithmetic, not a measurement.
 
 use iced::widget::{Space, button, column, container, image, mouse_area, row, stack, text};
-use iced::{Element, Length, Padding};
+use iced::{Element, Length, Padding, Size};
 use pdftouch_ui::action::Action;
 use pdftouch_ui::icons::IconSize;
-use pdftouch_ui::menu::{Entry, Menu, Submenu};
+use pdftouch_ui::menu::{CONTEXT_MENU, Entry, Menu, Submenu};
 use pdftouch_ui::theme::Palette;
 
 use crate::Message;
@@ -37,6 +37,8 @@ pub struct MenuState {
     pub open: Option<usize>,
     /// The open submenu.
     pub sub: Option<Submenu>,
+    /// The right-click menu of the page, open at this place of the window.
+    pub context: Option<(f32, f32)>,
 }
 
 /// One line of a drop-down.
@@ -172,6 +174,57 @@ pub fn layer<'a>(
     Some(stack(parts).into())
 }
 
+/// The height of the lines before a submenu's line.
+fn offset_of(lines: &[Item], submenu: Submenu) -> f32 {
+    let mut at = PAD;
+    for line in lines {
+        if matches!(line, Item::Submenu(s) if *s == submenu) {
+            break;
+        }
+        at += line.height();
+    }
+    at
+}
+
+/// The page's right-click menu at `at`, kept inside a window of `window`'s size; its open
+/// submenu hangs beside it (on the left when the right has no room).
+pub fn context_layer<'a>(
+    snapshot: &'a Snapshot,
+    state: MenuState,
+    window: Size,
+    icons: &Icons,
+    p: Palette,
+    lift: u8,
+) -> Option<Element<'a, Message>> {
+    let (x, y) = state.context?;
+    let lines = items(CONTEXT_MENU, None, None);
+    let height = lines.iter().map(Item::height).sum::<f32>() + 2.0 * PAD;
+    let left = x.min(window.width - WIDTH).max(0.0);
+    let top = y.min(window.height - height).max(0.0);
+    let mut parts: Vec<Element<'a, Message>> = vec![
+        mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
+            .on_press(Message::CloseMenu)
+            .on_right_press(Message::CloseMenu)
+            .into(),
+        place(pane(&lines, snapshot, icons, p, lift), left, top),
+    ];
+    if let Some(submenu) = state.sub {
+        let sub_lines = items(submenu.entries(), None, None);
+        let beside = if left + 2.0 * WIDTH - 2.0 <= window.width {
+            left + WIDTH - 2.0
+        } else {
+            (left - WIDTH + 2.0).max(0.0)
+        };
+        let sub_top = top + offset_of(&lines, submenu);
+        parts.push(place(
+            pane(&sub_lines, snapshot, icons, p, lift),
+            beside,
+            sub_top,
+        ));
+    }
+    Some(stack(parts).into())
+}
+
 /// Put `content` at a place in the window.
 fn place<'a>(content: Element<'a, Message>, left: f32, top: f32) -> Element<'a, Message> {
     container(content)
@@ -300,5 +353,32 @@ fn line_view<'a>(
             None,
             Message::OpenSub(Some(Submenu::Recent)),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pdftouch_ui::controller::Controller;
+    use pdftouch_ui::store::Store;
+
+    #[test]
+    fn every_line_of_the_context_menu_is_in_the_snapshot() {
+        let mut ctl = Controller::new(Store::in_memory());
+        let snapshot = Snapshot::take(&mut ctl, false);
+        for entry in CONTEXT_MENU {
+            if let Entry::Command(action) = entry {
+                assert!(snapshot.line(*action).is_some(), "{action:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_submenu_hangs_beside_its_own_line() {
+        let lines = items(CONTEXT_MENU, None, None);
+        let graphics = offset_of(&lines, Submenu::AddGraphics);
+        let image = offset_of(&lines, Submenu::AddImage);
+        assert_eq!(image - graphics, ROW);
+        assert!(graphics > PAD);
     }
 }
