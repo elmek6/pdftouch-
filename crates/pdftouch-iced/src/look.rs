@@ -64,6 +64,36 @@ pub fn flat(p: Palette, on: bool) -> impl Fn(&Theme, button::Status) -> button::
     }
 }
 
+/// A dialog's push button, as Slint's `CompactButton`: `primary` is the default answer.
+pub fn compact(p: Palette, primary: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let disabled = status == button::Status::Disabled;
+        let hovered = status == button::Status::Hovered;
+        let ground = match status {
+            button::Status::Pressed => p.pressed,
+            _ if (hovered || primary) && !disabled => p.hover,
+            _ => p.button,
+        };
+        let edge = if disabled {
+            p.separator
+        } else if primary || hovered {
+            p.hover_edge
+        } else {
+            p.button_edge
+        };
+        button::Style {
+            background: Some(Background::Color(color(ground))),
+            text_color: color(if disabled { p.text_disabled } else { p.text }),
+            border: Border {
+                color: color(edge),
+                width: 1.0,
+                radius: 2.0.into(),
+            },
+            ..button::Style::default()
+        }
+    }
+}
+
 /// A button of one fixed colour (the mode switch).
 pub fn tinted(ground: Color, text: Color) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, _| button::Style {

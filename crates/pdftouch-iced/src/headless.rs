@@ -49,6 +49,19 @@ pub fn draw<'a, M: 'a>(
     let tiny = iced_tiny_skia::Renderer::new(Font::DEFAULT, Pixels(16.0));
     let mut renderer: iced::Renderer = iced_renderer::fallback::Renderer::Secondary(tiny);
     let mut interface = UserInterface::build(view, size, Cache::new(), &mut renderer);
+    // Widgets such as buttons learn their status from the first redraw; without it they are
+    // drawn as disabled.
+    let redraw = iced::Event::Window(iced::window::Event::RedrawRequested(
+        iced::time::Instant::now(),
+    ));
+    let mut messages = Vec::new();
+    let _ = interface.update(
+        &[redraw],
+        mouse::Cursor::Unavailable,
+        &mut renderer,
+        &mut iced::advanced::clipboard::Null,
+        &mut messages,
+    );
     let style = renderer::Style {
         text_color: theme.palette().text,
     };

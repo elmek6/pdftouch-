@@ -213,6 +213,7 @@ impl Dialogs {
         if !form.close && !form.ok.is_empty() {
             buttons = buttons.push(
                 button(text(form.ok.clone()).size(look::TEXT))
+                    .style(look::compact(p, true))
                     .on_press_maybe(form.ok_enabled.then_some(DialogMessage::Form(Event::Ok))),
             );
         }
@@ -224,7 +225,9 @@ impl Dialogs {
             self.cancel
         };
         buttons = buttons.push(
-            button(text(second).size(look::TEXT)).on_press(DialogMessage::Form(Event::Cancel)),
+            button(text(second).size(look::TEXT))
+                .style(look::compact(p, false))
+                .on_press(DialogMessage::Form(Event::Cancel)),
         );
         let width = if form.side.is_empty() {
             form.width
@@ -286,7 +289,9 @@ fn modal<'a>(
 /// The unsaved-changes question with its three answers.
 fn unsaved_view(question: &str, p: Palette) -> Element<'_, DialogMessage> {
     let answer = |label: &'static str, answer: Answer| {
-        button(text(label).size(look::TEXT)).on_press(DialogMessage::Unsaved(answer))
+        button(text(label).size(look::TEXT))
+            .style(look::compact(p, answer == Answer::Save))
+            .on_press(DialogMessage::Unsaved(answer))
     };
     column![
         text(question.to_owned())

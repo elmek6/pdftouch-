@@ -1316,7 +1316,7 @@ fn icon(state: &mut State, action: Action, size: IconSize) -> Image {
         .icons
         .entry((action, size))
         .or_insert_with(|| {
-            let pixels = icons::load(action.icon()?, size)?.lifted(lift);
+            let pixels = icons::load(action.icon()?, size)?.lifted_dark(lift);
             let buffer = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
                 &pixels.rgba,
                 u32::try_from(pixels.width).ok()?,

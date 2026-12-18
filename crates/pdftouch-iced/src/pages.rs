@@ -64,6 +64,8 @@ pub struct Pages {
     area: Size,
     /// How far the strip is scrolled.
     scroll: f64,
+    /// How far the strip is scrolled sideways (pages wider than the area).
+    scroll_x: f64,
     laid: Option<Laid>,
     images: HashMap<usize, (PageKey, image::Handle)>,
     /// The pages' sizes in points, per document state.
@@ -83,6 +85,7 @@ impl Pages {
         Self {
             area,
             scroll: 0.0,
+            scroll_x: 0.0,
             laid: None,
             images: HashMap::new(),
             sizes: None,
@@ -108,20 +111,20 @@ impl Pages {
     /// The strip was scrolled (the viewport is the page area).
     pub fn scrolled(&mut self, viewport: &scrollable::Viewport) {
         self.scroll = f64::from(viewport.absolute_offset().y);
+        self.scroll_x = f64::from(viewport.absolute_offset().x);
         self.area = viewport.bounds().size();
     }
 
     /// The page under a point of the page area (pixels from its top-left corner) and the point
     /// in that page's view pixels. `only` names the page to answer for, wherever the point is
-    /// (the end of a drag). Horizontal scroll is not tracked, so a page wider than the area is
-    /// located as if scrolled to the left (TODO(I7c)).
+    /// (the end of a drag).
     pub fn locate(&self, x: f64, y: f64, only: Option<usize>) -> Option<(usize, view::Point)> {
         let laid = self.laid.as_ref()?;
         let width = (laid.widest + 2.0 * PAGE_MARGIN).max(f64::from(self.area.width) - SCROLL_BAR);
         for (index, &(w, h)) in laid.dims.iter().enumerate() {
             let page = laid.first + index;
             let top = PAGE_MARGIN + laid.strip.top(index)? - self.scroll;
-            let left = PAGE_MARGIN + (width - 2.0 * PAGE_MARGIN - w) / 2.0;
+            let left = PAGE_MARGIN + (width - 2.0 * PAGE_MARGIN - w) / 2.0 - self.scroll_x;
             let inside = x >= left && x < left + w && y >= top && y < top + h;
             if only.map_or(inside, |wanted| wanted == page) {
                 return Some((
