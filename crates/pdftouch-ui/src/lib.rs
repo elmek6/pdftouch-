@@ -1,7 +1,7 @@
 //! The window-library-independent half of the interface of PDF Touch+.
 //!
 //! Everything that can be decided without a window lives here and is tested on its own; the
-//! front end (`pdftouch-app`, Slint) only draws what these modules say.
+//! front end (`pdftouch-iced`) only draws what these modules say.
 //!
 //! * [`action`] — every command the interface can carry out, with its label, its keyboard
 //!   shortcut and the stage its code arrives in. Data, no drawing.

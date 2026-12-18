@@ -64,7 +64,7 @@ pub fn flat(p: Palette, on: bool) -> impl Fn(&Theme, button::Status) -> button::
     }
 }
 
-/// A dialog's push button, as Slint's `CompactButton`: `primary` is the default answer.
+/// A dialog's push button, as the earlier Slint `CompactButton`: `primary` is the default answer.
 pub fn compact(p: Palette, primary: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| {
         let disabled = status == button::Status::Disabled;

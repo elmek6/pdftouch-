@@ -1,9 +1,9 @@
 //! What the two side panels keep and decide, with no window library: which thumbnails are
 //! drawn and when, where the strip scrolls to, what a property row offers and how an edit in
-//! progress ends. the Slint front end draws it.
+//! progress ends. The iced front end draws it.
 //!
 //! The strip is generic over the picture type, so that every interface keeps its own kind
-//! (Slint an image, a test nothing at all) and shares the bookkeeping.
+//! (iced an image handle, a test nothing at all) and shares the bookkeeping.
 
 use std::collections::HashMap;
 

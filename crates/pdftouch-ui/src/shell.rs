@@ -1,7 +1,7 @@
 //! What the window shows: the open documents, the current page, the status line.
 //!
-//! Everything here is decided without a window, so it is tested without one. The Slint
-//! half asks this module a question and draws the answer; it keeps no state of its own
+//! Everything here is decided without a window, so it is tested without one. The window
+//! asks this module a question and draws the answer; it keeps no state of its own
 //! beyond what the user is typing at that moment.
 
 use std::collections::BTreeSet;

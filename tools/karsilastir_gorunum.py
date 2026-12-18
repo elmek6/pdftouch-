@@ -2,8 +2,8 @@
 
 Python: `PageView` (`pdfedit/ui/page_view.py`): `object_rect`, `hits`, `band_hits`,
 `handle_at`, `_drag_offset`, `_resize_scale`, `_resized_rect`, `resize_matrix`.
-Rust: `crates/pdftouch-app/src/view.rs`, through
-`cargo run --release -p pdftouch-app --example dump_gorunum`.
+Rust: `crates/pdftouch-ui/src/view.rs`, through
+`cargo run --release -p pdftouch-ui --example dump_gorunum`.
 
 How Python is called without a window (the way AV-16 asked for):
   * `PageView` is a QWidget, but these methods only read a few attributes. They are called
@@ -271,7 +271,7 @@ def main():
     cases = (obj_cases() + hits_cases() + band_cases(rng) + handle_cases() + drag_cases(rng)
              + resize_cases(rng))
     run = subprocess.run(
-        ['cargo', 'run', '--quiet', '--release', '-p', 'pdftouch-app', '--example',
+        ['cargo', 'run', '--quiet', '--release', '-p', 'pdftouch-ui', '--example',
          'dump_gorunum'], cwd=str(RUST), input=''.join(line + '\n' for line, _ in cases),
         capture_output=True, text=True)
     if run.returncode != 0:

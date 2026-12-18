@@ -119,7 +119,7 @@ fn items(entries: &[Entry], recent: Option<&Snapshot>, documents: Option<&[Tab]>
 /// The menu bar.
 pub fn bar<'a>(state: MenuState, p: Palette) -> Element<'a, Message> {
     let titles = Menu::ALL.iter().enumerate().map(|(index, menu)| {
-        // the letter that opens it with Alt is underlined, as in the Slint window
+        // the letter that opens it with Alt is underlined, as in the earlier Slint window
         let [before, mark, after] = pdftouch_ui::menu::title_parts(*menu);
         let face = iced::widget::rich_text::<'_, (), _, _, _>([
             iced::widget::span(before),

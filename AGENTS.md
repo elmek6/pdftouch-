@@ -26,7 +26,7 @@ bu yüzden sayılar (satır, süre, boyut) `docs/DURUM.md > Maliyet`'e yazılır
 5. **Katman kuralı** ve tip güvenliği (aşağıda).
 6. Görünüm ve cila.
 
-## Katmanlar (`crates/pdftouch-app/tests/layers.rs` zorlar — `Derle.bat` içinde koşar)
+## Katmanlar (`crates/pdftouch-iced/tests/layers.rs` zorlar — `Derle.bat` içinde koşar)
 
 Bir crate yalnızca **kendinden alt** katmandaki crate'lere bağlanabilir. Yeni crate
 eklemek kullanıcı kararıdır ve ekleyen kişi test dosyasındaki katman tablosunu da günceller.
@@ -39,20 +39,19 @@ eklemek kullanıcı kararıdır ve ekleyen kişi test dosyasındaki katman tablo
 | L1 | `pdftouch-pdf` | `lopdf` üstünde nesne modeli, font gömme, görüntü | `lopdf`, `png`, `image` |
 | L2 | `pdftouch-doc` | belge katmanı: sayfa işlemleri, geri alma, sürüm sayaçları | `lopdf` |
 | L3 | `pdftouch-pdfium` | PDFium render (`Viewer` trait'ini doldurur), arama | `pdfium-render`, `regex` |
-| L3 | `pdftouch-ocr` | Windows OCR (`Windows.Media.Ocr`) arkasında düz fonksiyon: piksel → satır/kelime kutuları, kutulardan sayfa yerleşimi; PDF ve Slint bilmez | `windows` (yalnızca bu crate; yalnızca gereken features) |
-| L3.5 | `pdftouch-mcp` | MCP sunucusu (stdio JSON-RPC, `--live` köprüsü); Slint/rfd/winit bilmez | `serde`, `serde_json`, `sha2` (yalnızca bu crate), `png` |
-| L3.8 | `pdftouch-ui` | pencere kütüphanesi bilmeyen arayüz mantığı: `action`, `menu`, `shell/`, `view`, `controller`, `dialogform`, `gesture`, `panelstate`, `printform`, `store`, `live`, `pipe`, `filedialog` (diyalog trait'i) ...; Slint/winit/rfd bilmez | `png`, `clipboard-win`, `windows-sys` (yalnızca bu crate ve L4) |
-| L4 | `pdftouch-app` | Slint ön yüzü: yalnızca burası Slint bilir (`slintapp.rs`, `slintmenu.rs`, `appicon.rs`, `filedialog.rs` = rfd); canlı kipte `pdftouch-mcp` sunucusunu çalıştırır | `slint` (+ `slint-build`), `rfd`, `windows-sys`, `png`, `winresource` (yalnızca build.rs: exe ikonu) |
-| L4 | `pdftouch-iced` | ikinci arayüz (iced, geçiş denemesi; `docs/ICED_GECIS.md`): `pdftouch-ui` üstünde; canlı kipte `pdftouch-mcp` köprüsünü dinler | `iced`, `rfd` |
+| L3 | `pdftouch-ocr` | Windows OCR (`Windows.Media.Ocr`) arkasında düz fonksiyon: piksel → satır/kelime kutuları, kutulardan sayfa yerleşimi; PDF ve arayüz bilmez | `windows` (yalnızca bu crate; yalnızca gereken features) |
+| L3.5 | `pdftouch-mcp` | MCP sunucusu (stdio JSON-RPC, `--live` köprüsü); iced/rfd/winit bilmez | `serde`, `serde_json`, `sha2` (yalnızca bu crate), `png` |
+| L3.8 | `pdftouch-ui` | pencere kütüphanesi bilmeyen arayüz mantığı: `action`, `menu`, `shell/`, `view`, `controller`, `dialogform`, `gesture`, `panelstate`, `printform`, `store`, `live`, `pipe`, `filedialog` (diyalog trait'i) ...; iced/winit/rfd bilmez | `png`, `clipboard-win`, `windows-sys` (yalnızca bu crate ve L4) |
+| L4 | `pdftouch-iced` | arayüz, ikili **`pdftouch.exe`** (iced; 2026-12-18'de Slint'in yerini aldı, `docs/ICED_GECIS.md`): `pdftouch-ui` üstünde; yalnızca burası iced bilir; canlı kipte `pdftouch-mcp` köprüsünü dinler; `headless.rs` pencere açmadan PNG çizer (testlerde) | `iced`, `rfd`, `winresource` (yalnızca build.rs: exe ikonu); test için `iced_tiny_skia`, `png` |
 
 Kurallar:
-- **Arayüz kütüphanesi (`slint`, `winit`, `rfd`; eskiden `eframe`/`egui`) yalnızca L4'te.**
-  Aşağıda hiçbir şey çizim kütüphanesi bilmez; arayüzü değiştirmek (egui → Slint gibi) L4'ü
+- **Arayüz kütüphanesi (`iced`, `winit`, `rfd`; eskiden `eframe`/`egui`, sonra `slint`) yalnızca L4'te.**
+  Aşağıda hiçbir şey çizim kütüphanesi bilmez; arayüzü değiştirmek (egui → Slint → iced gibi) L4'ü
   değiştirmek demektir, çekirdeğe dokunmaz.
 - `pdfium-render` yalnızca `pdftouch-pdfium`'da. `pdftouch-core` **sıfır bağımlılıkta** kalır.
 - Aynı ayrım crate düzeyinde: `action`, `menu`, `shell`, `view` gibi modüller `pdftouch-ui`'dedir,
-  Slint bilmez ve pencerisiz test edilir; L4'te yalnızca `slintapp.rs`, `slintmenu.rs`, `appicon.rs`
-  + `ui/main.slint` Slint bilir. Dosya diyaloğu `pdftouch_ui::filedialog` üzerinden istenir, `rfd` L4'tedir.
+  pencere kütüphanesi bilmez ve pencerisiz test edilir; iced'i yalnızca `pdftouch-iced` bilir.
+  Görünüm denetimi pencere açmadan: `pdftouch-iced/src/headless.rs` PNG çizer (ekran resmi yok). Dosya diyaloğu `pdftouch_ui::filedialog` üzerinden istenir, `rfd` L4'tedir.
 - **Her şey bir komut:** kullanıcıya görünen her davranış `Action` verisidir (etiket,
   ipucu, tuşlar, ikon, `Availability`). Menü, araç çubuğu, kısayol ve Help > Shortcuts
   aynı listeden okunur; birbirinden sapamaz. Programatik çağrı hiçbir zaman diyalog açmaz.
@@ -62,7 +61,8 @@ Kurallar:
 1. **Python projesi ve klasörü olduğu gibi kalır** — çalışan yedek. Oraya **yalnızca kullanıcı
    isterse** yazılır (2026-10-21: sekme şeridi + View/Edit kipi Python'a da uygulandı, commit
    edilmedi); PyO3 köprüsü **yok**. Aksi halde sadece **okunur**.
-2. **Arayüz: saf Rust** — Slint (software renderer, 2026-10-26'da egui'nin yerini aldı), dosya
+2. **Arayüz: saf Rust** — iced (`wgpu` + `tiny-skia` yedek; 2026-12-17 kararıyla Slint'in
+   yerini aldı, Slint 2026-12-18'de silindi; Slint de 2026-10-26'da egui'nin yerini almıştı), dosya
    diyalogları `rfd`.
 3. **Aşamalı**: her aşama sonunda çalışan program + yerel commit.
 4. Doğrulama: Rust çekirdek, Python çekirdekle **aynı sonucu** vermeli. Karşılaştırma
@@ -132,7 +132,7 @@ Hepsi doğru olmadan commit "bitti" demez:
 
 `docs/avare.md` kuralları geçerlidir: işi **üstlendiğini önce commit et** (`Durum: alındı`),
 yalnızca işin "Dokunulacak dosyalar" listesindeki dosyalara dokun, bitince `Durum: bitti
-(<commit>)` yaz. İki agent aynı işe girmez; ana oturumun arayüz dosyalarına (`slintapp.rs`, `ui/`) avare agent dokunmaz.
+(<commit>)` yaz. İki agent aynı işe girmez; ana oturumun arayüz dosyalarına (`crates/pdftouch-iced/src/`) avare agent dokunmaz.
 
 ## Çalıştırma
 

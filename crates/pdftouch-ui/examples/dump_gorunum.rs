@@ -1,6 +1,6 @@
 //! Dump the page view's arithmetic (`view.rs`) for `tools/karsilastir_gorunum.py`.
 //!
-//! Usage: `cargo run --release -p pdftouch-app --example dump_gorunum < cases.txt`
+//! Usage: `cargo run --release -p pdftouch-ui --example dump_gorunum < cases.txt`
 //!
 //! Every float goes in and out as its raw `f64` bits in hex. A matrix is six floats
 //! (`a b c d e f`, PDFium's device map), a box is `x y w h` (left, top, width, height in view

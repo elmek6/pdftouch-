@@ -2,8 +2,8 @@
 
 Python: `PageStrip` (`pdfedit/ui/page_view.py`: `visible_pages`, `most_visible`,
 `release_far`, `position`, `scroll_to`, `KEEP`) and `thumbnails.py > _fit`.
-Rust: `crates/pdftouch-app/src/strip.rs` and `thumbs::fit`, through
-`cargo run --release -p pdftouch-app --example dump_serit`.
+Rust: `crates/pdftouch-ui/src/strip.rs` and `thumbs::fit`, through
+`cargo run --release -p pdftouch-ui --example dump_serit`.
 
 How Python is called without a window (AV-16's way): the methods are called unbound on a
 `SimpleNamespace` whose `views` are stand-ins with `page`, `y()`, `height()`, `isVisible()`,
@@ -174,7 +174,7 @@ def main():
     rng = random.Random(20261026)
     cases = [python_answer(*q) for q in queries(rng)] + fit_cases(rng)
     run = subprocess.run(
-        ['cargo', 'run', '--quiet', '--release', '-p', 'pdftouch-app', '--example',
+        ['cargo', 'run', '--quiet', '--release', '-p', 'pdftouch-ui', '--example',
          'dump_serit'], cwd=str(RUST), input=''.join(line + '\n' for line, _ in cases),
         capture_output=True, text=True)
     if run.returncode != 0:

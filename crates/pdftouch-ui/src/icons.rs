@@ -1,6 +1,6 @@
 //! The toolbar and menu icons: FatCow Farm-Fresh PNG files compiled into the program and
 //! decoded to plain pixels. No window library in here, so it is tested on its own; the
-//! Slint half turns the pixels into images.
+//! iced front end turns the pixels into images.
 
 use crate::icons_data::FILES;
 

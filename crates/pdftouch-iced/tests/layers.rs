@@ -9,7 +9,7 @@ use std::path::PathBuf;
 struct Layer {
     /// The crate's name.
     name: &'static str,
-    /// 0 is the bottom; 4 is AGENTS.md's L3.5 (`pdftouch-mcp`), 5 its L3.8 (`pdftouch-ui`), 6 its L4 (`pdftouch-app`).
+    /// 0 is the bottom; 4 is AGENTS.md's L3.5 (`pdftouch-mcp`), 5 its L3.8 (`pdftouch-ui`), 6 its L4 (`pdftouch-iced`).
     level: u8,
 }
 
@@ -54,11 +54,7 @@ const LAYERS: &[Layer] = &[
         name: "pdftouch-ui",
         level: 5,
     },
-    Layer {
-        name: "pdftouch-app",
-        level: 6,
-    },
-    // the second front end (iced), next to the Slint one
+    // L4: the window (iced), the program `pdftouch.exe`
     Layer {
         name: "pdftouch-iced",
         level: 6,
@@ -69,8 +65,6 @@ const LAYERS: &[Layer] = &[
 const CONFINED: &[(&str, u8, u8)] = &[
     ("eframe", 6, 6),
     ("iced", 6, 6),
-    ("slint", 6, 6),
-    ("slint-build", 6, 6),
     ("egui", 6, 6),
     ("rfd", 6, 6),
     ("clipboard-win", 5, 5),

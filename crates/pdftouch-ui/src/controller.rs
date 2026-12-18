@@ -1,7 +1,7 @@
 //! What the window does, without drawing it.
 //!
 //! The commands, the windows that wait for an answer and the rules that go with them live
-//! here, and no window library is known: the interface (Slint, in the Slint front end)
+//! here, and no window library is known: the interface (the iced front end)
 //! shows [`Controller::shell`] and the [`Dialog`] that is open, and hands every press back.
 //! What only the interface can do (fit the page to the window, go full screen, close) comes
 //! out as an [`Effect`] for it to carry out.

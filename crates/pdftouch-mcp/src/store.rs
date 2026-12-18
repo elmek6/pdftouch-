@@ -2,7 +2,7 @@
 //!
 //! The tools never hold documents themselves; they ask a [`DocStore`]. Headless (stdio), the
 //! store is [`OwnedDocs`], a map the server owns. In live mode the window lends its open tabs
-//! for the length of one call (`pdftouch-app`'s `LiveDocs`): the same tool code then works on
+//! for the length of one call (`pdftouch-ui`'s `LiveDocs`): the same tool code then works on
 //! the documents the user sees, and a document opened by a tool becomes a new tab.
 
 use std::any::Any;

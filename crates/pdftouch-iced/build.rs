@@ -2,11 +2,6 @@
 //! shortcuts show it. Windows only; elsewhere there is nothing to do.
 
 fn main() {
-    println!("cargo:rerun-if-changed=ui");
-    if let Err(error) = slint_build::compile("ui/main.slint") {
-        eprintln!("the Slint interface did not compile: {error}");
-        std::process::exit(1);
-    }
     println!("cargo:rerun-if-changed=../../assets/app/pdftouch.ico");
     #[cfg(windows)]
     {

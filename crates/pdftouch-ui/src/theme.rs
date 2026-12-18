@@ -1,7 +1,7 @@
 //! The look of the window: every colour in one place.
 //!
 //! The colour table ([`Palette`]) is plain data and needs no window, so it is tested on its
-//! own; the Slint front end hands it to the window. The light theme is the Python original's: the
+//! own; the iced front end hands it to the window. The light theme is the Python original's: the
 //! `STYLE` sheet of its main window on top of the Fusion style (page area #a0a0a0, hover
 //! #e5f1fb with a #3399ff edge, selection #cce4f7).
 

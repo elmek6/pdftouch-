@@ -1,7 +1,7 @@
 //! Dump continuous scrolling's arithmetic (`strip.rs`) and the thumbnail fit (`thumbs::fit`)
 //! for `tools/karsilastir_serit.py`.
 //!
-//! Usage: `cargo run --release -p pdftouch-app --example dump_serit < cases.txt`
+//! Usage: `cargo run --release -p pdftouch-ui --example dump_serit < cases.txt`
 //!
 //! Floats go in and out as raw `f64` bits in hex. A strip is `<gap> <h1,h2,...>` (or `-` for
 //! no pages). Input lines and their output:

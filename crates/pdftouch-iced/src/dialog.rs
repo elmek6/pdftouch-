@@ -1,6 +1,6 @@
 //! The dialog windows (step I5): one renderer for every `pdftouch_ui::dialogform::Form`
 //! (Settings, New, Page, Password, Print, About, Shortcuts ...) and the unsaved-changes
-//! question. The forms are drawn over the window, as the Slint window does; what the person
+//! question. The forms are drawn over the window, as the Slint window did; what the person
 //! does goes back as `dialogform::Event`s.
 
 use std::collections::HashMap;
@@ -559,7 +559,7 @@ fn text_box(field: &Field, p: Palette) -> Element<'_, DialogMessage> {
         input.width(Length::Fill)
     });
     if let Some(spin) = field.spin.filter(|_| field.enabled) {
-        // the same words as the Slint arrows' accessible labels
+        // the same words as the earlier Slint arrows' accessible labels
         let arrow = |sign: &'static str, tip: &'static str, delta: i32| {
             let face = button(text(sign).size(10))
                 .padding([0, 4])
@@ -586,7 +586,7 @@ fn text_box(field: &Field, p: Palette) -> Element<'_, DialogMessage> {
     line.into()
 }
 
-/// A box of several lines (Enter starts a new line, as in the Slint window).
+/// A box of several lines (Enter starts a new line, as in the earlier Slint window).
 fn multiline_box<'a>(
     field: &'a Field,
     content: &'a text_editor::Content,

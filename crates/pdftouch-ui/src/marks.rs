@@ -1,7 +1,7 @@
 //! What the page view draws over the page, as a flat list of marks, with no window library.
 //!
 //! [`crate::gesture::Overlay`] says what is on the page (hits, boxes, handles, the band); the
-//! interface that has no painter of its own (Slint) wants a list of rectangles to place over
+//! interface that has no painter of its own (the Slint window did) wants a list of rectangles to place over
 //! the page picture. [`marks`] makes that list, in the order they are painted. Every number is
 //! in view pixels, the page's top-left corner being the origin.
 

@@ -1,5 +1,5 @@
 //! Live mode (`docs/MCP.md`, M6a): the MCP server inside the window. No window library here;
-//! the Slint front end passes the lines from the pipe ([`crate::pipe`]) and writes the replies.
+//! the iced front end passes the lines from the pipe ([`crate::pipe`]) and writes the replies.
 //!
 //! The tools are `pdftouch-mcp`'s own [`Server`] (the very code of the headless server): for each
 //! call the window lends its open documents ([`crate::shell::LiveDocs`]) and takes them back.

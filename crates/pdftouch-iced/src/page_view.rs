@@ -1,6 +1,6 @@
 //! The canvas laid over one page: it paints the marks of `pdftouch_ui::marks` (hover, selection,
 //! handles, ghost, band, drawing) and turns the mouse into [`PageEvent`]s for the app, which
-//! feeds them to `pdftouch_ui::gesture::Pointer` exactly as the Slint window does.
+//! feeds them to `pdftouch_ui::gesture::Pointer` exactly as the earlier Slint window did.
 
 use std::time::{Duration, Instant};
 
@@ -198,7 +198,7 @@ impl canvas::Program<PageMessage> for PageCanvas<'_> {
 }
 
 impl PageCanvas<'_> {
-    /// Paint one mark, in the colours of the Slint window.
+    /// Paint one mark, in the colours of the earlier Slint window.
     fn paint(&self, frame: &mut Frame, mark: &Mark) {
         let rect = bounds_of(mark.rect);
         let at = rect.position();

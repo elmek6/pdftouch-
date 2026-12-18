@@ -61,7 +61,7 @@ pub fn key_of(text: &str) -> Option<Key> {
         '\u{F72B}' => Key::End,
         '\u{F72C}' => Key::PageUp,
         '\u{F72D}' => Key::PageDown,
-        // Slint reports Shift+Tab as the back-tab character
+        // some window libraries (Slint did) report Shift+Tab as the back-tab character
         '\t' | '\u{19}' => Key::Tab,
         '\u{1b}' => Key::Escape,
         '\u{F704}' => Key::F1,

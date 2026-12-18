@@ -1,14 +1,16 @@
 [package]
 name = "pdftouch-iced"
-description = "A second interface: an iced window over the interface logic (migration trial)"
+description = "The program pdftouch.exe: an iced window over the interface logic"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+build = "build.rs"
+
 [[bin]]
-name = "pdftouch-iced"
+name = "pdftouch"
 path = "src/main.rs"
 
 [dependencies]
@@ -16,6 +18,9 @@ pdftouch-ui = { path = "../pdftouch-ui" }
 pdftouch-mcp = { path = "../pdftouch-mcp" }
 iced = { version = "0.14.0", default-features = false, features = ["advanced", "canvas", "wgpu", "tiny-skia", "crisp", "image-without-codecs", "thread-pool"] }
 rfd = "0.16"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
 
 [dev-dependencies]
 # window-free drawing for the picture tests (`src/headless.rs`)

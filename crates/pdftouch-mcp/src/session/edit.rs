@@ -2,7 +2,7 @@
 //!
 //! Every tool calls the same core functions the window program's `shell` calls (the Edit Object
 //! window, the Text, Line and Rectangle tools, the page dialogs), so the saved result is the
-//! program's own. What is copied from the program, because it lives in `pdftouch-app` (which this
+//! program's own. What is copied from the program, because it lives in `pdftouch-ui` (which this
 //! crate must not depend on), is only small decisions: the size limits of new text and the way a
 //! picture is placed (see `docs/DURUM.md`).
 

@@ -2,7 +2,7 @@
 //! the window (`screenshot`), virtual input (`mouse`, `key`, `type_text`) and `ui_state`.
 //!
 //! Here are only their typed arguments, the answer of `ui_state` and the picture's encoding;
-//! the window (`pdftouch-app`) carries them out. Without a window they are `unavailable`.
+//! the window (`pdftouch-iced`) carries them out. Without a window they are `unavailable`.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

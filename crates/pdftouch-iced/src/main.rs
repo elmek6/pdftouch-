@@ -1,9 +1,10 @@
-//! The iced front end of PDF Touch+ (steps I2-I5 of the iced migration): the menu bar of
+//! The program `pdftouch.exe`: the iced front end of PDF Touch+. The menu bar of
 //! `pdftouch_ui::menu`, the strip of document tabs, the toolbars, the page view, the thumbnail
 //! and property panels, the search box and the status bar. The window only draws what
-//! `pdftouch_ui` decides; its layout follows the Slint window.
+//! `pdftouch_ui` decides; its layout follows the earlier Slint window (removed in step I8).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod appicon;
 mod dialog;
 mod filedialog;
 #[cfg(test)]
@@ -520,7 +521,7 @@ impl App {
             }
             Message::Scrolled(viewport) => {
                 self.pages.scrolled(&viewport);
-                // the page most in view becomes the current one (as in the Slint window)
+                // the page most in view becomes the current one (as in the earlier Slint window)
                 if let Some(most) = self.pages.most_visible()
                     && self.ctl.continuous
                     && self.pointer.gesture == Gesture::Idle
@@ -873,7 +874,7 @@ impl App {
     }
 
     fn title(&self) -> String {
-        // "- AI connected" while the assistant's bridge is connected, as in the Slint window
+        // "- AI connected" while the assistant's bridge is connected, as in the earlier Slint window
         self.ctl.window_title()
     }
 }
@@ -940,7 +941,11 @@ fn main() -> iced::Result {
         .title(App::title)
         .theme(App::theme)
         .subscription(App::subscription)
-        .window_size(WINDOW)
+        .window(iced::window::Settings {
+            size: WINDOW,
+            icon: appicon::window_icon(),
+            ..iced::window::Settings::default()
+        })
         .run()
 }
 

@@ -6,7 +6,7 @@
 //! same list and cannot drift apart.
 //!
 //! The labels are the Python original's, with the `&` mnemonics taken out: the menu bar
-//! marks its titles' letters itself (`slintmenu::mnemonic` in the front end).
+//! marks its titles' letters itself (`menu::mnemonic`).
 
 use pdftouch_core::kinds::Kind;
 

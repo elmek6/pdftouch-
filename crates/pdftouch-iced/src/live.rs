@@ -1,5 +1,5 @@
 //! Live mode (step I6): the assistant's bridge (`pdftouch-mcp --live`) talks to the window
-//! through the named pipe of `pdftouch_ui::pipe`, as in the Slint window. The pipe's thread
+//! through the named pipe of `pdftouch_ui::pipe`, as in the earlier Slint window. The pipe's thread
 //! queues its events and wakes the window through a subscription; the events are handled on
 //! the window's thread, by `pdftouch_ui::live`.
 
