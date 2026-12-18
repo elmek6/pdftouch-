@@ -4135,6 +4135,7 @@ name = "pdftouch-iced"
 version = "0.1.0"
 dependencies = [
  "iced",
+ "pdftouch-mcp",
  "pdftouch-ui",
  "rfd",
 ]

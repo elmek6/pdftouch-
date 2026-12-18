@@ -1400,12 +1400,18 @@ impl Controller {
         self.shell.store_mut().put_window(window);
     }
 
-    /// The title the window is to have, when it is not the one it has.
-    pub fn new_title(&mut self) -> Option<String> {
+    /// The title the window is to have (the document's, marked while an assistant is connected).
+    pub fn window_title(&self) -> String {
         let mut title = self.shell.title();
         if self.ai_connected {
             title.push_str(" - AI connected");
         }
+        title
+    }
+
+    /// The title the window is to have, when it is not the one it has.
+    pub fn new_title(&mut self) -> Option<String> {
+        let title = self.window_title();
         if title == self.title {
             return None;
         }

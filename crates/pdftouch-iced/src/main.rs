@@ -7,6 +7,7 @@
 mod dialog;
 mod filedialog;
 mod icons;
+mod live;
 mod look;
 mod menu;
 mod page_view;
@@ -112,6 +113,8 @@ enum Message {
     Tick,
     /// Something was done in a dialog.
     Dialog(DialogMessage),
+    /// Live mode: the pipe queued an event.
+    LiveWake,
 }
 
 /// The window's state.
@@ -144,6 +147,8 @@ struct App {
     full_screen: bool,
     /// The dialog that waits, if any.
     dialogs: Dialogs,
+    /// Live mode: the MCP server inside the window.
+    bridge: live::Bridge,
 }
 
 /// The first size of the window.
@@ -172,6 +177,7 @@ impl App {
             tick_waiting: false,
             full_screen: false,
             dialogs: Dialogs::default(),
+            bridge: live::Bridge::start(),
         };
         let task = app.sync();
         (app, task)
@@ -283,7 +289,11 @@ impl App {
             ));
         }
         self.panels.properties(&mut self.ctl);
-        if self.panels.owed && !self.tick_waiting {
+        // thumbnails still owed, a print job (one sheet a tick, so that its window can be
+        // answered) and live mode's jobs move on with the ticks
+        let ticking =
+            self.panels.owed || self.ctl.printing.is_some() || self.bridge.has_work(&self.ctl);
+        if ticking && !self.tick_waiting {
             self.tick_waiting = true;
             tasks.push(Task::perform(
                 async { std::thread::sleep(Duration::from_millis(30)) },
@@ -429,7 +439,7 @@ impl App {
                 if let Some(page) = outcome.switched {
                     self.pages.seen_page = Some(page);
                 }
-                // TODO(I6): the right-click menu (`outcome.menu`)
+                // TODO(I7): the right-click menu (`outcome.menu`)
                 if outcome.changed {
                     return self.sync();
                 }
@@ -444,9 +454,18 @@ impl App {
                 }
             }
             Message::Escape => {
-                self.menu = MenuState::default();
+                if self.menu.open.is_some() {
+                    self.menu = MenuState::default();
+                    return Task::none();
+                }
                 self.pointer.cancel();
-                self.overlay();
+                let press = Pressed {
+                    key: Key::Escape,
+                    ctrl: false,
+                    shift: false,
+                    alt: false,
+                };
+                return self.update(Message::Key(press));
             }
             Message::Arrow(dx, dy, shift) => {
                 if let Some(frame) = PageFrame::of(&mut self.ctl.shell) {
@@ -532,7 +551,16 @@ impl App {
             }
             Message::Tick => {
                 self.tick_waiting = false;
+                if self.ctl.printing.is_some() {
+                    self.ctl.step_print();
+                }
+                self.bridge.pump(&mut self.ctl);
                 return self.sync();
+            }
+            Message::LiveWake => {
+                if self.bridge.take_events(&mut self.ctl) {
+                    return self.sync();
+                }
             }
         }
         Task::none()
@@ -569,6 +597,7 @@ impl App {
                 _ => None,
             }),
             iced::window::resize_events().map(|(_, size)| Message::Resized(size)),
+            Subscription::run(live::wakes).map(|()| Message::LiveWake),
         ])
     }
 
@@ -657,7 +686,8 @@ impl App {
     }
 
     fn title(&self) -> String {
-        self.ctl.shell.title()
+        // "- AI connected" while the assistant's bridge is connected, as in the Slint window
+        self.ctl.window_title()
     }
 }
 
@@ -700,4 +730,53 @@ fn main() -> iced::Result {
         .subscription(App::subscription)
         .window_size(WINDOW)
         .run()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use keyboard::key::Named;
+
+    /// The key iced reports for `key`, without modifiers.
+    fn iced_key(key: Key) -> keyboard::Key {
+        let named = match key {
+            Key::Delete => Named::Delete,
+            Key::Home => Named::Home,
+            Key::End => Named::End,
+            Key::PageUp => Named::PageUp,
+            Key::PageDown => Named::PageDown,
+            Key::Tab => Named::Tab,
+            Key::Escape => Named::Escape,
+            Key::F1 => Named::F1,
+            Key::F2 => Named::F2,
+            Key::F3 => Named::F3,
+            Key::F4 => Named::F4,
+            Key::F11 => Named::F11,
+            other => {
+                return keyboard::Key::Character(other.label().to_lowercase().into());
+            }
+        };
+        keyboard::Key::Named(named)
+    }
+
+    /// Every shortcut of the table (the one Help > Shortcuts shows) reaches its command.
+    #[test]
+    fn every_shortcut_reaches_its_action() {
+        for action in Action::all() {
+            for chord in action.shortcuts() {
+                if chord.key == Key::Escape {
+                    // Escape is its own message, forwarded as this press
+                    continue;
+                }
+                let mut modifiers = keyboard::Modifiers::empty();
+                modifiers.set(keyboard::Modifiers::CTRL, chord.ctrl);
+                modifiers.set(keyboard::Modifiers::SHIFT, chord.shift);
+                modifiers.set(keyboard::Modifiers::ALT, chord.alt);
+                let key = iced_key(chord.key);
+                let press = pressed(key.as_ref(), modifiers);
+                let found = press.map(keymap::actions_for).unwrap_or_default();
+                assert!(found.contains(&action), "{action:?} {chord:?}");
+            }
+        }
+    }
 }
