@@ -27,7 +27,7 @@ Hiçbir araç belge metnini düz/satır satır, hiçbiri gömülü görüntüyü
 
 ## İşler (öncelik sırasıyla)
 
-### M-1 · Görüntü çıktısı seçenekleri (`render_*`) · küçük
+### M-1 · Görüntü çıktısı seçenekleri (`render_*`) · **BİTTİ** (`clip` sayfanın 4096 px'lik resminden keser; `render_object` varsayılanı 144 dpi kaldı)
 - `render_page`, `render_object`, `render_pages` ortak seçenekler: `format` (`png` | `jpeg`, varsayılan `png`),
   `quality` (jpeg, 1..100), `dpi` (nokta başına; `scale` ile birlikte verilirse `invalid_argument`),
   `max_px` (hepsinde), `clip` (`{x_pt,y_pt,width_pt,height_pt}`, yalnızca `render_page`).

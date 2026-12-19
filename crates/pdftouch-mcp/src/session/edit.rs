@@ -271,7 +271,7 @@ impl Session {
         switches: TryOut,
         change: impl FnOnce(&mut Document<Render>) -> Result<Option<usize>, ToolError>,
     ) -> Result<ToolOutput, ToolError> {
-        let scale = check_scale(switches.scale, DEFAULT_PAGE_SCALE)?;
+        let look = Look::png(check_scale(switches.scale, DEFAULT_PAGE_SCALE)?);
         let doc = self.doc_mut(doc_id)?;
         if switches.render && doc.viewer_mut().pdfium().is_none() {
             return Err(unavailable());
@@ -284,7 +284,7 @@ impl Session {
         let outcome = change(doc);
         let page_version = wire_version(doc.page_version(page));
         let picture = if switches.render && outcome.is_ok() {
-            Some(render_png(doc, page, scale, MAX_RENDER_PX))
+            Some(render_png(doc, page, &look, None))
         } else {
             None
         };

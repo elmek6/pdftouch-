@@ -107,9 +107,9 @@ alone or together with the user in the open PDF Touch+ window.
 | `list_objects` | `doc, page, kinds?, in_rect?` | `{page_version, editable, objects[{index, kind, bbox, matrix, fill, stroke, opacity, font?, text?}]}` |
 | `get_object` | address | full detail |
 | `find_text` | `doc, query, regex?, case?, whole_word?, pages?` | `[{page, rects[]}]` |
-| `render_page` | `doc, page, scale?, max_px?, highlight?[]` | PNG image |
-| `render_object` | address, `scale?` | PNG image |
-| `render_pages` [async] | `doc, pages, scale` | job → PNG list |
+| `render_page` | `doc, page, dpi?` (varsayılan 100) veya `scale?`, `max_px?, format? (png/jpeg), quality?, clip?`, `highlight?[]` | PNG/JPEG + `width_px, height_px, bytes, dpi` |
+| `render_object` | address, `dpi?`/`scale?, max_px?, format?, quality?` | PNG/JPEG |
+| `render_pages` [async] | `doc, pages, dpi?`/`scale?, max_px?, format?, quality?` | job → resim listesi |
 | `screenshot` | `target: window\|dialog\|page_area` (live mode) | PNG, **only the app window** (never full screen) |
 
 **Editing objects** (all take `dry_run?`, return `{page_version, index?}`)

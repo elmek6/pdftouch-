@@ -93,7 +93,7 @@ enum Work {
     Render {
         doc: u64,
         pages: Vec<usize>,
-        scale: f64,
+        look: crate::session::Look,
         pictures: Vec<(Vec<u8>, Value)>,
     },
     Export(ExportArgs),
@@ -526,9 +526,17 @@ impl Server {
                 "ask for fewer pages",
             ));
         }
-        let (pages, scale) = self
+        let look = crate::session::Look::check(
+            args.scale,
+            args.dpi,
+            args.max_px,
+            args.format,
+            args.quality,
+            crate::session::DEFAULT_PAGE_SCALE,
+        )?;
+        let (pages, look) = self
             .session
-            .check_render_pages(args.doc, &args.pages, args.scale)?;
+            .check_render_pages(args.doc, &args.pages, look)?;
         let steps = pages.len();
         self.jobs.start(
             Tool::RenderPages,
@@ -536,7 +544,7 @@ impl Server {
             Work::Render {
                 doc: args.doc,
                 pages,
-                scale,
+                look,
                 pictures: Vec::new(),
             },
             steps,
@@ -639,13 +647,13 @@ fn step_work(session: &mut crate::Session, work: &mut Work) -> Result<Option<Out
         Work::Render {
             doc,
             pages,
-            scale,
+            look,
             pictures,
         } => {
             let Some(page) = pages.get(pictures.len()).copied() else {
                 return Ok(Some(Outcome::Pictures(std::mem::take(pictures))));
             };
-            pictures.push(session.render_one(*doc, page, *scale)?);
+            pictures.push(session.render_one(*doc, page, look)?);
             if pictures.len() >= pages.len() {
                 return Ok(Some(Outcome::Pictures(std::mem::take(pictures))));
             }

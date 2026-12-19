@@ -28,8 +28,8 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::args::{
-    Address, CloseArgs, DocArgs, FindArgs, KindName, ListObjectsArgs, NewArgs, OpenArgs, RectPt,
-    RenderObjectArgs, RenderPageArgs,
+    Address, ClipPt, CloseArgs, DocArgs, FindArgs, KindName, ListObjectsArgs, NewArgs, OpenArgs,
+    PictureFormat, RectPt, RenderObjectArgs, RenderPageArgs,
 };
 use crate::image::{self, Pixel};
 use crate::out::{
@@ -52,7 +52,12 @@ pub const MAX_HITS_TOTAL: usize = 5000;
 /// A reply (JSON text or base64 picture) bigger than this is refused.
 pub const MAX_REPLY_BYTES: usize = 8 * 1024 * 1024;
 
-const DEFAULT_PAGE_SCALE: f64 = 1.5;
+/// 100 dpi (M-1).
+pub(crate) const DEFAULT_PAGE_SCALE: f64 = 100.0 / 72.0;
+/// The most dots per inch a `render_*` call may ask for.
+const MAX_DPI: f64 = 2400.0;
+/// JPEG quality when none is given.
+const DEFAULT_QUALITY: u8 = 85;
 const DEFAULT_OBJECT_SCALE: f64 = 2.0;
 const MM_PER_PT: f64 = 25.4 / 72.0;
 
@@ -305,6 +310,117 @@ pub fn fit_scale(width: f64, height: f64, scale: f64, cap: usize) -> f64 {
         scale * cap / longest
     } else {
         scale
+    }
+}
+
+/// How a picture is drawn and written: the checked `render_*` options.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Look {
+    /// Pixels per point asked for.
+    pub scale: f64,
+    /// Longest side at most.
+    pub cap: usize,
+    /// PNG or JPEG.
+    pub format: PictureFormat,
+    /// JPEG quality, 1 to 100.
+    pub quality: u8,
+}
+
+impl Look {
+    /// A PNG at `scale`, the longest side at most [`MAX_RENDER_PX`].
+    pub fn png(scale: f64) -> Self {
+        Self {
+            scale,
+            cap: MAX_RENDER_PX,
+            format: PictureFormat::Png,
+            quality: DEFAULT_QUALITY,
+        }
+    }
+
+    /// Check the options of a `render_*` call. `scale` and `dpi` exclude each other.
+    pub fn check(
+        scale: Option<f64>,
+        dpi: Option<f64>,
+        max_px: Option<u64>,
+        format: Option<PictureFormat>,
+        quality: Option<u64>,
+        default: f64,
+    ) -> Result<Self, ToolError> {
+        let invalid = |message: &str, hint: &str| {
+            ToolError::new(
+                ErrorCode::InvalidArgument,
+                message.to_owned(),
+                hint.to_owned(),
+            )
+        };
+        let scale = match (scale, dpi) {
+            (Some(_), Some(_)) => {
+                return Err(invalid("give scale or dpi, not both", "dpi = scale * 72"));
+            }
+            (None, Some(dpi)) if dpi.is_finite() && dpi > 0.0 && dpi <= MAX_DPI => dpi / 72.0,
+            (None, Some(_)) => {
+                return Err(invalid("dpi must be above 0 and at most 2400", "try 100"));
+            }
+            (scale, None) => check_scale(scale, default)?,
+        };
+        let quality = match quality {
+            None => DEFAULT_QUALITY,
+            Some(q) => u8::try_from(q)
+                .ok()
+                .filter(|q| (1..=100).contains(q))
+                .ok_or_else(|| invalid("quality must be 1 to 100", "try 85"))?,
+        };
+        Ok(Self {
+            scale,
+            cap: pixel_cap(max_px)?,
+            format: format.unwrap_or(PictureFormat::Png),
+            quality,
+        })
+    }
+
+    /// Write pixels (rows `stride` bytes apart) in this format.
+    pub fn write(
+        &self,
+        width: usize,
+        height: usize,
+        stride: usize,
+        pixel: Pixel,
+        data: &[u8],
+        scale: f64,
+    ) -> Result<Vec<u8>, ToolError> {
+        match self.format {
+            PictureFormat::Png => {
+                image::encode(width, height, stride, pixel, data).map_err(internal)
+            }
+            PictureFormat::Jpeg => {
+                let size = match pixel {
+                    Pixel::Rgb => 3,
+                    Pixel::Rgba => 4,
+                };
+                let mut rgb = Vec::with_capacity(width.saturating_mul(height).saturating_mul(3));
+                for y in 0..height {
+                    let start = y.saturating_mul(stride);
+                    let row = start
+                        .checked_add(width.saturating_mul(size))
+                        .and_then(|end| data.get(start..end))
+                        .ok_or_else(|| internal("pixel data shorter than the picture"))?;
+                    for px in row.chunks_exact(size) {
+                        let alpha = u16::from(px.get(3).copied().unwrap_or(255));
+                        for channel in px.iter().take(3) {
+                            // over white: no transparency in a JPEG
+                            let mixed = (u16::from(*channel) * alpha + 255 * (255 - alpha)) / 255;
+                            rgb.push(u8::try_from(mixed).unwrap_or(255));
+                        }
+                    }
+                }
+                let (w, h) = (
+                    u32::try_from(width).map_err(|_| internal("picture too wide"))?,
+                    u32::try_from(height).map_err(|_| internal("picture too high"))?,
+                );
+                pdftouch_pdf::encode_jpeg(w, h, &rgb, scale * 72.0, self.quality)
+                    .ok_or_else(|| internal("the JPEG could not be written"))
+            }
+        }
     }
 }
 
@@ -831,11 +947,17 @@ impl Session {
 
     /// `render_page`.
     pub fn render_page(&mut self, args: RenderPageArgs) -> Result<ToolOutput, ToolError> {
-        let wanted = check_scale(args.scale, DEFAULT_PAGE_SCALE)?;
-        let cap = pixel_cap(args.max_px)?;
+        let look = Look::check(
+            args.scale,
+            args.dpi,
+            args.max_px,
+            args.format,
+            args.quality,
+            DEFAULT_PAGE_SCALE,
+        )?;
         let doc = self.doc_mut(args.doc)?;
         let page = page_index(args.page, doc.page_count())?;
-        let (png, meta) = render_png(doc, page, wanted, cap)?;
+        let (png, meta) = render_png(doc, page, &look, args.clip)?;
         picture(png, &meta)
     }
 
@@ -845,9 +967,8 @@ impl Session {
         &mut self,
         doc_id: u64,
         pages: &[u64],
-        scale: Option<f64>,
-    ) -> Result<(Vec<usize>, f64), ToolError> {
-        let scale = check_scale(scale, DEFAULT_PAGE_SCALE)?;
+        look: Look,
+    ) -> Result<(Vec<usize>, Look), ToolError> {
         let doc = self.doc_mut(doc_id)?;
         if pages.is_empty() {
             return Err(ToolError::new(
@@ -864,7 +985,7 @@ impl Session {
         if doc.viewer_mut().pdfium().is_none() {
             return Err(unavailable());
         }
-        Ok((pages, scale))
+        Ok((pages, look))
     }
 
     /// One page of `render_pages`: the PNG and what it shows.
@@ -872,7 +993,7 @@ impl Session {
         &mut self,
         doc_id: u64,
         page: usize,
-        scale: f64,
+        look: &Look,
     ) -> Result<(Vec<u8>, Value), ToolError> {
         let doc = self.doc_mut(doc_id)?;
         if page >= doc.page_count() {
@@ -882,7 +1003,7 @@ impl Session {
                 "the document changed; ask again",
             ));
         }
-        let (png, mut meta) = render_png(doc, page, scale, MAX_RENDER_PX)?;
+        let (png, mut meta) = render_png(doc, page, look, None)?;
         meta.region = None;
         let mut value = serde_json::to_value(&meta).map_err(|error| internal(error.to_string()))?;
         if let Some(fields) = value.as_object_mut() {
@@ -893,7 +1014,14 @@ impl Session {
 
     /// `render_object`: the object alone on a see-through ground, cut to its box.
     pub fn render_object(&mut self, args: RenderObjectArgs) -> Result<ToolOutput, ToolError> {
-        let wanted = check_scale(args.scale, DEFAULT_OBJECT_SCALE)?;
+        let look = Look::check(
+            args.scale,
+            args.dpi,
+            args.max_px,
+            args.format,
+            args.quality,
+            DEFAULT_OBJECT_SCALE,
+        )?;
         let (doc, page, index) = self.address(args.address())?;
         let page_version = wire_version(doc.page_version(page));
         if !page_editable(doc, page) {
@@ -916,7 +1044,7 @@ impl Session {
                 "indices come from list_objects",
             )
         })?;
-        let scale = fit_scale(layout.size.0, layout.size.1, wanted, MAX_RENDER_PX);
+        let scale = fit_scale(layout.size.0, layout.size.1, look.scale, MAX_RENDER_PX);
         let pixels = viewer
             .render_objects(page, &[index], scale, file)
             .ok_or_else(|| {
@@ -972,7 +1100,8 @@ impl Session {
                 .ok_or_else(|| internal("pixel data shorter than the picture"))?;
             cut.extend_from_slice(row);
         }
-        let png = image::encode(width, height, width * 4, Pixel::Rgba, &cut).map_err(internal)?;
+        let (width, height, cut) = shrink(width, height, &cut, look.cap);
+        let png = look.write(width, height, width * 4, Pixel::Rgba, &cut, scale)?;
         picture(
             png,
             &PictureMeta {
@@ -986,37 +1115,140 @@ impl Session {
     }
 }
 
-/// A page as a PNG, with what the picture says about itself.
-fn render_png(
+/// A page (or the `clip` part of it) as a picture, with what the picture says about itself.
+pub(crate) fn render_png(
     doc: &mut Document<Render>,
     page: usize,
-    wanted: f64,
-    cap: usize,
+    look: &Look,
+    clip: Option<ClipPt>,
 ) -> Result<(Vec<u8>, PictureMeta), ToolError> {
     let page_version = wire_version(doc.page_version(page));
     let (viewer, file) = doc.viewer_and_file();
     let viewer = viewer.pdfium().ok_or_else(unavailable)?;
     let (width, height) = viewer.page_size(page, file);
-    let scale = fit_scale(width, height, wanted, cap);
-    let bitmap = viewer.render(page, scale, true, file);
-    let png = image::encode(
-        bitmap.width,
-        bitmap.height,
-        bitmap.stride,
-        Pixel::Rgb,
-        &bitmap.data,
-    )
-    .map_err(internal)?;
-    Ok((
-        png,
-        PictureMeta {
+    let Some(clip) = clip else {
+        let scale = fit_scale(width, height, look.scale, look.cap);
+        let bitmap = viewer.render(page, scale, true, file);
+        let png = look.write(
+            bitmap.width,
+            bitmap.height,
+            bitmap.stride,
+            Pixel::Rgb,
+            &bitmap.data,
+            scale,
+        )?;
+        let meta = PictureMeta {
             width_px: bitmap.width,
             height_px: bitmap.height,
             scale,
             page_version,
             region: None,
-        },
-    ))
+        };
+        return Ok((png, meta));
+    };
+    let values = [clip.x_pt, clip.y_pt, clip.width_pt, clip.height_pt];
+    if !(values.iter().all(|v| v.is_finite() && v.abs() <= 1e6)
+        && clip.width_pt > 0.0
+        && clip.height_pt > 0.0)
+    {
+        return Err(ToolError::new(
+            ErrorCode::InvalidArgument,
+            "clip needs a width and a height above 0",
+            "clip is {x_pt, y_pt, width_pt, height_pt} in page space",
+        ));
+    }
+    let to_device = viewer.layout(page, file).to_device;
+    // the clip on the device at scale 1, then the scale: the clip fits the cap, the whole
+    // page the render limit
+    let corners = [
+        (clip.x_pt, clip.y_pt),
+        (clip.x_pt + clip.width_pt, clip.y_pt),
+        (clip.x_pt, clip.y_pt + clip.height_pt),
+        (clip.x_pt + clip.width_pt, clip.y_pt + clip.height_pt),
+    ]
+    .map(|(x, y)| to_device.apply(x, y));
+    let fold = |pick: fn(&(f64, f64)) -> f64, low: bool| {
+        corners.iter().map(pick).fold(
+            if low {
+                f64::INFINITY
+            } else {
+                f64::NEG_INFINITY
+            },
+            if low { f64::min } else { f64::max },
+        )
+    };
+    let (x0, x1, y0, y1) = (
+        fold(|p| p.0, true),
+        fold(|p| p.0, false),
+        fold(|p| p.1, true),
+        fold(|p| p.1, false),
+    );
+    let scale = fit_scale(x1 - x0, y1 - y0, look.scale, look.cap).min(fit_scale(
+        width,
+        height,
+        look.scale,
+        MAX_RENDER_PX,
+    ));
+    let bitmap = viewer.render(page, scale, true, file);
+    let edge = |value: f64, limit: usize| {
+        if value.is_finite() {
+            ((value * scale).round().max(0.0) as usize).min(limit)
+        } else {
+            0
+        }
+    };
+    let (left, right) = (edge(x0, bitmap.width), edge(x1, bitmap.width));
+    let (top, bottom) = (edge(y0, bitmap.height), edge(y1, bitmap.height));
+    if right <= left || bottom <= top {
+        return Err(ToolError::new(
+            ErrorCode::InvalidArgument,
+            "clip is outside the page",
+            "page_info gives the page size",
+        ));
+    }
+    let start = top
+        .checked_mul(bitmap.stride)
+        .and_then(|row| row.checked_add(left * 3))
+        .ok_or_else(|| internal("picture too large"))?;
+    let rest = bitmap
+        .data
+        .get(start..)
+        .ok_or_else(|| internal("pixel data shorter than the picture"))?;
+    let (w, h) = (right - left, bottom - top);
+    let png = look.write(w, h, bitmap.stride, Pixel::Rgb, rest, scale)?;
+    let meta = PictureMeta {
+        width_px: w,
+        height_px: h,
+        scale,
+        page_version,
+        region: Some(RectPt {
+            left_pt: clip.x_pt,
+            bottom_pt: clip.y_pt,
+            right_pt: clip.x_pt + clip.width_pt,
+            top_pt: clip.y_pt + clip.height_pt,
+        }),
+    };
+    Ok((png, meta))
+}
+
+/// RGBA pixels, made smaller (nearest pixel) until the longest side is at most `cap`.
+fn shrink(width: usize, height: usize, rgba: &[u8], cap: usize) -> (usize, usize, Vec<u8>) {
+    let longest = width.max(height);
+    if longest <= cap || cap == 0 {
+        return (width, height, rgba.to_vec());
+    }
+    let (w, h) = (
+        (width * cap / longest).max(1),
+        (height * cap / longest).max(1),
+    );
+    let mut out = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let at = ((y * height / h) * width + x * width / w) * 4;
+            out.extend_from_slice(rgba.get(at..at + 4).unwrap_or(&[0, 0, 0, 0]));
+        }
+    }
+    (w, h, out)
 }
 
 fn pixel_cap(max_px: Option<u64>) -> Result<usize, ToolError> {

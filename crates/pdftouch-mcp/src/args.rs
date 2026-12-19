@@ -261,6 +261,42 @@ pub struct RenderPageArgs {
     /// Longest side in pixels at most.
     #[serde(default)]
     pub max_px: Option<u64>,
+    /// Dots per inch instead of `scale` (not both).
+    #[serde(default)]
+    pub dpi: Option<f64>,
+    /// `png` (default) or `jpeg`.
+    #[serde(default)]
+    pub format: Option<PictureFormat>,
+    /// JPEG quality, 1 to 100 (85 when absent).
+    #[serde(default)]
+    pub quality: Option<u64>,
+    /// Only this part of the page (page space).
+    #[serde(default)]
+    pub clip: Option<ClipPt>,
+}
+
+/// The picture formats of the `render_*` tools.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PictureFormat {
+    /// Lossless, the default.
+    Png,
+    /// Smaller for scans and photos; no transparency.
+    Jpeg,
+}
+
+/// A part of a page: its bottom-left corner and its size, in points.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClipPt {
+    /// Left edge.
+    pub x_pt: f64,
+    /// Bottom edge.
+    pub y_pt: f64,
+    /// Width.
+    pub width_pt: f64,
+    /// Height.
+    pub height_pt: f64,
 }
 
 /// Arguments of `render_object`.
@@ -278,6 +314,18 @@ pub struct RenderObjectArgs {
     /// Pixels per point.
     #[serde(default)]
     pub scale: Option<f64>,
+    /// Longest side in pixels at most.
+    #[serde(default)]
+    pub max_px: Option<u64>,
+    /// Dots per inch instead of `scale` (not both).
+    #[serde(default)]
+    pub dpi: Option<f64>,
+    /// `png` (default) or `jpeg`.
+    #[serde(default)]
+    pub format: Option<PictureFormat>,
+    /// JPEG quality, 1 to 100 (85 when absent).
+    #[serde(default)]
+    pub quality: Option<u64>,
 }
 
 impl RenderObjectArgs {
@@ -788,6 +836,18 @@ pub struct RenderPagesArgs {
     /// Pixels per point.
     #[serde(default)]
     pub scale: Option<f64>,
+    /// Longest side in pixels at most.
+    #[serde(default)]
+    pub max_px: Option<u64>,
+    /// Dots per inch instead of `scale` (not both).
+    #[serde(default)]
+    pub dpi: Option<f64>,
+    /// `png` (default) or `jpeg`.
+    #[serde(default)]
+    pub format: Option<PictureFormat>,
+    /// JPEG quality, 1 to 100 (85 when absent).
+    #[serde(default)]
+    pub quality: Option<u64>,
 }
 
 /// `wait` waits at most this long.

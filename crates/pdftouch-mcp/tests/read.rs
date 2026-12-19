@@ -528,15 +528,86 @@ fn find_text_finds_hits_on_the_right_pages() {
 
 // --------------------------------------------------------------------- pictures
 
+/// The JSON text next to the picture of a reply.
+fn picture_meta(result: &Value) -> Value {
+    serde_json::from_str(result["content"][1]["text"].as_str().expect("meta")).expect("JSON")
+}
+
+#[test]
+fn render_options_dpi_jpeg_clip_and_sizes() {
+    pdfium!();
+    let mut h = Harness::new("render-look", false);
+    let doc = h.open("a.pdf", &two_pages());
+    // the default is 100 dpi: 200 x 100 pt is about 278 x 139 px
+    let result = h.call("render_page", json!({"doc": doc, "page": 1}));
+    let (width, _, _, _) = decode_picture(&result);
+    assert!((277..=279).contains(&width), "{width}");
+    let meta = picture_meta(&result);
+    assert_eq!(meta["dpi"], 100.0);
+    assert!(meta["bytes"].as_u64().expect("bytes") > 0);
+    // dpi 144 is scale 2
+    let (width, _, _, _) =
+        decode_picture(&h.call("render_page", json!({"doc": doc, "page": 1, "dpi": 144})));
+    assert_eq!(width, 400);
+    // jpeg
+    let result = h.call(
+        "render_page",
+        json!({"doc": doc, "page": 1, "format": "jpeg", "quality": 50}),
+    );
+    assert_eq!(result["content"][0]["mimeType"], "image/jpeg", "{result}");
+    let jpeg = base64_decode(result["content"][0]["data"].as_str().expect("data"));
+    assert_eq!(&jpeg[..2], &[0xFF, 0xD8]);
+    assert_eq!(picture_meta(&result)["bytes"], jpeg.len());
+    // clip: the red square only, at 72 dpi it is 60 x 40 px
+    let result = h.call(
+        "render_page",
+        json!({"doc": doc, "page": 1, "dpi": 72,
+               "clip": {"x_pt": 10, "y_pt": 10, "width_pt": 60, "height_pt": 40}}),
+    );
+    let (width, height, pixels, _) = decode_picture(&result);
+    assert_eq!((width, height), (60, 40));
+    assert_eq!(
+        pixels[(20 * width + 30) * 3..(20 * width + 30) * 3 + 3],
+        [255, 0, 0]
+    );
+    // render_pages and render_object take the options too
+    let object = h.call(
+        "render_object",
+        json!({"doc": doc, "page": 1, "page_version": 0, "index": 0, "format": "jpeg", "max_px": 20}),
+    );
+    assert_eq!(object["content"][0]["mimeType"], "image/jpeg", "{object}");
+    assert!(picture_meta(&object)["width_px"].as_u64().expect("w") <= 20);
+    // refused
+    for bad in [
+        json!({"scale": 1, "dpi": 72}),
+        json!({"dpi": 0}),
+        json!({"quality": 0}),
+        json!({"quality": 101}),
+        json!({"format": "gif"}),
+        json!({"clip": {"x_pt": 0, "y_pt": 0, "width_pt": 0, "height_pt": 5}}),
+        json!({"clip": {"x_pt": 5000, "y_pt": 5000, "width_pt": 5, "height_pt": 5}}),
+    ] {
+        let mut arguments = json!({"doc": doc, "page": 1});
+        for (key, value) in bad.as_object().expect("object") {
+            arguments[key] = value.clone();
+        }
+        assert_eq!(
+            h.err("render_page", arguments)["code"],
+            "invalid_argument",
+            "{bad}"
+        );
+    }
+}
+
 #[test]
 fn render_page_gives_a_png_of_the_right_size_and_colours() {
     pdfium!();
     let mut h = Harness::new("render", false);
     let doc = h.open("a.pdf", &two_pages());
-    let result = h.call("render_page", json!({"doc": doc, "page": 1}));
+    let result = h.call("render_page", json!({"doc": doc, "page": 1, "scale": 1.5}));
     let (width, height, pixels, alpha) = decode_picture(&result);
     assert!(!alpha);
-    // 200 x 100 pt at the default 1.5 px/pt
+    // 200 x 100 pt at 1.5 px/pt
     assert_eq!((width, height), (300, 150));
     // the red square (x 10..70 pt, y 10..50 pt from the bottom) is red, the corner white
     let at = |x: usize, y: usize| {

@@ -475,13 +475,13 @@ impl Tool {
                 "Find text on all pages or on pages (from 1). Returns hits {page, rects[]} in page space (pt). regex, case and whole_word change how query is read."
             }
             Self::RenderPage => {
-                "Draw a page as a PNG image. scale is pixels per point (default 1.5); the longest side is at most 4096 px (or max_px): a larger request is scaled down, not refused."
+                "Draw a page as an image. format png (default) or jpeg (quality 1-100, default 85). Size: dpi (default 100) or scale (pixels per point), not both; the longest side is at most 4096 px (or max_px): a larger request is scaled down, not refused. clip {x_pt,y_pt,width_pt,height_pt} draws only that part of the page. The text next to the picture gives width_px, height_px, bytes, dpi."
             }
             Self::RenderObject => {
-                "Draw one object alone on a see-through ground as a PNG image, cut to its box. Same size limits as render_page. Needs a current page_version."
+                "Draw one object alone on a see-through ground (white in a jpeg), cut to its box. format, quality, dpi or scale (default 144 dpi), max_px as in render_page. Needs a current page_version."
             }
             Self::RenderPages => {
-                "Draw several pages (from 1) as PNG images. Async: answers {job} at once; status/wait give the pictures when the job is done (all of them at most 8 MB, so use a small scale for many pages)."
+                "Draw several pages (from 1) as images; format, quality, dpi or scale, max_px as in render_page. Async: answers {job} at once; status/wait give the pictures when the job is done (all of them at most 8 MB, so use a small scale for many pages)."
             }
             Self::EditText => {
                 "Replace the text of one text object (address from list_objects). Font, size, colour and place stay; the font must have every new character (else font_missing_glyph). Returns {page_version}: the address is stale afterwards, list again. dry_run:true does it, answers and takes it back; render:true adds a PNG of the page after the change."
@@ -1014,6 +1014,19 @@ impl Tool {
                     ("doc", doc.clone()),
                     ("pages", pages_arg.clone()),
                     ("scale", scale.clone()),
+                    (
+                        "dpi",
+                        json!({"type": "number", "exclusiveMinimum": 0, "maximum": 2400}),
+                    ),
+                    ("format", json!({"type": "string", "enum": ["png", "jpeg"]})),
+                    (
+                        "quality",
+                        json!({"type": "integer", "minimum": 1, "maximum": 100}),
+                    ),
+                    (
+                        "max_px",
+                        json!({"type": "integer", "minimum": 1, "maximum": MAX_RENDER_PX}),
+                    ),
                 ],
                 &["doc", "pages"],
             ),
@@ -1123,7 +1136,20 @@ impl Tool {
                     "doc": doc,
                     "page": page,
                     "scale": scale,
-                    "max_px": {"type": "integer", "minimum": 1, "maximum": MAX_RENDER_PX}
+                    "dpi": {"type": "number", "exclusiveMinimum": 0, "maximum": 2400},
+                    "format": {"type": "string", "enum": ["png", "jpeg"]},
+                    "quality": {"type": "integer", "minimum": 1, "maximum": 100},
+                    "max_px": {"type": "integer", "minimum": 1, "maximum": MAX_RENDER_PX},
+                    "clip": {
+                        "type": "object",
+                        "properties": {
+                            "x_pt": {"type": "number"}, "y_pt": {"type": "number"},
+                            "width_pt": {"type": "number", "exclusiveMinimum": 0},
+                            "height_pt": {"type": "number", "exclusiveMinimum": 0}
+                        },
+                        "required": ["x_pt", "y_pt", "width_pt", "height_pt"],
+                        "additionalProperties": false
+                    }
                 },
                 "required": ["doc", "page"],
                 "additionalProperties": false
@@ -1132,7 +1158,11 @@ impl Tool {
                 "type": "object",
                 "properties": {
                     "doc": doc, "page": page, "page_version": version, "index": index,
-                    "scale": scale
+                    "scale": scale,
+                    "dpi": {"type": "number", "exclusiveMinimum": 0, "maximum": 2400},
+                    "format": {"type": "string", "enum": ["png", "jpeg"]},
+                    "quality": {"type": "integer", "minimum": 1, "maximum": 100},
+                    "max_px": {"type": "integer", "minimum": 1, "maximum": MAX_RENDER_PX}
                 },
                 "required": ["doc", "page", "page_version", "index"],
                 "additionalProperties": false
@@ -1296,7 +1326,7 @@ pub enum ToolOutput {
     Text(String),
     /// Structured data, sent as JSON text.
     Data(Value),
-    /// A PNG picture, with a JSON text next to it that says what it shows.
+    /// A PNG or JPEG picture, with a JSON text next to it that says what it shows.
     Image {
         /// The PNG file.
         png: Vec<u8>,
@@ -1532,8 +1562,31 @@ fn too_big(what: &str, bytes: usize) -> ToolError {
     ToolError::new(
         ErrorCode::LimitExceeded,
         format!("the reply would be {bytes} bytes ({what}); the limit is {MAX_REPLY_BYTES}"),
-        "ask for less: fewer pages, a filter (kinds, in_rect), a smaller scale or max_px",
+        "ask for less: fewer pages, a filter (kinds, in_rect); for pictures lower dpi or use jpeg",
     )
+}
+
+/// The MIME type of a picture the tools made (PNG or JPEG).
+fn mime(picture: &[u8]) -> &'static str {
+    if picture.starts_with(&[0xFF, 0xD8]) {
+        "image/jpeg"
+    } else {
+        "image/png"
+    }
+}
+
+/// The text next to a picture also says its size in bytes and, when it has a scale, its dpi.
+fn with_size(mut meta: Value, picture: &[u8]) -> Value {
+    if let Some(fields) = meta.as_object_mut() {
+        if let Some(scale) = fields.get("scale").and_then(Value::as_f64) {
+            fields.insert(
+                "dpi".to_owned(),
+                json!((scale * 72.0 * 10.0).round() / 10.0),
+            );
+        }
+        fields.insert("bytes".to_owned(), json!(picture.len()));
+    }
+    meta
 }
 
 pub(crate) fn tool_result(outcome: Result<ToolOutput, ToolError>) -> Value {
@@ -1552,8 +1605,9 @@ pub(crate) fn tool_result(outcome: Result<ToolOutput, ToolError>) -> Value {
             if encoded.len() > MAX_REPLY_BYTES {
                 return error_result(&too_big("picture", encoded.len()));
             }
+            let meta = with_size(meta, &png);
             json!({"content": [
-                {"type": "image", "data": encoded, "mimeType": "image/png"},
+                {"type": "image", "data": encoded, "mimeType": mime(&png)},
                 {"type": "text", "text": meta.to_string()}
             ]})
         }
@@ -1563,14 +1617,14 @@ pub(crate) fn tool_result(outcome: Result<ToolOutput, ToolError>) -> Value {
             let mut content = vec![json!({"type": "text", "text": text})];
             for (png, meta) in &pictures {
                 let encoded = image::base64(png);
-                let meta = meta.to_string();
+                let meta = with_size(meta.clone(), png).to_string();
                 size = size
                     .saturating_add(encoded.len())
                     .saturating_add(meta.len());
                 if size > MAX_REPLY_BYTES {
                     return error_result(&too_big("pictures", size));
                 }
-                content.push(json!({"type": "image", "data": encoded, "mimeType": "image/png"}));
+                content.push(json!({"type": "image", "data": encoded, "mimeType": mime(png)}));
                 content.push(json!({"type": "text", "text": meta}));
             }
             json!({"content": content, "structuredContent": data})
