@@ -684,6 +684,82 @@ fn adding_objects_puts_them_on_top_and_answers_their_index() {
     assert_eq!(error["code"], "path_outside_root");
 }
 
+/// Base64 (RFC 4648) for the tests.
+fn base64(data: &[u8]) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in data.chunks(3) {
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        for (i, shift) in [18, 12, 6, 0].into_iter().enumerate() {
+            if i <= chunk.len() {
+                out.push(char::from(ABC[((n >> shift) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn add_image_takes_base64_data_and_undo_takes_it_back() {
+    pdfium!();
+    let mut h = Harness::new("add-data", true);
+    let doc = h.open("a.pdf", &two_pages());
+    let rect = json!({"left_pt": 110, "bottom_pt": 50, "right_pt": 140, "top_pt": 90});
+    let before = h.list(doc, 1)["objects"].as_array().expect("objects").len();
+    // a dry run leaves the page alone
+    let v = h.version(doc, 1);
+    h.ok(
+        "add_image",
+        json!({"doc": doc, "page": 1, "data": base64(&small_png()), "rect": rect, "dry_run": true}),
+    );
+    assert_eq!(h.version(doc, 1), v);
+    let reply = h.ok(
+        "add_image",
+        json!({"doc": doc, "page": 1, "data": base64(&small_png()), "rect": rect}),
+    );
+    let index = reply["index"].as_u64().expect("index");
+    assert_eq!(index as usize, before);
+    let v = reply["page_version"].as_u64().expect("version");
+    let detail = h.ok("get_object", at(doc, v, index));
+    assert_eq!(detail["kind"], "image", "{detail}");
+    h.ok("undo", json!({"doc": doc}));
+    let listed = h.list(doc, 1);
+    assert_eq!(listed["objects"].as_array().expect("objects").len(), before);
+    // refused: both, neither, not base64, not a picture, a broken picture, too big
+    let png = small_png();
+    h.write("p.png", &png);
+    let mut huge = b"\x89PNG\r\n\x1a\n".to_vec();
+    huge.resize(8 * 1024 * 1024 + 3, 0);
+    let refused = [
+        (
+            json!({"path": "p.png", "data": base64(&png)}),
+            "invalid_argument",
+        ),
+        (json!({}), "invalid_argument"),
+        (json!({"data": "not base64!"}), "invalid_argument"),
+        (json!({"data": "QUJD="}), "invalid_argument"),
+        (json!({"data": base64(b"GIF89a....")}), "invalid_argument"),
+        (json!({"data": base64(&png[..20])}), "invalid_argument"),
+        (json!({"data": base64(&huge)}), "limit_exceeded"),
+    ];
+    for (more, code) in refused {
+        let arguments = with(json!({"doc": doc, "page": 1, "rect": rect}), more.clone());
+        let error = h.err("add_image", arguments);
+        assert_eq!(error["code"], code, "{more}: {error}");
+    }
+    assert_eq!(
+        h.list(doc, 1)["objects"].as_array().expect("objects").len(),
+        before
+    );
+}
+
 #[test]
 fn a_page_the_interpreter_cannot_read_is_read_only() {
     pdfium!();

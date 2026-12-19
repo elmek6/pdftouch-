@@ -67,6 +67,8 @@ alone or together with the user in the open PDF Touch+ window.
 - Long or user-approved work is async: returns {job}; use status / wait.
 - Saving or deleting files asks the user first.
 - Look at results with render_page / screenshot. Report problems with feedback.
+- Editing a PDF: list_form_fields first; fields exist -> tell the user, default to fill_form.
+  add_text only if no field fits.
 - More: help(topic).
 ```
 
@@ -120,7 +122,7 @@ alone or together with the user in the open PDF Touch+ window.
 | `delete_object` | address |
 | `add_text` | `doc, page, x_pt, y_pt, text, font, size_pt, colour` |
 | `add_line` / `add_rectangle` | `doc, page, rect/points, stroke, fill?, width_pt` |
-| `add_image` | `doc, page, path, rect` |
+| `add_image` | `doc, page, path` veya `data`, `rect` (`data`: base64 PNG/JPEG, en çok 8 MB; ikisinden tam biri) |
 | `ocr_image` | address (an image), `invisible?, font?` — reads the image with Windows OCR, writes one text object per line where the pixels are; one undo step |
 | `copy_objects` | addresses → `{clip}` |
 | `paste_objects` | `clip, doc, page, at?` |

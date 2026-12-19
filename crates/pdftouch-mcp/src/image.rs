@@ -23,6 +23,55 @@ pub fn base64(data: &[u8]) -> String {
     out
 }
 
+/// Decode base64 (RFC 4648; padding optional, ASCII white space ignored). `None` for a
+/// letter outside the alphabet, misplaced padding, a lone trailing letter, or a result
+/// longer than `limit` bytes (checked before the bytes are kept).
+pub fn base64_decode(text: &str, limit: usize) -> Option<Vec<u8>> {
+    fn value(letter: u8) -> Option<u32> {
+        match letter {
+            b'A'..=b'Z' => Some(u32::from(letter - b'A')),
+            b'a'..=b'z' => Some(u32::from(letter - b'a') + 26),
+            b'0'..=b'9' => Some(u32::from(letter - b'0') + 52),
+            b'+' | b'-' => Some(62),
+            b'/' | b'_' => Some(63),
+            _ => None,
+        }
+    }
+    fn byte(bits: u32) -> u8 {
+        bits.to_le_bytes()[0]
+    }
+    let mut out = Vec::with_capacity((text.len() / 4).saturating_mul(3).min(limit));
+    let (mut bits, mut count, mut padding) = (0u32, 0u32, 0usize);
+    for letter in text.bytes() {
+        if letter.is_ascii_whitespace() {
+            continue;
+        }
+        if letter == b'=' {
+            padding += 1;
+            continue;
+        }
+        if padding > 0 {
+            return None; // letters after padding
+        }
+        bits = (bits << 6) | value(letter)?;
+        count += 1;
+        if count == 4 {
+            if out.len().saturating_add(3) > limit {
+                return None;
+            }
+            out.extend_from_slice(&[byte(bits >> 16), byte(bits >> 8), byte(bits)]);
+            (bits, count) = (0, 0);
+        }
+    }
+    match count {
+        0 if padding == 0 => {}
+        2 if padding <= 2 => out.push(byte(bits >> 4)),
+        3 if padding <= 1 => out.extend_from_slice(&[byte(bits >> 10), byte(bits >> 2)]),
+        _ => return None,
+    }
+    (out.len() <= limit).then_some(out)
+}
+
 /// The pixel layout of the bytes handed to [`encode`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pixel {

@@ -543,8 +543,12 @@ add_args!(
 add_args!(
     /// Arguments of `add_image`.
     AddImageArgs {
-        /// A PNG or JPEG file below a `--root` folder.
-        path: String,
+        /// A PNG or JPEG file below a `--root` folder (or `data`).
+        #[serde(default)]
+        path: Option<String>,
+        /// The PNG or JPEG bytes themselves, base64 (or `path`).
+        #[serde(default)]
+        data: Option<String>,
         /// The picture is fitted into this box, as the reader sees it.
         rect: RectPt,
     }

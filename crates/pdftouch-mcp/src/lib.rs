@@ -67,6 +67,8 @@ alone or together with the user in the open PDF Touch+ window.
 - Long or user-approved work is async: returns {job}; use status / wait.
 - Saving or deleting files asks the user first.
 - Look at results with render_page / screenshot. Report problems with feedback.
+- Editing a PDF: list_form_fields first; fields exist -> tell the user, default to fill_form.
+  add_text only if no field fits.
 - More: help(topic).";
 
 /// JSON-RPC error codes used at the protocol level.
@@ -509,7 +511,7 @@ impl Tool {
                 "Add a rectangle between two opposite corners (page space, pt). Stroke only by default (black); give fill for an interior. Returns {page_version, index}. dry_run and render as in edit_text."
             }
             Self::AddImage => {
-                "Add a PNG or JPEG file (below a --root folder) stretched into rect (page space, pt, as the reader sees it). Returns {page_version, index}. dry_run and render as in edit_text."
+                "Add a PNG or JPEG, given as path (a file below a --root folder) or as data (base64, at most 8 MB decoded), exactly one of them, stretched into rect (page space, pt, as the reader sees it). Returns {page_version, index}. dry_run and render as in edit_text."
             }
             Self::InsertPages => {
                 "Insert count empty portrait pages of a standard size so that the first gets number at (1 to page count + 1). Page operation: returns {epoch}; every object address is stale."
@@ -744,9 +746,13 @@ impl Tool {
                         "path",
                         json!({"type": "string", "description": "PNG or JPEG below a --root folder"}),
                     ),
+                    (
+                        "data",
+                        json!({"type": "string", "description": "PNG or JPEG bytes, base64 (at most 8 MB decoded); instead of path"}),
+                    ),
                     ("rect", rect.clone()),
                 ],
-                &["path", "rect"],
+                &["rect"],
             ),
             Self::InsertPages => schema(
                 vec![

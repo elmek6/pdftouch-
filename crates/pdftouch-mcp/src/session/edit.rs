@@ -107,6 +107,45 @@ fn invalid(message: impl Into<String>, hint: impl Into<String>) -> ToolError {
     ToolError::new(ErrorCode::InvalidArgument, message, hint)
 }
 
+/// The most picture bytes `add_image` takes as `data` (after base64; user decision: 8 MB).
+pub const MAX_IMAGE_DATA_BYTES: usize = 8 * 1024 * 1024;
+
+/// The bytes of a base64 PNG or JPEG: size and magic bytes checked before any decoding of
+/// pixels (the pixel count is checked by `load_image` from the header).
+fn picture_from_base64(text: &str) -> Result<Vec<u8>, ToolError> {
+    // four letters make three bytes; white space may make the text a little longer
+    if text.len() / 4 > MAX_IMAGE_DATA_BYTES / 3 + 1024 * 1024 {
+        return Err(too_big_data());
+    }
+    let bytes = crate::image::base64_decode(text, MAX_IMAGE_DATA_BYTES).ok_or_else(|| {
+        if text.len() / 4 * 3 > MAX_IMAGE_DATA_BYTES {
+            too_big_data()
+        } else {
+            invalid(
+                "data is not base64",
+                "give the file bytes as standard base64",
+            )
+        }
+    })?;
+    let png = bytes.starts_with(b"\x89PNG\r\n\x1a\n");
+    let jpeg = bytes.starts_with(&[0xFF, 0xD8, 0xFF]);
+    if !(png || jpeg) {
+        return Err(invalid(
+            "data is not a PNG or JPEG picture",
+            "give the bytes of a PNG or JPEG file",
+        ));
+    }
+    Ok(bytes)
+}
+
+fn too_big_data() -> ToolError {
+    ToolError::new(
+        ErrorCode::LimitExceeded,
+        format!("data is longer than {MAX_IMAGE_DATA_BYTES} bytes after base64"),
+        "use a smaller picture",
+    )
+}
+
 fn finite(value: f64, what: &str) -> Result<f64, ToolError> {
     if value.is_finite() && value.abs() <= MAX_COORD {
         Ok(value)
@@ -739,26 +778,16 @@ impl Session {
     /// `add_image`.
     pub fn add_image(&mut self, args: AddImageArgs) -> Result<ToolOutput, ToolError> {
         let [left, bottom, right, top] = corners(&args.rect, "rect")?;
-        let path = self.resolve(&args.path)?;
-        let length = std::fs::metadata(&path)
-            .map_err(|error| {
-                ToolError::new(ErrorCode::NotFound, error.to_string(), "check the path")
-            })?
-            .len();
-        if length > MAX_FILE_BYTES {
-            return Err(ToolError::new(
-                ErrorCode::LimitExceeded,
-                format!("the picture is {length} bytes; the limit is {MAX_FILE_BYTES}"),
-                "use a smaller picture",
-            ));
-        }
-        let bytes = std::fs::read(&path).map_err(|error| {
-            ToolError::new(
-                ErrorCode::NotFound,
-                format!("cannot read the picture: {error}"),
-                "check that it is a file",
-            )
-        })?;
+        let bytes = match (&args.path, &args.data) {
+            (Some(path), None) => self.read_picture(path)?,
+            (None, Some(text)) => picture_from_base64(text)?,
+            _ => {
+                return Err(invalid(
+                    "give exactly one of path and data",
+                    "path is a file below a --root folder; data is base64 PNG or JPEG",
+                ));
+            }
+        };
         let image = load_image(&bytes).map_err(|error| {
             invalid(
                 format!("the picture cannot be used: {error}"),
@@ -798,6 +827,30 @@ impl Session {
                 })
                 .map_err(|error| file_error(&error))?;
             Ok(Some(added))
+        })
+    }
+
+    /// The bytes of a picture file below a `--root` folder.
+    fn read_picture(&self, path: &str) -> Result<Vec<u8>, ToolError> {
+        let path = self.resolve(path)?;
+        let length = std::fs::metadata(&path)
+            .map_err(|error| {
+                ToolError::new(ErrorCode::NotFound, error.to_string(), "check the path")
+            })?
+            .len();
+        if length > MAX_FILE_BYTES {
+            return Err(ToolError::new(
+                ErrorCode::LimitExceeded,
+                format!("the picture is {length} bytes; the limit is {MAX_FILE_BYTES}"),
+                "use a smaller picture",
+            ));
+        }
+        std::fs::read(&path).map_err(|error| {
+            ToolError::new(
+                ErrorCode::NotFound,
+                format!("cannot read the picture: {error}"),
+                "check that it is a file",
+            )
         })
     }
 

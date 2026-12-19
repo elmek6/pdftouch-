@@ -164,6 +164,59 @@ fn the_user_and_the_assistant_share_one_undo_stack() {
 }
 
 #[test]
+fn a_base64_picture_is_added_in_live_mode_and_undone() {
+    pdfium!();
+    let (mut ctl, mut live, _) = live("image-data");
+    ctl.new_blank();
+    let doc = ctl
+        .shell
+        .current()
+        .map(|open| open.key)
+        .expect("a document");
+    // a 1 x 1 PNG, as an extension without a file system would send it
+    let data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
+    let reply = ask(
+        &mut ctl,
+        &mut live,
+        &call(
+            1,
+            "add_image",
+            &format!(
+                r#"{{"doc":{doc},"page":1,"data":"{data}","rect":{{"left_pt":10,"bottom_pt":10,"right_pt":50,"top_pt":40}}}}"#
+            ),
+        ),
+    );
+    assert!(!is_error(&reply), "{reply}");
+    let index = number(&reply, "index");
+    let version = number(&reply, "page_version");
+    let object = ask(
+        &mut ctl,
+        &mut live,
+        &call(
+            2,
+            "get_object",
+            &format!(r#"{{"doc":{doc},"page":1,"page_version":{version},"index":{index}}}"#),
+        ),
+    );
+    assert!(
+        !is_error(&object) && object.contains(r#""kind":"image""#),
+        "{object}"
+    );
+    let reply = ask(
+        &mut ctl,
+        &mut live,
+        &call(3, "undo", &format!(r#"{{"doc":{doc}}}"#)),
+    );
+    assert!(!is_error(&reply), "{reply}");
+    let listed = ask(
+        &mut ctl,
+        &mut live,
+        &call(4, "list_objects", &format!(r#"{{"doc":{doc},"page":1}}"#)),
+    );
+    assert!(!listed.contains(r#""kind":"image""#), "{listed}");
+}
+
+#[test]
 fn a_write_waits_for_the_user_and_allow_writes() {
     pdfium!();
     let (mut ctl, mut live, root) = live("allow");
