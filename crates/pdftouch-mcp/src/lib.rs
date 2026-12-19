@@ -25,10 +25,10 @@ pub use args::{
     AddImageArgs, AddLineArgs, AddRectangleArgs, AddTextArgs, Address, AnchorName, BATCH_TOOLS,
     BatchCall, CloseArgs, DEFAULT_WAIT_MS, DeleteObjectArgs, DocArgs, EditTextArgs, ExportArgs,
     FindArgs, ImportPagesArgs, InfoArgs, InsertPagesArgs, JobArgs, KindName, LayoutArgs,
-    ListObjectsArgs, MAX_BATCH_STEPS, MAX_WAIT_MS, MoveArgs, MovePageArgs, NewArgs, OcrImageArgs,
-    OpacityArgs, OpenArgs, PageArgs, PageSetupArgs, PagesArgs, PointPt, RectPt, RenderObjectArgs,
-    RenderPageArgs, RenderPagesArgs, RotateArgs, SaveAsArgs, SetInfoArgs, SizeName, StyleArgs,
-    ToolCall, TryOut, WaitArgs,
+    ListFormFieldsArgs, ListObjectsArgs, MAX_BATCH_STEPS, MAX_WAIT_MS, MoveArgs, MovePageArgs,
+    NewArgs, ObjectField, OcrImageArgs, OpacityArgs, OpenArgs, PageArgs, PageSetupArgs, PagesArgs,
+    PointPt, RectPt, RenderObjectArgs, RenderPageArgs, RenderPagesArgs, RotateArgs, SaveAsArgs,
+    SetInfoArgs, SizeName, StyleArgs, ToolCall, TryOut, WaitArgs,
 };
 pub use feedback::{
     FeedbackArgs, FeedbackKind, FeedbackListArgs, FeedbackListing, FeedbackRecorded, FeedbackRow,
@@ -466,13 +466,13 @@ impl Tool {
                 "Close a document. Fails with unsaved when it has unsaved changes, unless discard is true."
             }
             Self::ListObjects => {
-                "List the visible objects of a page in PDFium order: index, kind, bbox (page space, pt, origin bottom-left), matrix, fill/stroke [r,g,b] 0..1, opacity, font, text. Returns page_version for addressing. editable:false means the page is read-only. kinds and in_rect filter."
+                "List the visible objects of a page in PDFium order: index, kind, bbox (page space, pt, origin bottom-left), matrix, fill/stroke [r,g,b] 0..1, opacity, font, text. Returns page_version for addressing. editable:false means the page is read-only. kinds and in_rect filter; fields picks what each object says (index and kind always); offset/limit page the list, total is the count before them."
             }
             Self::GetObject => {
                 "Full detail of one object, by {doc, page, page_version, index}. A page_version that is no longer current gives stale."
             }
             Self::FindText => {
-                "Find text on all pages or on pages (from 1). Returns hits {page, rects[]} in page space (pt). regex, case and whole_word change how query is read."
+                "Find text on all pages or on pages (from 1). Returns hits {page, rects[]} in page space (pt). regex, case and whole_word change how query is read. offset/limit page the hits; total is the count before them."
             }
             Self::RenderPage => {
                 "Draw a page as an image. format png (default) or jpeg (quality 1-100, default 85). Size: dpi (default 100) or scale (pixels per point), not both; the longest side is at most 4096 px (or max_px): a larger request is scaled down, not refused. clip {x_pt,y_pt,width_pt,height_pt} draws only that part of the page. The text next to the picture gives width_px, height_px, bytes, dpi."
@@ -541,7 +541,7 @@ impl Tool {
                 "Set document information fields (title, author, subject, keywords, producer, creator); an empty text removes a field. Page operation: returns {epoch}."
             }
             Self::ListFormFields => {
-                "List the form fields (AcroForm) of the document: name (the one fill_form takes), kind (text, check_box, radio_button, combo_box, list_box, push_button, signature), value (empty when unset or off), options (choices of a list, on-states of a button), read_only, max_len, multiline, multi_select (list box taking several choices; fill_form then takes an array of options, value is them joined by \", \"), page (from 1) and rect (pt, origin bottom-left) of the first widget. Empty list when the file has no form."
+                "List the form fields (AcroForm) of the document: name (the one fill_form takes), kind (text, check_box, radio_button, combo_box, list_box, push_button, signature), value (empty when unset or off), options (choices of a list, on-states of a button), read_only, max_len, multiline, multi_select (list box taking several choices; fill_form then takes an array of options, value is them joined by \", \"), page (from 1) and rect (pt, origin bottom-left) of the first widget. Empty list when the file has no form. Filters: page, only_empty, only_filled, name_prefix; offset/limit page the list, total is the count before them."
             }
             Self::FillForm => {
                 "Fill in form fields: values maps a field name (from list_form_fields) to a string (text box, list, or the chosen on-state of a radio button) or true/false (check box). All or none: one bad value changes nothing and says which. Page operation: returns {epoch}. Save with save or save_as."
@@ -864,7 +864,18 @@ impl Tool {
                 ],
                 &["doc", "fields"],
             ),
-            Self::ListFormFields => schema(vec![("doc", doc.clone())], &["doc"]),
+            Self::ListFormFields => schema(
+                vec![
+                    ("doc", doc.clone()),
+                    ("page", json!({"type": "integer", "minimum": 1})),
+                    ("only_empty", json!({"type": "boolean"})),
+                    ("only_filled", json!({"type": "boolean"})),
+                    ("name_prefix", json!({"type": "string"})),
+                    ("offset", json!({"type": "integer", "minimum": 0})),
+                    ("limit", json!({"type": "integer", "minimum": 0})),
+                ],
+                &["doc"],
+            ),
             Self::FillForm => schema(
                 vec![
                     ("doc", doc.clone()),
@@ -1106,7 +1117,10 @@ impl Tool {
                         },
                         "required": ["left_pt", "bottom_pt", "right_pt", "top_pt"],
                         "additionalProperties": false
-                    }
+                    },
+                    "fields": {"type": "array", "items": {"type": "string", "enum": ObjectField::NAMES}},
+                    "offset": {"type": "integer", "minimum": 0},
+                    "limit": {"type": "integer", "minimum": 0}
                 },
                 "required": ["doc", "page"],
                 "additionalProperties": false
@@ -1125,7 +1139,9 @@ impl Tool {
                     "regex": {"type": "boolean"},
                     "case": {"type": "boolean", "description": "letter case matters"},
                     "whole_word": {"type": "boolean"},
-                    "pages": {"type": "array", "items": {"type": "integer", "minimum": 1}}
+                    "pages": {"type": "array", "items": {"type": "integer", "minimum": 1}},
+                    "offset": {"type": "integer", "minimum": 0},
+                    "limit": {"type": "integer", "minimum": 0}
                 },
                 "required": ["doc", "query"],
                 "additionalProperties": false

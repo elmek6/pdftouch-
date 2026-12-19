@@ -28,8 +28,8 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::args::{
-    Address, ClipPt, CloseArgs, DocArgs, FindArgs, KindName, ListObjectsArgs, NewArgs, OpenArgs,
-    PictureFormat, RectPt, RenderObjectArgs, RenderPageArgs,
+    Address, ClipPt, CloseArgs, DocArgs, FindArgs, KindName, ListFormFieldsArgs, ListObjectsArgs,
+    NewArgs, ObjectField, OpenArgs, PictureFormat, RectPt, RenderObjectArgs, RenderPageArgs,
 };
 use crate::image::{self, Pixel};
 use crate::out::{
@@ -730,11 +730,30 @@ impl Session {
     // ------------------------------------------------------------------ reading pages
 
     /// `list_form_fields`.
-    pub fn list_form_fields(&mut self, args: DocArgs) -> Result<ToolOutput, ToolError> {
+    pub fn list_form_fields(&mut self, args: ListFormFieldsArgs) -> Result<ToolOutput, ToolError> {
+        if args.only_empty && args.only_filled {
+            return Err(ToolError::new(
+                ErrorCode::InvalidArgument,
+                "only_empty and only_filled exclude each other",
+                "give one of them",
+            ));
+        }
         let doc = self.doc_mut(args.doc)?;
-        let fields = doc
+        let on_page = match args.page {
+            Some(page) => Some(page_index(page, doc.page_count())?),
+            None => None,
+        };
+        let fields: Vec<FormFieldView> = doc
             .form_fields()
             .into_iter()
+            .filter(|field| on_page.is_none_or(|page| field.page == Some(page)))
+            .filter(|field| !args.only_empty || field.value.is_empty())
+            .filter(|field| !args.only_filled || !field.value.is_empty())
+            .filter(|field| {
+                args.name_prefix
+                    .as_deref()
+                    .is_none_or(|prefix| field.name.starts_with(prefix))
+            })
             .map(|field| FormFieldView {
                 name: field.name,
                 kind: match field.kind {
@@ -756,7 +775,8 @@ impl Session {
                 rect: field.rect.map(RectPt::of),
             })
             .collect();
-        data(&FormFieldList { fields })
+        let (fields, total) = window(fields, args.offset, args.limit);
+        data(&FormFieldList { fields, total })
     }
 
     /// `list_objects`.
@@ -814,12 +834,40 @@ impl Session {
         if let Some(rect) = &args.in_rect {
             objects.retain(|view| view.bbox.is_some_and(|bbox| bbox.touches(rect)));
         }
+        if let Some(fields) = &args.fields {
+            let has = |field| fields.contains(&field);
+            for view in &mut objects {
+                if !has(ObjectField::Bbox) {
+                    view.bbox = None;
+                }
+                if !has(ObjectField::Matrix) {
+                    view.matrix = None;
+                }
+                if !has(ObjectField::Fill) {
+                    view.fill = None;
+                }
+                if !has(ObjectField::Stroke) {
+                    view.stroke = None;
+                }
+                if !has(ObjectField::Opacity) {
+                    view.opacity = None;
+                }
+                if !has(ObjectField::Font) {
+                    view.font = None;
+                }
+                if !has(ObjectField::Text) {
+                    view.text = None;
+                }
+            }
+        }
+        let (objects, total) = window(objects, args.offset, args.limit);
         data(&ObjectList {
             page_version,
             editable,
             width_pt: layout.size.0,
             height_pt: layout.size.1,
             objects,
+            total,
         })
     }
 
@@ -942,7 +990,12 @@ impl Session {
                 });
             }
         }
-        data(&Hits { hits, truncated })
+        let (hits, total) = window(hits, args.offset, args.limit);
+        data(&Hits {
+            hits,
+            total,
+            truncated,
+        })
     }
 
     /// `render_page`.
@@ -1113,6 +1166,14 @@ impl Session {
             },
         )
     }
+}
+
+/// `offset`/`limit` of a list tool: the items asked for and how many there were.
+fn window<T>(items: Vec<T>, offset: Option<u64>, limit: Option<u64>) -> (Vec<T>, usize) {
+    let total = items.len();
+    let skip = offset.map_or(0, |o| usize::try_from(o).unwrap_or(usize::MAX));
+    let take = limit.map_or(usize::MAX, |l| usize::try_from(l).unwrap_or(usize::MAX));
+    (items.into_iter().skip(skip).take(take).collect(), total)
 }
 
 /// A page (or the `clip` part of it) as a picture, with what the picture says about itself.

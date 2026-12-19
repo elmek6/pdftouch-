@@ -209,6 +209,72 @@ pub struct ListObjectsArgs {
     /// Only objects whose box touches this rectangle.
     #[serde(default)]
     pub in_rect: Option<RectPt>,
+    /// Only these fields of each object (`index` and `kind` always come).
+    #[serde(default)]
+    pub fields: Option<Vec<ObjectField>>,
+    /// Skip this many items.
+    #[serde(default)]
+    pub offset: Option<u64>,
+    /// At most this many items.
+    #[serde(default)]
+    pub limit: Option<u64>,
+}
+
+/// The optional fields of an object in `list_objects`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ObjectField {
+    /// `index` (always given; accepted for clarity).
+    Index,
+    /// `kind` (always given; accepted for clarity).
+    Kind,
+    /// The box.
+    Bbox,
+    /// The matrix.
+    Matrix,
+    /// Fill colour.
+    Fill,
+    /// Stroke colour.
+    Stroke,
+    /// Opacity.
+    Opacity,
+    /// Font.
+    Font,
+    /// Text (or its `sha256`).
+    Text,
+}
+
+impl ObjectField {
+    /// The names, for the schema.
+    pub const NAMES: &[&str] = &[
+        "index", "kind", "bbox", "matrix", "fill", "stroke", "opacity", "font", "text",
+    ];
+}
+
+/// Arguments of `list_form_fields`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListFormFieldsArgs {
+    /// The document id.
+    pub doc: u64,
+    /// Only fields on this page (from 1).
+    #[serde(default)]
+    pub page: Option<u64>,
+    /// Only fields without a value.
+    #[serde(default)]
+    pub only_empty: bool,
+    /// Only fields with a value.
+    #[serde(default)]
+    pub only_filled: bool,
+    /// Only fields whose name starts with this.
+    #[serde(default)]
+    pub name_prefix: Option<String>,
+    /// Skip this many items.
+    #[serde(default)]
+    pub offset: Option<u64>,
+    /// At most this many items.
+    #[serde(default)]
+    pub limit: Option<u64>,
 }
 
 /// An object address: `{doc, page, page_version, index}`.
@@ -245,6 +311,12 @@ pub struct FindArgs {
     /// Only these pages (counted from 1); all when absent.
     #[serde(default)]
     pub pages: Option<Vec<u64>>,
+    /// Skip this many items.
+    #[serde(default)]
+    pub offset: Option<u64>,
+    /// At most this many items.
+    #[serde(default)]
+    pub limit: Option<u64>,
 }
 
 /// Arguments of `render_page`.
@@ -1066,7 +1138,7 @@ pub enum ToolCall {
     /// `set_info`.
     SetInfo(SetInfoArgs),
     /// `list_form_fields`.
-    ListFormFields(DocArgs),
+    ListFormFields(ListFormFieldsArgs),
     /// `fill_form`.
     FillForm(FillFormArgs),
     /// `undo`.

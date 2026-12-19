@@ -51,7 +51,7 @@ Hiçbir araç belge metnini düz/satır satır, hiçbiri gömülü görüntüyü
 - Not: satır gruplaması `pdftouch-core` yorumlayıcısının nesne sırasından yapılır; PDFium nesne sırası
   değişmezi (1. değişmez) bozulmaz.
 
-### M-4 · Sayfalama, süzgeç, alan seçici · küçük
+### M-4 · Sayfalama, süzgeç, alan seçici · **BİTTİ**
 - `list_objects`, `list_form_fields`, `find_text`: `limit`, `offset`; cevapta `total`.
 - `list_form_fields`: `page`, `only_empty`, `only_filled`, `name_prefix`.
 - `list_objects`: `fields` (hangi alanlar dönsün; örn. yalnızca `index,text`) — varsayılan bugünküyle aynı.

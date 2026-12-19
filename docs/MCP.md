@@ -94,7 +94,7 @@ alone or together with the user in the open PDF Touch+ window.
 | `list_documents` | — | `[{doc, name, path, pages, dirty}]` |
 | `document_info` | `doc` | info fields, page sizes, `epoch`, `dirty` |
 | `set_info` | `doc, fields` | — |
-| `list_form_fields` | `doc` | `{fields[{name, kind, value, options, read_only, max_len?, multiline, page?, rect?}]}` (AcroForm; boş liste = formsuz dosya) |
+| `list_form_fields` | `doc, page?, only_empty?, only_filled?, name_prefix?, offset?, limit?` | `{total, fields[{name, kind, value, options, read_only, max_len?, multiline, page?, rect?}]}` (AcroForm; boş liste = formsuz dosya) |
 | `fill_form` | `doc, values` | `{epoch}`; `values`: alan adı → metin / `true`/`false` (onay kutusu) / metin dizisi (çok seçimli liste kutusu, `list_form_fields > multi_select`); hepsi ya da hiçbiri, tek geri alma adımı, batch adımı olabilir |
 | `close_document` | `doc, discard?` | — (error `unsaved` if dirty and not discard) |
 | `save` | `doc` | — |
@@ -104,9 +104,9 @@ alone or together with the user in the open PDF Touch+ window.
 **Reading pages**
 | Tool | Args | Returns |
 |---|---|---|
-| `list_objects` | `doc, page, kinds?, in_rect?` | `{page_version, editable, objects[{index, kind, bbox, matrix, fill, stroke, opacity, font?, text?}]}` |
+| `list_objects` | `doc, page, kinds?, in_rect?, fields?[], offset?, limit?` | `{page_version, editable, total, objects[{index, kind, bbox, matrix, fill, stroke, opacity, font?, text?}]}` |
 | `get_object` | address | full detail |
-| `find_text` | `doc, query, regex?, case?, whole_word?, pages?` | `[{page, rects[]}]` |
+| `find_text` | `doc, query, regex?, case?, whole_word?, pages?, offset?, limit?` | `{total, hits[{page, rects[]}]}` |
 | `render_page` | `doc, page, dpi?` (varsayılan 100) veya `scale?`, `max_px?, format? (png/jpeg), quality?, clip?`, `highlight?[]` | PNG/JPEG + `width_px, height_px, bytes, dpi` |
 | `render_object` | address, `dpi?`/`scale?, max_px?, format?, quality?` | PNG/JPEG |
 | `render_pages` [async] | `doc, pages, dpi?`/`scale?, max_px?, format?, quality?` | job → resim listesi |

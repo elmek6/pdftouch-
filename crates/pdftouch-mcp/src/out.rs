@@ -164,6 +164,8 @@ pub struct ObjectList {
     pub height_pt: f64,
     /// The objects, in PDFium order.
     pub objects: Vec<ObjectView>,
+    /// How many objects matched before `offset`/`limit`.
+    pub total: usize,
 }
 
 /// The image facts of an image object.
@@ -253,6 +255,8 @@ pub struct Hit {
 pub struct Hits {
     /// The hits, by page and then position.
     pub hits: Vec<Hit>,
+    /// How many hits were found before `offset`/`limit` (at most the hit limit).
+    pub total: usize,
     /// More hits exist than were returned.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub truncated: bool,
@@ -455,4 +459,6 @@ pub enum FormKindName {
 pub struct FormFieldList {
     /// The fields, in file order.
     pub fields: Vec<FormFieldView>,
+    /// How many fields matched before `offset`/`limit`.
+    pub total: usize,
 }

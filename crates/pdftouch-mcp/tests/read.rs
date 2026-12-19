@@ -534,6 +534,28 @@ fn picture_meta(result: &Value) -> Value {
 }
 
 #[test]
+fn lists_page_with_offset_limit_and_pick_fields() {
+    pdfium!();
+    let mut h = Harness::new("paging", false);
+    let doc = h.open("a.pdf", &two_pages());
+    let all = h.ok("list_objects", json!({"doc": doc, "page": 1}));
+    let count = all["objects"].as_array().expect("objects").len();
+    assert_eq!(all["total"], count);
+    let part = h.ok(
+        "list_objects",
+        json!({"doc": doc, "page": 1, "offset": 1, "limit": 1, "fields": ["text"]}),
+    );
+    assert_eq!(part["total"], count);
+    let objects = part["objects"].as_array().expect("objects");
+    assert_eq!(objects.len(), 1);
+    assert_eq!(objects[0]["index"], 1);
+    assert!(objects[0].get("bbox").is_none() && objects[0].get("kind").is_some());
+    let hits = h.ok("find_text", json!({"doc": doc, "query": "e", "limit": 1}));
+    assert_eq!(hits["hits"].as_array().expect("hits").len(), 1);
+    assert!(hits["total"].as_u64().expect("total") > 1, "{hits}");
+}
+
+#[test]
 fn render_options_dpi_jpeg_clip_and_sizes() {
     pdfium!();
     let mut h = Harness::new("render-look", false);

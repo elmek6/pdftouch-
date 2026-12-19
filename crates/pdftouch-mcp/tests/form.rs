@@ -190,6 +190,48 @@ fn lists_fills_undoes_and_saves() {
 }
 
 #[test]
+fn form_fields_filter_and_page() {
+    pdfium!();
+    let mut h = Harness::new("filter");
+    let doc = h.open();
+    h.ok("fill_form", json!({"doc": doc, "values": {"name": "Ada"}}));
+    let ask = |h: &mut Harness, more: Value| {
+        let mut arguments = json!({"doc": doc});
+        for (key, value) in more.as_object().expect("object") {
+            arguments[key] = value.clone();
+        }
+        h.ok("list_form_fields", arguments)
+    };
+    let names = |list: &Value| -> Vec<String> {
+        list["fields"]
+            .as_array()
+            .expect("fields")
+            .iter()
+            .map(|f| f["name"].as_str().expect("name").to_owned())
+            .collect()
+    };
+    let all = ask(&mut h, json!({}));
+    assert_eq!(all["total"], 2);
+    assert_eq!(names(&ask(&mut h, json!({"only_filled": true}))), ["name"]);
+    assert_eq!(names(&ask(&mut h, json!({"only_empty": true}))), ["agree"]);
+    assert_eq!(names(&ask(&mut h, json!({"name_prefix": "ag"}))), ["agree"]);
+    assert_eq!(
+        names(&ask(&mut h, json!({"page": 1, "limit": 1}))),
+        ["name"]
+    );
+    let second = ask(&mut h, json!({"offset": 1}));
+    assert_eq!(
+        (names(&second), &second["total"]),
+        (vec!["agree".to_owned()], &json!(2))
+    );
+    let error = h.call(
+        "list_form_fields",
+        json!({"doc": doc, "only_empty": true, "only_filled": true}),
+    );
+    assert_eq!(error["isError"], true);
+}
+
+#[test]
 fn one_bad_value_changes_nothing_and_says_which() {
     pdfium!();
     let mut h = Harness::new("bad");
