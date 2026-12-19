@@ -11,8 +11,7 @@ bu yüzden sayılar (satır, süre, boyut) `docs/DURUM.md > Maliyet`'e yazılır
 
 1. **Bu dosya** (kurallar, öncelik, katmanlar, değişmezler).
 2. **`docs/DURUM.md`** — nerede kaldığımız, ne doğrulandı, sıradaki iş, açık kalemler.
-3. `docs/avare.md` — paralel agent'lara verilebilecek küçük, bağımsız işler.
-4. `tools/README.md` — Python ile karşılaştırma betikleri (güvenlik ağı).
+3. `tools/README.md` — Python ile karşılaştırma betikleri (güvenlik ağı).
 
 ## Öncelik sırası (çatışmada üstteki kazanır)
 
@@ -131,9 +130,8 @@ Hepsi doğru olmadan commit "bitti" demez:
 
 ## Paralel agent'lar
 
-`docs/avare.md` kuralları geçerlidir: işi **üstlendiğini önce commit et** (`Durum: alındı`),
-yalnızca işin "Dokunulacak dosyalar" listesindeki dosyalara dokun, bitince `Durum: bitti
-(<commit>)` yaz. İki agent aynı işe girmez; ana oturumun arayüz dosyalarına (`crates/pdftouch-iced/src/`) avare agent dokunmaz.
+Aynı anda tek ajan çalışır; iki agent aynı işe girmez. Ajan yalnızca iş tanımındaki dosyalara
+dokunur; ana oturumun arayüz dosyalarına (`crates/pdftouch-iced/src/`) iş tanımı açıkça istemedikçe dokunmaz.
 
 ## Çalıştırma
 
@@ -164,7 +162,7 @@ AGENTS.md             # bu dosya (tek talimat kaynağı); .claude/CLAUDE.md buna
 Derle.bat             # kullanıcının çift tıkladığı tek giriş
 Cargo.toml / .lock    # workspace (resolver 3, edition 2024, paylaşılan lint'ler)
 crates/               # katmanlar yukarıdaki tabloda
-docs/                 # DURUM.md (önce bunu oku), avare.md
+docs/                 # DURUM.md (önce bunu oku), MCP.md, iş tanımları
 tools/                # Python ile karşılaştırma betikleri (geçişin güvenlik ağı)
 vendor/               # pdfium.dll (git dışı)
 assets/icons/         # FatCow ikonları (kullanıcı koyar) + LICENSE.txt

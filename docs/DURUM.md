@@ -3,7 +3,7 @@
 **Yeni oturuma yazılacak tek cümle:** «`docs/DURUM.md`'yi oku ve "Sıradaki adımlar"daki ilk
 bitmemiş işten devam et.» `.claude/CLAUDE.md` `AGENTS.md`'yi kendiliğinden yükler.
 Okuma sırası: **AGENTS.md** (kurallar, katmanlar, 7 değişmez) → **bu dosya** →
-**tools/README.md** (doğrulama) → **avare.md** (paralel agent'lara verilebilecek açık işler).
+**tools/README.md** (doğrulama).
 
 `docs/` bu üç dosyayı ve `docs/python-ekran/` görüntülerini tutar. Biten belgeler silindi, eski halleri `git log`'da:
 `RUST_GECIS.md` (2026-10-25), `SLINT_YAKINLIK.md` (2026-10-25), `SLINT_GECIS.md` (2026-10-26,
@@ -143,7 +143,7 @@ Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
 ```
 Derle.bat                 fmt + clippy + çökmeme denetimi + test + release + dağıtım + kısayollar
 AGENTS.md                 kurallar (tek talimat kaynağı); .claude/CLAUDE.md onu içe aktarır
-docs/                     DURUM.md, avare.md
+docs/                     DURUM.md, MCP.md, iş tanımları
 tools/                    Python ile karşılaştırma betikleri (tools/README.md)
 vendor/                   pdfium.dll + lisans metinleri (git dışı)
 assets/icons/             FatCow ikonları + LICENSE.txt;  assets/app/pdftouch.ico (program ikonu)
