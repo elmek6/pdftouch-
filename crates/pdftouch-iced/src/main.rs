@@ -120,6 +120,8 @@ enum Message {
     Dialog(DialogMessage),
     /// Live mode: the pipe queued an event.
     LiveWake,
+    /// The window's close button (or `taskkill`, `WM_CLOSE`): ask about unsaved work, then end.
+    CloseRequested,
     /// Live mode: iced took the picture a call asked for, and found the part of it wanted.
     Shot(
         std::sync::Arc<pdftouch_mcp::ActionRequest>,
@@ -725,6 +727,12 @@ impl App {
                 self.bridge.pump(&mut self.ctl);
                 return self.sync();
             }
+            Message::CloseRequested => {
+                if self.ctl.close_requested() {
+                    return self.sync(); // the Unsaved question is shown; its answer ends it
+                }
+                return iced::exit();
+            }
             Message::LiveWake => {
                 let (any, work) = self.bridge.take_events(&mut self.ctl);
                 let mut tasks = Vec::new();
@@ -811,6 +819,7 @@ impl App {
                 _ => None,
             }),
             Subscription::run(live::wakes).map(|()| Message::LiveWake),
+            iced::window::close_requests().map(|_| Message::CloseRequested),
         ])
     }
 
@@ -969,7 +978,7 @@ fn main() -> iced::Result {
     pdftouch_ui::filedialog::install(&filedialog::Native);
     // a path on the command line opens that file
     let files: Vec<PathBuf> = std::env::args_os().skip(1).map(Into::into).collect();
-    iced::application(move || App::new(files.clone()), App::update, App::view)
+    let result = iced::application(move || App::new(files.clone()), App::update, App::view)
         .title(App::title)
         .theme(App::theme)
         .subscription(App::subscription)
@@ -977,9 +986,14 @@ fn main() -> iced::Result {
         .window(iced::window::Settings {
             size: WINDOW,
             icon: appicon::window_icon(),
+            // closing is the program's own decision (unsaved work), see Message::CloseRequested
+            exit_on_close_request: false,
             ..iced::window::Settings::default()
         })
-        .run()
+        .run();
+    // the window is gone: end the process now, whatever thread (the live pipe's listener
+    // waiting for a bridge, a file dialog) is still about, so no windowless process stays
+    std::process::exit(i32::from(result.is_err()))
 }
 
 #[cfg(test)]
