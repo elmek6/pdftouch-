@@ -1,7 +1,7 @@
-//! Live mode (step I6): the assistant's bridge (`pdftouch-mcp --live`) talks to the window
-//! through the named pipe of `pdftouch_ui::pipe`, as in the earlier Slint window. The pipe's thread
-//! queues its events and wakes the window through a subscription; the events are handled on
-//! the window's thread, by `pdftouch_ui::live`.
+//! Live mode: an assistant talks to the window through the HTTP gate of `pdftouch_ui::httpgate`
+//! while the `AI Access` switch is on (status bar, View menu). The gate's thread queues its
+//! events and wakes the window through a subscription; the events are handled on the window's
+//! thread, by `pdftouch_ui::live`.
 
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Mutex, OnceLock};
@@ -10,6 +10,7 @@ use std::time::Instant;
 use iced::futures::channel::mpsc as wake;
 use iced::futures::{SinkExt, Stream, StreamExt};
 use pdftouch_mcp::ShotTarget;
+use pdftouch_mcp::http::GateEvent;
 use pdftouch_mcp::{
     ActionRequest, At, Coords, ErrorCode, FocusedField, KeyName, MouseAction, MouseArgs, ToolError,
     ToolOutput, WindowCall,
@@ -17,8 +18,8 @@ use pdftouch_mcp::{
 use pdftouch_ui::controller::Controller;
 use pdftouch_ui::dialogform::Event;
 use pdftouch_ui::gesture::PageFrame;
+use pdftouch_ui::httpgate;
 use pdftouch_ui::live::Live;
-use pdftouch_ui::pipe::{self, PipeEvent};
 use pdftouch_ui::view;
 
 use iced::advanced::widget::operation::{Operation, Outcome};
@@ -60,54 +61,91 @@ pub struct Facts<'a> {
 /// The window's side of live mode.
 pub struct Bridge {
     live: Live,
-    /// The pipe's events, queued by its thread.
-    events: Option<Receiver<PipeEvent>>,
+    /// The gate's events, queued by its thread.
+    events: Receiver<GateEvent>,
+    /// Where the gate's thread puts them (cloned for each start of the gate).
+    events_in: Sender<GateEvent>,
+    /// Wakes the window when an event is queued.
+    wake_in: wake::UnboundedSender<()>,
+    /// The gate while it listens.
+    gate: Option<httpgate::Running>,
     /// Where the replies to the connected assistant go.
     replies: Option<Sender<String>>,
 }
 
 impl Bridge {
-    /// Start listening on the pipe (nothing happens when another window listens already).
+    /// A bridge whose gate is off; [`Self::sync_gate`] starts it when the switch is on.
     pub fn start() -> Self {
         let (events_in, events) = mpsc::channel();
         let (wake_in, wakes) = wake::unbounded();
-        let listening = pipe::listen(move |event| {
+        let _ = WAKES.set(Mutex::new(Some(wakes)));
+        Self {
+            live: Live::new(),
+            events,
+            events_in,
+            wake_in,
+            gate: None,
+            replies: None,
+        }
+    }
+
+    /// Make the gate match the `AI Access` switch: start or stop it, and say in
+    /// `ctl.ai_gate` what happened (a gate that cannot start switches the setting off).
+    pub fn sync_gate(&mut self, ctl: &mut Controller) {
+        if ctl.ai_access == self.gate.is_some() {
+            return;
+        }
+        if !ctl.ai_access {
+            if let Some(gate) = self.gate.take() {
+                gate.stop();
+            }
+            self.replies = None;
+            ctl.ai_connected = false;
+            ctl.ai_gate.clear();
+            return;
+        }
+        let events_in = self.events_in.clone();
+        let wake_in = self.wake_in.clone();
+        let started = httpgate::start(move |event| {
             if events_in.send(event).is_ok() {
                 let _ = wake_in.unbounded_send(());
             }
         });
-        if listening {
-            let _ = WAKES.set(Mutex::new(Some(wakes)));
-        }
-        Self {
-            live: Live::new(),
-            events: listening.then_some(events),
-            replies: None,
+        match started {
+            Ok(gate) => {
+                ctl.ai_gate = format!(
+                    "AI access on: http://127.0.0.1:{}/mcp, token (header X-Token) in {}",
+                    gate.port,
+                    gate.token_path.display()
+                );
+                self.gate = Some(gate);
+            }
+            Err(message) => {
+                ctl.ai_access = false;
+                ctl.ai_gate = message;
+                ctl.set_flag_ai_access(false);
+            }
         }
     }
 
     /// Handle what the pipe has queued. Returns whether anything came, and the calls only the
     /// window can carry out (pictures, virtual input): answer each with [`Self::answer`].
     pub fn take_events(&mut self, ctl: &mut Controller) -> (bool, Vec<ActionRequest>) {
-        let queued: Vec<PipeEvent> = self
-            .events
-            .as_ref()
-            .map(|events| events.try_iter().collect())
-            .unwrap_or_default();
+        let queued: Vec<GateEvent> = self.events.try_iter().collect();
         let any = !queued.is_empty();
         let mut work = Vec::new();
         for event in queued {
             match event {
-                PipeEvent::Connected(sender) => {
+                GateEvent::Connected(sender) => {
                     self.replies = Some(sender);
                     ctl.ai_connected = true;
                 }
-                PipeEvent::Line(line) => {
+                GateEvent::Line(line) => {
                     let replies = self.live.handle(ctl, &line);
                     self.send(replies);
                     work.extend(self.live.take_window_work());
                 }
-                PipeEvent::Disconnected => {
+                GateEvent::Disconnected => {
                     self.replies = None;
                     ctl.ai_connected = false;
                 }
@@ -555,12 +593,8 @@ mod tests {
     }
 
     #[test]
-    fn a_bridge_without_a_pipe_has_no_events() {
-        let mut bridge = Bridge {
-            live: Live::new(),
-            events: None,
-            replies: None,
-        };
+    fn a_bridge_with_the_gate_off_has_no_events() {
+        let mut bridge = Bridge::start();
         let mut ctl = Controller::new(Store::in_memory());
         assert!(!bridge.take_events(&mut ctl).0);
         assert!(!bridge.pump(&mut ctl));
@@ -568,19 +602,15 @@ mod tests {
 
     #[test]
     fn connect_and_disconnect_mark_the_title() {
-        let (events_in, events) = mpsc::channel();
-        let mut bridge = Bridge {
-            live: Live::new(),
-            events: Some(events),
-            replies: None,
-        };
+        let mut bridge = Bridge::start();
+        let events_in = bridge.events_in.clone();
         let mut ctl = Controller::new(Store::in_memory());
         let (replies, _answers) = mpsc::channel();
-        assert!(events_in.send(PipeEvent::Connected(replies)).is_ok());
+        assert!(events_in.send(GateEvent::Connected(replies)).is_ok());
         assert!(bridge.take_events(&mut ctl).0);
         assert!(ctl.ai_connected);
         assert!(ctl.window_title().ends_with(" - AI connected"));
-        assert!(events_in.send(PipeEvent::Disconnected).is_ok());
+        assert!(events_in.send(GateEvent::Disconnected).is_ok());
         assert!(bridge.take_events(&mut ctl).0);
         assert!(!ctl.ai_connected);
         assert!(!ctl.window_title().ends_with(" - AI connected"));

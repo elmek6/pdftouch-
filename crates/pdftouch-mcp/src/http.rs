@@ -26,6 +26,9 @@ pub const READ_TIMEOUT: Duration = Duration::from_secs(10);
 pub trait Backend {
     /// The reply to one line, or `None` for a notification.
     fn exchange(&mut self, line: &str) -> Option<String>;
+
+    /// Called while no connection waits (every moment of [`Gate::run_until`]).
+    fn idle(&mut self) {}
 }
 
 impl Backend for Server {
@@ -144,6 +147,17 @@ impl Gate {
         self
     }
 
+    /// Whether an origin (lower case, no trailing slash) is on the list. `chrome-extension://*`
+    /// admits every browser extension (its id is not known beforehand); the token still decides.
+    fn origin_allowed(&self, origin: &str) -> bool {
+        self.origins.iter().any(|allowed| allowed == origin)
+            || (origin.starts_with("chrome-extension://")
+                && self
+                    .origins
+                    .iter()
+                    .any(|allowed| allowed == "chrome-extension://*"))
+    }
+
     /// The port it listens on.
     pub fn port(&self) -> u16 {
         self.port
@@ -159,9 +173,37 @@ impl Gate {
         }
     }
 
+    /// Answers connections until `stop` is set (the window's switch). The listener is polled,
+    /// so the switch takes effect within a moment and the port is free again when this returns.
+    pub fn run_until(&self, backend: &mut dyn Backend, stop: &std::sync::atomic::AtomicBool) {
+        use std::sync::atomic::Ordering;
+        if self.listener.set_nonblocking(true).is_err() {
+            return;
+        }
+        while !stop.load(Ordering::SeqCst) {
+            match self.listener.accept() {
+                Ok((stream, _)) => {
+                    // an accepted socket may inherit the listener's non-blocking mode
+                    if stream.set_nonblocking(false).is_ok() {
+                        let _ = self.serve_stream(stream, backend);
+                    }
+                }
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    backend.idle();
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                Err(_) => std::thread::sleep(Duration::from_millis(50)),
+            }
+        }
+    }
+
     /// Accepts one connection and answers its one request.
     pub fn serve_one(&self, backend: &mut dyn Backend) -> io::Result<()> {
-        let (mut stream, _) = self.listener.accept()?;
+        let (stream, _) = self.listener.accept()?;
+        self.serve_stream(stream, backend)
+    }
+
+    fn serve_stream(&self, mut stream: TcpStream, backend: &mut dyn Backend) -> io::Result<()> {
         let started = Instant::now();
         stream.set_read_timeout(Some(self.read_timeout))?;
         stream.set_write_timeout(Some(self.read_timeout))?;
@@ -194,7 +236,7 @@ impl Gate {
             None => None,
             Some(origin) => {
                 let origin = origin.trim_end_matches('/').to_ascii_lowercase();
-                if !self.origins.contains(&origin) {
+                if !self.origin_allowed(&origin) {
                     return refuse(stream, Refusal::Forbidden, None);
                 }
                 Some(origin)
@@ -372,6 +414,95 @@ fn respond(
     stream.write_all(head.as_bytes())?;
     stream.write_all(body)?;
     stream.flush()
+}
+
+/// What the window hears from the HTTP gate.
+pub enum GateEvent {
+    /// An assistant started talking; replies go into this sender.
+    Connected(std::sync::mpsc::Sender<String>),
+    /// A request line.
+    Line(String),
+    /// The assistant has been quiet for [`IDLE_AFTER`].
+    Disconnected,
+}
+
+/// How long without a request until the assistant counts as gone.
+pub const IDLE_AFTER: Duration = Duration::from_secs(30);
+
+/// How long the gate waits for the window's reply (a `wait` takes up to a minute, a question to
+/// the user longer).
+pub const REPLY_WAIT: Duration = Duration::from_secs(300);
+
+/// The window as the backend of the gate, in the window's own process: a request goes to the
+/// window as an event, and the reply with the same id comes back through a channel.
+struct EventBackend {
+    on_event: Box<dyn Fn(GateEvent) + Send>,
+    sender: std::sync::mpsc::Sender<String>,
+    replies: std::sync::mpsc::Receiver<String>,
+    last: Option<Instant>,
+}
+
+impl Backend for EventBackend {
+    fn idle(&mut self) {
+        if self.last.is_some_and(|last| last.elapsed() > IDLE_AFTER) {
+            self.last = None;
+            (self.on_event)(GateEvent::Disconnected);
+        }
+    }
+
+    fn exchange(&mut self, line: &str) -> Option<String> {
+        use serde_json::Value;
+        let value: Value = serde_json::from_str(line.trim().trim_start_matches('\u{feff}')).ok()?;
+        let id = value.get("id").cloned();
+        if self.last.is_none() {
+            (self.on_event)(GateEvent::Connected(self.sender.clone()));
+        }
+        self.last = Some(Instant::now());
+        // replies to earlier requests that nobody waits for any more are not for this one
+        while self.replies.try_recv().is_ok() {}
+        (self.on_event)(GateEvent::Line(line.to_owned()));
+        let id = id?;
+        let deadline = Instant::now() + REPLY_WAIT;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.replies.recv_timeout(left) {
+                Ok(reply) => {
+                    let same = serde_json::from_str::<Value>(&reply)
+                        .ok()
+                        .and_then(|reply| reply.get("id").cloned())
+                        == Some(id.clone());
+                    if same {
+                        return Some(reply);
+                    }
+                }
+                Err(_) => {
+                    let error = crate::ToolError::new(
+                        crate::ErrorCode::Busy,
+                        "the PDF Touch+ window did not answer in time",
+                        "call status, then try again",
+                    )
+                    .retryable();
+                    return Some(crate::result_reply(id, crate::tool_result(Err(error))));
+                }
+            }
+        }
+    }
+}
+
+/// Runs the gate for the window until `stop` is set: every request becomes a [`GateEvent`].
+pub fn serve_window(
+    gate: &Gate,
+    on_event: impl Fn(GateEvent) + Send + 'static,
+    stop: &std::sync::atomic::AtomicBool,
+) {
+    let (sender, replies) = std::sync::mpsc::channel();
+    let mut backend = EventBackend {
+        on_event: Box::new(on_event),
+        sender,
+        replies,
+        last: None,
+    };
+    gate.run_until(&mut backend, stop);
 }
 
 #[cfg(test)]

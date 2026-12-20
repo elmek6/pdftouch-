@@ -75,8 +75,7 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
 
 ## Sıradaki adımlar
 
-**Büyük plan (ileride, kullanıcı kararı 2026-12-20):**
-- **Çok istemcili pencere:** bugün pencere boruyu tek köprüye verir (ikincisi açık hata alır). Çözüm: pencerenin kendisi HTTP dinler ya da çok örnekli boru; L4'e sunucu ekler, büyük iş.
+**Büyük plan (ileride, kullanıcı kararı 2026-12-20):** (çok istemcili pencere bitti: boru silindi, pencere kendi HTTP kapısını taşıyor, 0.1.13)
 - **`get_text` çok sütun:** satırlar aynı taban çizgisindeki parçalardan kurulur; çok sütunlu sayfada sütunlar karışabilir. Sütun algılama (boşluk analizi) yapılacak; önce sentetik çok sütunlu PDF'le test.
 - **`extract_image` kutusu:** kırpılmış görüntüde kutu biraz geniş; satır içi görüntülerde `encoded_bytes` yok.
 - **iced başsız testleri (`livewindow.rs`, `screens.rs`):** canlı kip penceresini (ekran resmi, sanal fare/tuş, `busy`, Allow/Deny) ve ekran görünümünü pencere açmadan denetler; arayüz değişince sessizce bozulan şeyleri yakalar, elle denemeyi azaltır. Slint'le gittiler, `headless.rs` ile yeniden yazılacak.
@@ -169,9 +168,9 @@ crates/pdftouch-pdf/      lopdf üzerine nesne modeli, gömme, tek sayfa, pano P
 crates/pdftouch-doc/      geri alma, sayfa işlemleri, sürüm sayaçları
 crates/pdftouch-pdfium/   PDFium render, kaplama, arama
 crates/pdftouch-print/    yazdırma yerleşim aritmetiği;  crates/pdftouch-settings/  ayar anahtarları
-crates/pdftouch-mcp/      MCP sunucusu (stdio, --live köprüsü);  crates/pdftouch-ocr/  Windows OCR
+crates/pdftouch-mcp/      MCP sunucusu (stdio, --http);  crates/pdftouch-ocr/  Windows OCR
 crates/pdftouch-ui/       pencere kütüphanesi bilmeyen arayüz mantığı: action, menu, controller, shell,
-                          view, gesture, marks, strip, panelstate, dialogform, printform, store, live, pipe ...
+                          view, gesture, marks, strip, panelstate, dialogform, printform, store, live, httpgate ...
 crates/pdftouch-iced/     arayüz (iced), ikili `pdftouch`; build.rs exe ikonu; headless.rs başsız PNG;
                           tests/layers.rs katman testi (Slint ön yüzü `pdftouch-app` I8'de silindi)
 ```
@@ -251,6 +250,7 @@ göstergedir. Ölçüm 2026-10-26, S7 sonrası (yalnızca Slint):
 - **MCP M-8 (2026-12-20):** `src/` +7, `tests/` +32 satır, `Derle.bat` 2 satır; ana oturum (Opus, ajansız).
 - **MCP M-7 (2026-12-20):** `src/` ~+430 (yeni `http.rs` ~380, `live.rs` +80, `main.rs` +60), `tests/` +165 satır; yeni bağımlılık `getrandom` 0.3 (`Cargo.lock`'ta zaten vardı); ana oturum (Opus, ajansız).
 - **MCP boru çakışması (2026-12-20, 0.1.12):** `live.rs` +~50 satır (`NoWindow`, açık hata mesajı), 1 birim testi; `Derle.bat` dağıtıma `pdftouch-mcp.exe` koyar; yeni bağımlılık yok; ana oturum (Sonnet, ajansız).
+- **MCP pencere içi HTTP (2026-12-20, 0.1.13):** boru (`pipe.rs`, `live.rs` köprüsü) silindi; `ui/src/httpgate.rs` ~80, `mcp/src/http.rs` +~120, durum çubuğu AI düğmesi + `Action::AiAccess`; `tests/httpgate.rs` 3 test; ana oturum (Sonnet, ajansız).
 - Bellek: boş pencere ~32 MB, 12 sayfalık belgeyle ~42 MB (çalışma kümesi).
 - **Görünüm uyumu işi (2026-11-17):** app `src/` 16659, `.slint` 3375, `tests/` 6252 satır (`wc -l`); işin kendisi ~+250 satır (`Headless`, `screens.rs`, form satırları). Print penceresi 22 alan satırından ~14 satıra indi.
 - **Görünüm uyumu oturumu (2026-11-17):** 4 ajan + ana oturum, `git diff --shortstat c7cdec2 HEAD`: 15 dosya, +453 / −129 satır (net ~+324). Ajan süreleri kabaca: ajan 1 ~15 dk duvar (~25 dk ajan süresi), ajan 2 ~37 dk, ajan 3 ~1,5 sa, ana oturum (doğrulama + DURUM) ~35 dk, bunun ~10 dk'sı `Derle.bat` (tam derleme). Sonrası: app `src/` 16.874, `.slint` 3.452, `tests/` 6.286 satır.

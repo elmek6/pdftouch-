@@ -136,6 +136,9 @@ pub enum Action {
     FitPage,
     /// Let the pages follow each other while scrolling.
     ContinuousScrolling,
+    /// Let an assistant in a browser or another program use the open documents (a local HTTP
+    /// gate on this computer, protected by a token).
+    AiAccess,
     /// Show or hide the properties panel.
     PropertyList,
     /// Show or hide the page thumbnails.
@@ -537,6 +540,7 @@ impl Action {
             Self::FitWidth => "Fit Width",
             Self::FitPage => "Fit Page",
             Self::ContinuousScrolling => "Continuous Scrolling",
+            Self::AiAccess => "AI Access",
             Self::PropertyList => "Property List",
             Self::PageThumbnails => "Page Thumbnails",
             Self::EditMode => "Edit Mode",
@@ -781,6 +785,7 @@ impl Action {
             | Self::PropertyList
             | Self::PageThumbnails
             | Self::ContinuousScrolling
+            | Self::AiAccess
             | Self::EditMode
             | Self::Find
             | Self::FindNext

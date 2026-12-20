@@ -69,6 +69,10 @@ pub struct Snapshot {
     pub pages: usize,
     /// Continuous scrolling.
     pub continuous: bool,
+    /// The AI gate: switched on, an assistant is talking, and what it says (port, token, error).
+    pub ai_access: bool,
+    pub ai_connected: bool,
+    pub ai_gate: String,
     /// The thumbnail panel is on.
     pub thumbs: bool,
     /// The property panel is on.
@@ -166,6 +170,9 @@ impl Snapshot {
             zoom: ctl.zoom_label(),
             pages: ctl.shell.page_count(),
             continuous: ctl.continuous,
+            ai_access: ctl.ai_access,
+            ai_connected: ctl.ai_connected,
+            ai_gate: ctl.ai_gate.clone(),
             thumbs: ctl.show_thumbs,
             props: ctl.show_props,
         }

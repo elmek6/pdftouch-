@@ -309,6 +309,7 @@ impl App {
 
     /// Write the window again from what the controller says now.
     fn sync(&mut self) -> Task<Message> {
+        self.bridge.sync_gate(&mut self.ctl);
         let mut tasks = self.carry_out();
         // the Text tool's click, a double click's object edit, a locked file's password
         self.ctl.open_wanted_dialogs();

@@ -197,6 +197,7 @@ impl Menu {
                 C(A::FitWidth),
                 S,
                 C(A::ContinuousScrolling),
+                C(A::AiAccess),
                 C(A::PropertyList),
                 C(A::PageThumbnails),
             ],

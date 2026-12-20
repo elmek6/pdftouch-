@@ -1,8 +1,10 @@
 //! The status bar: what was last said and where the pointer is, then the continuous-scrolling
 //! switch, the page steps and box, and the zoom list.
 
-use iced::widget::{Space, button, checkbox, container, image, pick_list, row, text, text_input};
-use iced::{Alignment, Element, Length};
+use iced::widget::{
+    Space, button, checkbox, container, image, pick_list, row, text, text_input, tooltip,
+};
+use iced::{Alignment, Color, Element, Length};
 use pdftouch_ui::action::Action;
 use pdftouch_ui::controller::ZOOM_STEPS;
 use pdftouch_ui::icons::IconSize;
@@ -24,6 +26,48 @@ fn zoom_choices() -> Vec<String> {
         .map(|fit| fit.label().to_owned())
         .chain(ZOOM_STEPS.iter().map(|percent| format!("{percent}%")))
         .collect()
+}
+
+/// The AI switch: grey while off, green while the gate listens, red while an assistant is
+/// talking. Its tip says where the gate is and where the token is (or why it cannot start).
+fn ai_switch<'a>(snapshot: &'a Snapshot, p: Palette) -> Element<'a, Message> {
+    let (ground, tip) = if snapshot.ai_connected {
+        (
+            Color::from_rgb8(200, 40, 40),
+            "An assistant is connected. Click to switch off.",
+        )
+    } else if snapshot.ai_access {
+        (
+            Color::from_rgb8(40, 150, 60),
+            "AI access is on. Click to switch off.",
+        )
+    } else {
+        (
+            look::color(p.separator),
+            "AI access is off. Click to switch on.",
+        )
+    };
+    let tip = if snapshot.ai_gate.is_empty() {
+        tip.to_owned()
+    } else {
+        format!("{tip}\n{}", snapshot.ai_gate)
+    };
+    let text_color = if snapshot.ai_access {
+        Color::WHITE
+    } else {
+        look::color(p.text)
+    };
+    tooltip(
+        button(text("AI").size(TEXT))
+            .padding([1, 8])
+            .style(look::tinted(ground, text_color))
+            .on_press(Message::Perform(Action::AiAccess)),
+        container(text(tip).size(TEXT))
+            .padding(4)
+            .style(look::framed(p, p.menu)),
+        tooltip::Position::Top,
+    )
+    .into()
 }
 
 /// The status bar.
@@ -52,6 +96,9 @@ pub fn view<'a>(
         Space::new().width(16),
     ]
     .align_y(Alignment::Center);
+    bar = bar
+        .push(ai_switch(snapshot, p))
+        .push(Space::new().width(10));
     if snapshot.has_doc {
         bar = bar
             .push(

@@ -3,12 +3,11 @@
 //! Options: `--root <folder>` (repeatable; the only folders files may be opened from) and
 //! `--redact` (document text is replaced by its SHA-256), `--allow-write` (the tools `save`,
 //! `save_as` and `export_pages` may write files; without it they answer `denied_by_user`),
-//! `--live` (a bridge to the open PDF Touch+ window: every line goes to the window, which
-//! runs the tools on its own documents; see `pdftouch_mcp::live`), `--feedback <file>` (the Markdown file the `feedback` records are appended to; it is the
+//! `--feedback <file>` (the Markdown file the `feedback` records are appended to; it is the
 //! operator's own setting, so it is not tied to `--root` and needs no `--allow-write`; without
 //! it the records live only in memory), `--http <port>` (M-7: answer JSON-RPC over HTTP on
-//! 127.0.0.1 instead of stdin; with `--live` the requests go to the window, else to a server
-//! of its own with the options above; a fresh token is written to `--token-file <file>`,
+//! 127.0.0.1 instead of stdin, answered by a server
+//! of its own with the options above; the open window has its own gate (status bar, `AI`); a fresh token is written to `--token-file <file>`,
 //! default `%LOCALAPPDATA%\PDFTouch\mcp-http-token.txt`, and every request needs it in
 //! `X-Token`; `--allow-origin <origin>` (repeatable) lets a browser page of that origin call).
 
@@ -19,14 +18,13 @@ use std::sync::mpsc::{self, TryRecvError};
 
 use pdftouch_mcp::{Config, Server, handle_line_deferred, pump};
 
-const USAGE: &str = "usage: pdftouch-mcp [--root <folder>]... [--redact] [--allow-write] [--feedback <file>] | --live; either with [--http <port> [--token-file <file>] [--allow-origin <origin>]...]";
+const USAGE: &str = "usage: pdftouch-mcp [--root <folder>]... [--redact] [--allow-write] [--feedback <file>] [--http <port> [--token-file <file>] [--allow-origin <origin>]...]";
 
 /// The command line, read once.
 struct Options {
     roots: Vec<PathBuf>,
     redact: bool,
     allow_write: bool,
-    live: bool,
     feedback: Option<PathBuf>,
     http: Option<u16>,
     token_file: Option<PathBuf>,
@@ -38,7 +36,6 @@ fn options(args: impl Iterator<Item = OsString>) -> Result<Options, String> {
         roots: Vec::new(),
         redact: false,
         allow_write: false,
-        live: false,
         feedback: None,
         http: None,
         token_file: None,
@@ -49,8 +46,6 @@ fn options(args: impl Iterator<Item = OsString>) -> Result<Options, String> {
         let text = arg.to_string_lossy().into_owned();
         if text == "--redact" {
             options.redact = true;
-        } else if text == "--live" {
-            options.live = true;
         } else if text == "--allow-write" {
             options.allow_write = true;
         } else if text == "--root" {
@@ -132,22 +127,6 @@ fn serve_http(
 
 fn main() {
     let options = options(std::env::args_os().skip(1));
-    if let Ok(found) = &options
-        && let Some(port) = found.http
-        && found.live
-    {
-        let mut window = pdftouch_mcp::live::WindowBackend::default();
-        serve_http(
-            port,
-            found.token_file.clone(),
-            found.origins.clone(),
-            &mut window,
-        );
-    }
-    if options.as_ref().is_ok_and(|options| options.live) {
-        pdftouch_mcp::live::run_bridge();
-        return;
-    }
     let options_http = options
         .as_ref()
         .map(|found| (found.http, found.token_file.clone(), found.origins.clone()))

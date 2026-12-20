@@ -39,6 +39,8 @@ pub enum Setting {
     /// Where the strip of open documents sits: along the top or down the left side
     /// (PDF Touch+ only).
     Tabs,
+    /// Whether the assistant's HTTP gate listens (PDF Touch+ only).
+    AiAccess,
 }
 
 impl SettingKey for Setting {
@@ -55,6 +57,7 @@ impl SettingKey for Setting {
             Self::Theme => "theme",
             Self::Window => "window",
             Self::Tabs => "tabs",
+            Self::AiAccess => "aiAccess",
         }
     }
 
@@ -71,6 +74,7 @@ impl SettingKey for Setting {
             Self::Theme,
             Self::Window,
             Self::Tabs,
+            Self::AiAccess,
         ]
         .into_iter()
         .find(|key| key.stored_name().eq_ignore_ascii_case(name))

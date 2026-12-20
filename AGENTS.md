@@ -39,8 +39,8 @@ eklemek kullanıcı kararıdır ve ekleyen kişi test dosyasındaki katman tablo
 | L2 | `pdftouch-doc` | belge katmanı: sayfa işlemleri, geri alma, sürüm sayaçları | `lopdf` |
 | L3 | `pdftouch-pdfium` | PDFium render (`Viewer` trait'ini doldurur), arama | `pdfium-render`, `regex` |
 | L3 | `pdftouch-ocr` | Windows OCR (`Windows.Media.Ocr`) arkasında düz fonksiyon: piksel → satır/kelime kutuları, kutulardan sayfa yerleşimi; PDF ve arayüz bilmez | `windows` (yalnızca bu crate; yalnızca gereken features) |
-| L3.5 | `pdftouch-mcp` | MCP sunucusu (stdio JSON-RPC, `--live` köprüsü, `--http` kapısı yalnızca 127.0.0.1); iced/rfd/winit bilmez | `serde`, `serde_json`, `sha2`, `getrandom` (HTTP belirteci; yalnızca bu crate; kullanıcı kararı 2026-12-20), `png` |
-| L3.8 | `pdftouch-ui` | pencere kütüphanesi bilmeyen arayüz mantığı: `action`, `menu`, `shell/`, `view`, `controller`, `dialogform`, `gesture`, `panelstate`, `printform`, `store`, `live`, `pipe`, `filedialog` (diyalog trait'i) ...; iced/winit/rfd bilmez | `png`, `clipboard-win`, `windows-sys` (yalnızca bu crate ve L4) |
+| L3.5 | `pdftouch-mcp` | MCP sunucusu (stdio JSON-RPC, `--http` kapısı yalnızca 127.0.0.1; pencerenin kendi kapısını da bu crate'in `http` modülü çalıştırır); iced/rfd/winit bilmez | `serde`, `serde_json`, `sha2`, `getrandom` (HTTP belirteci; yalnızca bu crate; kullanıcı kararı 2026-12-20), `png` |
+| L3.8 | `pdftouch-ui` | pencere kütüphanesi bilmeyen arayüz mantığı: `action`, `menu`, `shell/`, `view`, `controller`, `dialogform`, `gesture`, `panelstate`, `printform`, `store`, `live`, `httpgate`, `filedialog` (diyalog trait'i) ...; iced/winit/rfd bilmez | `png`, `clipboard-win`, `windows-sys` (yalnızca bu crate ve L4) |
 | L4 | `pdftouch-iced` | arayüz, ikili **`pdftouch.exe`** (iced; 2026-12-18'de Slint'in yerini aldı, `docs/ICED_GECIS.md`): `pdftouch-ui` üstünde; yalnızca burası iced bilir; canlı kipte `pdftouch-mcp` köprüsünü dinler; `headless.rs` pencere açmadan PNG çizer (testlerde) | `iced`, `rfd`, `winresource` (yalnızca build.rs: exe ikonu); test için `iced_tiny_skia`, `png` |
 
 Kurallar:

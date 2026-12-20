@@ -440,48 +440,11 @@ fn headless_run_action_is_unavailable() {
 }
 
 #[test]
-fn the_bridge_answers_alone_when_no_window_listens() {
-    let mut server = Server::new();
-    let offline = |server: &mut Server, line: &str| {
-        pdftouch_mcp::live::offline_reply(server, line).unwrap_or_default()
-    };
-    let reply = offline(&mut server, &call(1, "help", "{}"));
-    assert!(!is_error(&reply), "{reply}");
-    let reply = offline(&mut server, &call(2, "status", "{}"));
-    assert!(!is_error(&reply), "{reply}");
-    let reply = offline(&mut server, &call(3, "list_documents", "{}"));
-    assert!(
-        reply.contains("unavailable") && reply.contains("open PDF Touch+"),
-        "{reply}"
-    );
-    let reply = offline(
-        &mut server,
-        r#"{"jsonrpc":"2.0","id":4,"method":"initialize","params":{}}"#,
-    );
-    assert!(reply.contains("instructions"), "{reply}");
-}
-
-#[test]
 fn the_title_says_when_an_assistant_is_connected() {
     let mut ctl = Controller::new(Store::in_memory());
     ctl.ai_connected = true;
     let title = ctl.new_title().unwrap_or_default();
     assert!(title.ends_with("AI connected"), "{title}");
-}
-
-#[test]
-fn the_pipe_names_are_local_pipes_of_this_user() {
-    use pdftouch_mcp::live::{PipeWay, pipe_name};
-    let to = pipe_name(PipeWay::ToWindow);
-    let from = pipe_name(PipeWay::FromWindow);
-    assert!(
-        to.starts_with(r"\\.\pipe\pdftouch-") && to.ends_with("-in"),
-        "{to}"
-    );
-    assert!(
-        from.starts_with(r"\\.\pipe\pdftouch-") && from.ends_with("-out"),
-        "{from}"
-    );
 }
 
 #[test]

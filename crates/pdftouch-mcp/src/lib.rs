@@ -11,7 +11,6 @@ mod feedback;
 pub mod http;
 mod image;
 mod jobs;
-pub mod live;
 mod out;
 pub mod render;
 mod session;

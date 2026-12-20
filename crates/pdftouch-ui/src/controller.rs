@@ -276,6 +276,10 @@ pub struct Controller {
     pub show_thumbs: bool,
     /// Whether the pages follow each other in one scroll (View > Continuous Scrolling).
     pub continuous: bool,
+    /// The assistant gate is switched on (the window starts or stops it; see `ai_gate`).
+    pub ai_access: bool,
+    /// What the gate says to the person (listening, port, token file, or why it cannot).
+    pub ai_gate: String,
     /// Whether the property list shows (View > Property List).
     pub show_props: bool,
     /// The print job under way and how many sheets of how many are done.
@@ -315,6 +319,7 @@ impl Controller {
             .unwrap_or(ThemeKind::Light);
         let show_thumbs = store.flag(Setting::Thumbnails, true);
         let continuous = store.flag(Setting::Continuous, true);
+        let ai_access = store.flag(Setting::AiAccess, false);
         let tabs_layout = TabsLayout::from_label(store.text(Setting::Tabs).as_deref());
         let mut shell = Shell::with_store(store);
         // the window always opens for reading; the Edit button switches
@@ -333,6 +338,8 @@ impl Controller {
             theme: kind.theme(),
             show_thumbs,
             continuous,
+            ai_access,
+            ai_gate: String::new(),
             show_props: true,
             printing: None,
             tabs_layout,
@@ -443,6 +450,7 @@ impl Controller {
             Action::PropertyList => Some(self.show_props),
             Action::PageThumbnails => Some(self.show_thumbs),
             Action::ContinuousScrolling => Some(self.continuous),
+            Action::AiAccess => Some(self.ai_access),
             Action::EditMode => Some(self.shell.mode() == Mode::Edit),
             _ => None,
         }
@@ -655,7 +663,10 @@ impl Controller {
         match action {
             Action::New | Action::Open | Action::Shortcuts | Action::About | Action::Exit => true,
             Action::PropertyList => self.shell.mode() == Mode::Edit,
-            Action::Theme(_) | Action::PageThumbnails | Action::ContinuousScrolling => true,
+            Action::Theme(_)
+            | Action::PageThumbnails
+            | Action::ContinuousScrolling
+            | Action::AiAccess => true,
             Action::EditMode => true,
             Action::FindNext | Action::FindPrevious => {
                 open.is_some()
@@ -875,6 +886,11 @@ impl Controller {
                 self.continuous = !self.continuous;
                 let on = self.continuous;
                 self.shell.store_mut().put_flag(Setting::Continuous, on);
+            }
+            Action::AiAccess => {
+                self.ai_access = !self.ai_access;
+                let on = self.ai_access;
+                self.shell.store_mut().put_flag(Setting::AiAccess, on);
             }
             Action::Settings => self.open_settings(),
             Action::ClearRecent => self.shell.clear_recent(),
@@ -1398,6 +1414,11 @@ impl Controller {
             },
         };
         self.shell.store_mut().put_window(window);
+    }
+
+    /// Store the `AI Access` switch (the window turns it off when the gate cannot start).
+    pub fn set_flag_ai_access(&mut self, on: bool) {
+        self.shell.store_mut().put_flag(Setting::AiAccess, on);
     }
 
     /// The title the window is to have (the document's, marked while an assistant is connected).
