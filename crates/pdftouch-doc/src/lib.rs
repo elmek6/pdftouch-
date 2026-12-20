@@ -816,12 +816,18 @@ impl<V: Viewer> Document<V> {
 
     /// Write the given pages to a new file. The open document is not changed.
     pub fn extract_pages(&mut self, pages: &[usize], path: impl AsRef<Path>) -> Result<()> {
+        let data = self.extract_pages_bytes(pages)?;
+        std::fs::write(path.as_ref(), &data)?;
+        Ok(())
+    }
+
+    /// The bytes of a new file of these pages (indices from 0), as `extract_pages` writes it.
+    pub fn extract_pages_bytes(&mut self, pages: &[usize]) -> Result<Vec<u8>> {
         self.commit();
         let mut out = self.file.extract_pages(pages)?;
         let mut data = Vec::new();
         out.save_to(&mut data)?;
-        std::fs::write(path.as_ref(), &data)?;
-        Ok(())
+        Ok(data)
     }
 
     // ------------------------------------------------------------------ saving

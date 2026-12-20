@@ -291,6 +291,20 @@ pub struct Address {
     pub index: u64,
 }
 
+/// Arguments of `get_pdf`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GetPdfArgs {
+    /// The document id.
+    pub doc: u64,
+    /// Only these pages (counted from 1), as a new file; the whole document when absent.
+    #[serde(default)]
+    pub pages: Option<Vec<u64>>,
+    /// Refuse a bigger file (4 MB when absent).
+    #[serde(default)]
+    pub max_bytes: Option<u64>,
+}
+
 /// Arguments of `list_images`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1180,6 +1194,8 @@ pub enum ToolCall {
     GetText(GetTextArgs),
     /// `list_images`.
     ListImages(ListImagesArgs),
+    /// `get_pdf`.
+    GetPdf(GetPdfArgs),
     /// `extract_image`.
     ExtractImage(ExtractImageArgs),
     /// `render_page`.
@@ -1296,6 +1312,7 @@ impl ToolCall {
             Tool::FindText => ToolCall::FindText(args(tool, arguments)?),
             Tool::GetText => ToolCall::GetText(args(tool, arguments)?),
             Tool::ListImages => ToolCall::ListImages(args(tool, arguments)?),
+            Tool::GetPdf => ToolCall::GetPdf(args(tool, arguments)?),
             Tool::ExtractImage => ToolCall::ExtractImage(args(tool, arguments)?),
             Tool::RenderPage => ToolCall::RenderPage(args(tool, arguments)?),
             Tool::RenderObject => ToolCall::RenderObject(args(tool, arguments)?),

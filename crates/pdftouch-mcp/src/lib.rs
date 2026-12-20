@@ -24,12 +24,12 @@ pub use args::RunActionArgs;
 pub use args::{
     AddImageArgs, AddLineArgs, AddRectangleArgs, AddTextArgs, Address, AnchorName, BATCH_TOOLS,
     BatchCall, CloseArgs, DEFAULT_WAIT_MS, DeleteObjectArgs, DocArgs, EditTextArgs, ExportArgs,
-    ExtractImageArgs, FindArgs, GetTextArgs, ImportPagesArgs, InfoArgs, InsertPagesArgs, JobArgs,
-    KindName, LayoutArgs, ListFormFieldsArgs, ListImagesArgs, ListObjectsArgs, MAX_BATCH_STEPS,
-    MAX_WAIT_MS, MoveArgs, MovePageArgs, NewArgs, ObjectField, OcrImageArgs, OpacityArgs, OpenArgs,
-    PageArgs, PageSetupArgs, PagesArgs, PointPt, RectPt, RenderObjectArgs, RenderPageArgs,
-    RenderPagesArgs, RotateArgs, SaveAsArgs, SetInfoArgs, SizeName, StyleArgs, ToolCall, TryOut,
-    WaitArgs,
+    ExtractImageArgs, FindArgs, GetPdfArgs, GetTextArgs, ImportPagesArgs, InfoArgs,
+    InsertPagesArgs, JobArgs, KindName, LayoutArgs, ListFormFieldsArgs, ListImagesArgs,
+    ListObjectsArgs, MAX_BATCH_STEPS, MAX_WAIT_MS, MoveArgs, MovePageArgs, NewArgs, ObjectField,
+    OcrImageArgs, OpacityArgs, OpenArgs, PageArgs, PageSetupArgs, PagesArgs, PointPt, RectPt,
+    RenderObjectArgs, RenderPageArgs, RenderPagesArgs, RotateArgs, SaveAsArgs, SetInfoArgs,
+    SizeName, StyleArgs, ToolCall, TryOut, WaitArgs,
 };
 pub use feedback::{
     FeedbackArgs, FeedbackKind, FeedbackListArgs, FeedbackListing, FeedbackRecorded, FeedbackRow,
@@ -41,8 +41,9 @@ pub use jobs::{
 };
 pub use out::*;
 pub use session::{
-    Config, DEFAULT_TEXT_CHARS, MAX_FILE_BYTES, MAX_HITS_TOTAL, MAX_NEW_PAGES, MAX_RENDER_PX,
-    MAX_REPLY_BYTES, MAX_TEXT_CHARS, Session, fit_scale, page_index, page_number, wire_version,
+    Config, DEFAULT_PDF_BYTES, DEFAULT_TEXT_CHARS, MAX_FILE_BYTES, MAX_HITS_TOTAL, MAX_NEW_PAGES,
+    MAX_PDF_BYTES, MAX_RENDER_PX, MAX_REPLY_BYTES, MAX_TEXT_CHARS, Session, fit_scale, page_index,
+    page_number, wire_version,
 };
 pub use store::{DocStore, OwnedDocs};
 pub use window::{
@@ -311,6 +312,8 @@ pub enum Tool {
     SaveAs,
     /// `export_pages(doc, pages, path, overwrite?)`.
     ExportPages,
+    /// `get_pdf(doc, pages?, max_bytes?)`.
+    GetPdf,
     /// `batch(doc, steps, dry_run?)`.
     Batch,
     /// `feedback(kind, summary, ...)`.
@@ -379,6 +382,7 @@ impl Tool {
         Tool::Save,
         Tool::SaveAs,
         Tool::ExportPages,
+        Tool::GetPdf,
         Tool::Batch,
         Tool::Feedback,
         Tool::FeedbackList,
@@ -438,6 +442,7 @@ impl Tool {
             Self::Save => "save",
             Self::SaveAs => "save_as",
             Self::ExportPages => "export_pages",
+            Self::GetPdf => "get_pdf",
             Self::Batch => "batch",
             Self::Feedback => "feedback",
             Self::FeedbackList => "feedback_list",
@@ -584,6 +589,9 @@ impl Tool {
             Self::ExportPages => {
                 "Write pages (from 1) to a new PDF below a --root folder; the document does not change. Needs --allow-write. An existing file needs overwrite:true, else file_exists. More than 20 pages: async, answers {job}."
             }
+            Self::GetPdf => {
+                "The PDF itself, as a base64 resource (application/pdf): the whole document with its unsaved changes, or pages (from 1) as a new file. Writes nothing. Refused above max_bytes (default 4 MB, at most 6000000) with limit_exceeded, and always when the server runs with --redact."
+            }
             Self::Batch => {
                 "Run several editing steps [{tool, args}] on one document, all or nothing: if a step fails nothing is kept and the error carries step (from 1). One undo step afterwards. Steps leave doc out; object addresses use the page_version from before the batch (indices as they are after the earlier steps). Answers {steps:[new data of each step]}. dry_run:true does it all and takes it back. More than 50 steps: async, answers {job}."
             }
@@ -624,6 +632,7 @@ impl Tool {
                 | Self::GetText
                 | Self::ListImages
                 | Self::ExtractImage
+                | Self::GetPdf
                 | Self::ListFormFields
                 | Self::RenderPage
                 | Self::RenderObject
@@ -1197,6 +1206,16 @@ impl Tool {
                 "required": ["doc", "query"],
                 "additionalProperties": false
             }),
+            Self::GetPdf => json!({
+                "type": "object",
+                "properties": {
+                    "doc": doc,
+                    "pages": {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 1}},
+                    "max_bytes": {"type": "integer", "minimum": 1, "maximum": MAX_PDF_BYTES}
+                },
+                "required": ["doc"],
+                "additionalProperties": false
+            }),
             Self::ListImages => json!({
                 "type": "object",
                 "properties": {
@@ -1437,6 +1456,17 @@ pub enum ToolOutput {
         /// Size, scale and page version of the picture.
         meta: Value,
     },
+    /// A file (a PDF), sent as an embedded resource, with a JSON text that says what it is.
+    File {
+        /// The file's bytes.
+        bytes: Vec<u8>,
+        /// Its MIME type.
+        mime: &'static str,
+        /// A name for it.
+        uri: String,
+        /// What it holds.
+        meta: Value,
+    },
     /// Structured data followed by several pictures, each with its JSON text.
     Pictures {
         /// The data, sent first.
@@ -1567,6 +1597,7 @@ impl Server {
             ToolCall::FindText(args) => self.session.find_text(args),
             ToolCall::GetText(args) => self.session.get_text(args),
             ToolCall::ListImages(args) => self.session.list_images(args),
+            ToolCall::GetPdf(args) => self.session.get_pdf(args),
             ToolCall::ExtractImage(args) => self.session.extract_image(args),
             ToolCall::RenderPage(args) => self.session.render_page(args),
             ToolCall::RenderObject(args) => self.session.render_object(args),
@@ -1725,6 +1756,21 @@ pub(crate) fn tool_result(outcome: Result<ToolOutput, ToolError>) -> Value {
                 {"type": "text", "text": meta.to_string()}
             ]})
         }
+        Ok(ToolOutput::File {
+            bytes,
+            mime,
+            uri,
+            meta,
+        }) => {
+            let encoded = image::base64(&bytes);
+            if encoded.len() > MAX_REPLY_BYTES {
+                return error_result(&too_big("file", encoded.len()));
+            }
+            json!({"content": [
+                {"type": "resource", "resource": {"uri": uri, "mimeType": mime, "blob": encoded}},
+                {"type": "text", "text": meta.to_string()}
+            ]})
+        }
         Ok(ToolOutput::Pictures { data, pictures }) => {
             let text = data.to_string();
             let mut size = text.len();
@@ -1818,6 +1864,9 @@ fn estimate_of(output: &ToolOutput) -> Value {
                 }
             }
             answer
+        }
+        ToolOutput::File { bytes, .. } => {
+            json!({"bytes": image::base64_len(bytes.len()), "items": 1})
         }
         ToolOutput::Pictures { data, pictures } => {
             let bytes = pictures

@@ -8,7 +8,12 @@ use std::path::{Path, PathBuf};
 
 use super::edit::page_list;
 use super::*;
-use crate::args::{ExportArgs, SaveAsArgs, ToolCall};
+use crate::args::{ExportArgs, GetPdfArgs, SaveAsArgs, ToolCall};
+
+/// `get_pdf` refuses a bigger file unless `max_bytes` says more.
+pub const DEFAULT_PDF_BYTES: u64 = 4 * 1024 * 1024;
+/// The most `max_bytes` may be: its base64 stays below the reply limit.
+pub const MAX_PDF_BYTES: u64 = 6_000_000;
 
 impl Session {
     /// Writing is allowed only when the server was started with `--allow-write`.
@@ -217,6 +222,59 @@ impl Session {
                 "report with feedback",
             )),
         }
+    }
+
+    /// `get_pdf`: the document (with its unsaved changes), or some of its pages, as bytes.
+    pub fn get_pdf(&mut self, args: GetPdfArgs) -> Result<ToolOutput, ToolError> {
+        if self.config.redact {
+            return Err(ToolError::new(
+                ErrorCode::Unavailable,
+                "get_pdf is off: the server was started with --redact",
+                "get_text and render_page still work",
+            ));
+        }
+        let limit = args.max_bytes.unwrap_or(DEFAULT_PDF_BYTES);
+        if limit == 0 || limit > MAX_PDF_BYTES {
+            return Err(ToolError::new(
+                ErrorCode::InvalidArgument,
+                format!("max_bytes must be 1 to {MAX_PDF_BYTES}"),
+                "leave it out for 4 MB",
+            ));
+        }
+        let doc = self.doc_mut(args.doc)?;
+        let (bytes, pages) = match &args.pages {
+            Some(list) => {
+                let pages = page_list(list, doc.page_count())?;
+                let count = pages.len();
+                (
+                    doc.extract_pages_bytes(&pages)
+                        .map_err(|error| file_error(&error))?,
+                    count,
+                )
+            }
+            None => {
+                let count = doc.page_count();
+                (doc.to_bytes().map_err(|error| file_error(&error))?, count)
+            }
+        };
+        let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+        if size > limit {
+            return Err(ToolError::new(
+                ErrorCode::LimitExceeded,
+                format!("the PDF is {size} bytes; max_bytes is {limit}"),
+                format!("ask for fewer pages, or raise max_bytes (at most {MAX_PDF_BYTES})"),
+            ));
+        }
+        let name = doc.path().and_then(Path::file_name).map_or_else(
+            || format!("document-{}.pdf", args.doc),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        Ok(ToolOutput::File {
+            bytes,
+            mime: "application/pdf",
+            uri: format!("pdftouch://doc/{}/{name}", args.doc),
+            meta: serde_json::json!({"pages": pages, "bytes": size}),
+        })
     }
 
     /// `export_pages`: some pages to a new file; the document does not change.

@@ -916,3 +916,58 @@ fn get_text_boxes_and_redaction() {
     assert!(line.get("text").is_none());
     assert_eq!(line["text_sha256"].as_str().expect("hash").len(), 64);
 }
+
+#[test]
+fn get_pdf_gives_the_file_or_some_pages_as_base64() {
+    let mut h = Harness::new("getpdf", false);
+    let doc = h.open("a.pdf", &two_pages());
+    let result = h.call("get_pdf", json!({"doc": doc}));
+    assert!(result.get("isError").is_none(), "{result}");
+    let resource = &result["content"][0]["resource"];
+    assert_eq!(resource["mimeType"], "application/pdf");
+    let bytes = base64_decode(resource["blob"].as_str().expect("blob"));
+    assert!(bytes.starts_with(b"%PDF"));
+    assert_eq!(
+        lopdf::Document::load_mem(&bytes)
+            .expect("a PDF")
+            .get_pages()
+            .len(),
+        2
+    );
+    let meta: Value =
+        serde_json::from_str(result["content"][1]["text"].as_str().expect("meta")).expect("JSON");
+    assert_eq!(meta["bytes"], bytes.len());
+    // one page as a new file
+    let part = h.call("get_pdf", json!({"doc": doc, "pages": [2]}));
+    let bytes = base64_decode(
+        part["content"][0]["resource"]["blob"]
+            .as_str()
+            .expect("blob"),
+    );
+    assert_eq!(
+        lopdf::Document::load_mem(&bytes)
+            .expect("a PDF")
+            .get_pages()
+            .len(),
+        1
+    );
+    // estimate, limits
+    let guess = h.ok("get_pdf", json!({"doc": doc, "estimate": true}));
+    assert!(guess["bytes"].as_u64().expect("bytes") > 100);
+    assert_eq!(
+        h.err("get_pdf", json!({"doc": doc, "max_bytes": 10}))["code"],
+        "limit_exceeded"
+    );
+    assert_eq!(
+        h.err("get_pdf", json!({"doc": doc, "max_bytes": 7_000_000}))["code"],
+        "invalid_argument"
+    );
+    assert_eq!(
+        h.err("get_pdf", json!({"doc": doc, "pages": [3]}))["code"],
+        "invalid_argument"
+    );
+    // refused with --redact
+    let mut r = Harness::new("getpdf-redact", true);
+    let doc = r.open("a.pdf", &two_pages());
+    assert_eq!(r.err("get_pdf", json!({"doc": doc}))["code"], "unavailable");
+}

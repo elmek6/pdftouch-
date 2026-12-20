@@ -137,6 +137,7 @@ alone or together with the user in the open PDF Touch+ window.
 | `import_pages` | `doc, at, path, pages` |
 | `delete_pages` / `duplicate_page` / `move_page` / `rotate_pages` | `doc, pages…` |
 | `page_setup` / `layout` | `doc, pages, setup` |
+| `get_pdf` | `doc, pages?, max_bytes?` (4 MB; ≤ 6000000) | PDF, MCP `resource` (`blob` base64, `application/pdf`) + `{pages, bytes}`; diske yazmaz, onay istemez; `--redact` ile `unavailable` |
 | `export_pages` [async if > 20 pages] | `doc, pages, path, overwrite?` |
 
 **Automation**
@@ -159,7 +160,7 @@ imleci oynamaz). Her girdiden sonra `screenshot` ile sonuç görülebilir.
 
 ---
 
-**Cevap boyutu (M-6):** `list_objects`, `get_object`, `find_text`, `get_text`, `list_images`, `extract_image`, `list_form_fields`, `render_page`, `render_object`
+**Cevap boyutu (M-6):** `list_objects`, `get_object`, `find_text`, `get_text`, `list_images`, `extract_image`, `get_pdf`, `list_form_fields`, `render_page`, `render_object`
 `estimate: true` alır: cevap yerine `{bytes, items}` (resimde `width_px, height_px` da; `bytes` gönderilecek
 haliyle, resimde base64). 4 KB'lık ve daha büyük veri cevapları ayrıca `bytes` alanı taşır.
 

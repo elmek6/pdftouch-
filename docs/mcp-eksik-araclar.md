@@ -67,7 +67,7 @@ dosya yazma yolu yoktur. Çözüm:
 - Kabul: HTTP köprüsü üzerinden (M-7 olmadan, `--live` stdin ile) base64 görüntü eklenir, `get_object` görüntü
   olarak görür, `undo` geri alır.
 
-### M-5b · `get_pdf` · orta
+### M-5b · `get_pdf` · **BİTTİ** (MCP `resource` içeriği, `blob` base64, `application/pdf`; varsayılan 4 MB, `max_bytes` en çok 6.000.000; `--redact` → `unavailable`; kaydedilmemiş değişiklikler dahil)
 - `get_pdf` (`doc, pages?, max_bytes?`): PDF'i base64 döndürür; sayfa alt kümesi; varsayılan üst sınır 4 MB
   (karar: kullanıcıya sor). Diske yazmadığı için onay gerektirmez ama `--redact` ile **reddedilir**.
 

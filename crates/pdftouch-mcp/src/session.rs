@@ -8,6 +8,7 @@
 mod batch;
 mod edit;
 mod files;
+pub use files::{DEFAULT_PDF_BYTES, MAX_PDF_BYTES};
 mod images;
 mod text;
 
