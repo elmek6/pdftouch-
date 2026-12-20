@@ -106,8 +106,6 @@ enum Message {
     ThumbScrolled(scrollable::Viewport),
     /// A line of the property list was clicked.
     PropClicked(usize),
-    /// A line of the property list was double clicked.
-    PropDouble(usize),
     /// A choice of a property drop-down was picked.
     PropChoice(usize),
     /// Something was typed in the property row being edited.
@@ -688,10 +686,7 @@ impl App {
                 return self.sync();
             }
             Message::PropClicked(line) => {
-                self.panels.prop_clicked(&mut self.ctl, line);
-            }
-            Message::PropDouble(line) => {
-                let typing = self.panels.prop_double(&mut self.ctl, line);
+                let typing = self.panels.prop_clicked(&mut self.ctl, line);
                 let task = self.sync();
                 return if typing {
                     Task::batch([task, widget::operation::focus(PROP_EDIT_ID)])

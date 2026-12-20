@@ -114,6 +114,12 @@ Eskiden kalan, bekleyen:
 
 Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
 
+- **Seçim çerçevesi sayfa dışında bırakılınca takılı kalıyor (2026-12-20, kullanıcı gözlemi):** sayfada
+  çerçeve seçimi başlatılıp fare tuşu basılıyken imleç sayfanın dışına götürülüp bırakılınca çerçeve
+  açık kalıyor; tuş bırakılmış olduğu halde sürükleme bitmiyor. Olması gereken: sayfayı aşan bir
+  seçimde tuş sayfa dışında bırakılırsa, bırakıldığı nokta çerçevenin son köşesi olur, seçim o
+  çerçeveyle tamamlanır ve bu sırada başka hiçbir etkileşim devreye girmez (fare yakalama, sayfa
+  dışı bırakmayı da bu sürüklemeye bağlar).
 - **Gözle denendi (Slint, 2026-10-25/26):** sürükle-bırak, önizlemede sürükleme, Print to PDF'e
   gerçek yazdırma, snap/Win+ok, bul çubuğu, koyu tema, özellik grupları, Ctrl+Tab, dikey sekme,
   yatay sekmede ok tuşları, About/Shortcuts/Settings, Edit kipi + seçme + sürükleyerek taşıma;

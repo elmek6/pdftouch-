@@ -192,25 +192,31 @@ impl Panels {
         self.lines = self.props.lines(&groups);
     }
 
-    /// A click on line `line`: a heading folds, a drop-down row opens its choices.
-    pub fn prop_clicked(&mut self, ctl: &mut Controller, line: usize) {
+    /// A click on line `line`: a heading folds, a drop-down row opens its choices, a text or
+    /// number row is typed in (gives true: focus the box), a colour row asks for the colour
+    /// window.
+    pub fn prop_clicked(&mut self, ctl: &mut Controller, line: usize) -> bool {
         self.choice = None;
         let groups = ctl.shell.properties();
         if self.props.toggle(&groups, line) {
             self.properties(ctl);
-            return;
+            return false;
         }
         let offered = self.props.row_at(&groups, line).and_then(|row| {
             let (prop, edit) = (row.prop?, row.edit.as_ref()?);
             let choices = panelstate::choices(row, edit);
             (!choices.is_empty()).then_some((line, prop, choices))
         });
-        self.choice = offered;
+        if offered.is_some() {
+            self.choice = offered;
+            return false;
+        }
+        self.prop_edit(ctl, line)
     }
 
-    /// A double click: a text or number row is typed in (gives true: focus the box), a colour
-    /// row asks for the colour window.
-    pub fn prop_double(&mut self, ctl: &mut Controller, line: usize) -> bool {
+    /// Start editing line `line`: a text or number row is typed in (gives true: focus the
+    /// box), a colour row asks for the colour window.
+    fn prop_edit(&mut self, ctl: &mut Controller, line: usize) -> bool {
         self.choice = None;
         let groups = ctl.shell.properties();
         let Some(row) = self.props.row_at(&groups, line) else {
@@ -370,7 +376,6 @@ impl Panels {
             });
         mouse_area(cell)
             .on_press(Message::PropClicked(index))
-            .on_double_click(Message::PropDouble(index))
             .into()
     }
 }
