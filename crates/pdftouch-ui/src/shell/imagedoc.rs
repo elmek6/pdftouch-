@@ -284,7 +284,7 @@ impl Shell {
             height: pixels_h,
             dpi,
         };
-        let mut open = OpenDoc::start(document);
+        let mut open = OpenDoc::start(document, self.mode);
         open.image = Some(source);
         let name = open
             .image

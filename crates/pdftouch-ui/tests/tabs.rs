@@ -95,3 +95,27 @@ fn a_bad_regular_expression_is_said_and_finds_nothing() {
     shell.find("h.llo", REGEX);
     assert_eq!(shell.find_progress(), None, "no document, no search");
 }
+
+#[test]
+fn every_document_keeps_its_own_mode() {
+    use pdftouch_core::pagerange::PageSize;
+    let mut shell = Shell::new();
+    shell.set_mode(Mode::View);
+    shell.new_document(PageSize::A4).expect("first");
+    shell.new_document(PageSize::A4).expect("second");
+    assert_eq!(
+        shell.mode(),
+        Mode::View,
+        "new documents open in the window's mode"
+    );
+    shell.set_mode(Mode::Edit);
+    assert_eq!(shell.mode(), Mode::Edit);
+    shell.switch_to(0);
+    assert_eq!(
+        shell.mode(),
+        Mode::View,
+        "the other document is still only read"
+    );
+    shell.switch_to(1);
+    assert_eq!(shell.mode(), Mode::Edit);
+}

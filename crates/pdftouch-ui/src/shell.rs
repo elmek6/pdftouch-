@@ -103,12 +103,15 @@ pub struct OpenDoc {
     pub fitted: bool,
     /// The document's id for the MCP tools in live mode: increasing, never reused.
     pub key: u64,
+    /// Whether this document may be changed: every document has its own mode.
+    mode: Mode,
 }
 
 impl OpenDoc {
     /// A document just opened: first page, natural size, nothing selected.
-    fn start(document: Document<Render>) -> Self {
+    fn start(document: Document<Render>, mode: Mode) -> Self {
         Self {
+            mode,
             document,
             page: 0,
             zoom: 1.0,
@@ -186,8 +189,8 @@ pub struct Shell {
     serial: u64,
     /// The settings kept between runs.
     store: Store,
-    /// Whether the pages may be changed. A bare shell (headless, tests) edits; the window
-    /// puts it in View mode when it opens.
+    /// The mode a document gets when it is opened (and the one shown with nothing open).
+    /// A bare shell (headless, tests) edits; the window puts it in View mode when it opens.
     mode: Mode,
     /// The text search of the current document.
     find: Find,
@@ -302,7 +305,7 @@ impl Shell {
         document.mark_unsaved();
         let data = document.to_bytes().map_err(said)?;
         *document.viewer_mut() = Render::of(&data, "");
-        self.add(OpenDoc::start(document));
+        self.add(OpenDoc::start(document, self.mode));
         Ok("New document: use Save to give it a file name.".to_owned())
     }
 
@@ -336,7 +339,7 @@ impl Shell {
                 .map_err(OpenError::of)?;
         let pages = document.page_count();
         let name = document.name();
-        self.add(OpenDoc::start(document));
+        self.add(OpenDoc::start(document, self.mode));
         self.remember(path);
         Ok(format!("{name} opened: {pages} pages"))
     }
@@ -361,8 +364,9 @@ impl Shell {
 
     /// Show the document with this index.
     pub fn switch_to(&mut self, index: usize) {
-        if index < self.docs.len() {
+        if index < self.docs.len() && self.current != Some(index) {
             self.current = Some(index);
+            self.settle_mode();
         }
     }
 
@@ -393,6 +397,7 @@ impl Shell {
             0 => None,
             length => Some(index.min(length - 1)),
         };
+        self.settle_mode();
     }
 
     /// Close the document being shown.
@@ -438,6 +443,7 @@ impl Shell {
         let page = self.current()?.page;
         let count = self.page_count();
         let open = self.current_mut()?;
+        let mode = open.mode;
         let rotation = open.document.file().page_rotation(page).unwrap_or(0);
         let objects = open
             .document
@@ -470,7 +476,7 @@ impl Shell {
             rotation,
             objects: objects.len(),
             drawn: layout.kinds.len(),
-            editable: self.mode == Mode::Edit && layout.error.is_none() && layout.kinds == objects,
+            editable: mode == Mode::Edit && layout.error.is_none() && layout.kinds == objects,
             error: layout.error,
             overlaid,
         })
@@ -714,6 +720,84 @@ impl Shell {
         let count = objects.len();
         open.selection = selection;
         Ok(format!("{} moved.", noun(count)))
+    }
+
+    /// Turn the selected objects by `degrees` (counterclockwise) about the centre of the
+    /// box around them, as one undo step.
+    pub fn rotate_selection(&mut self, degrees: f64) -> Outcome {
+        if !degrees.is_finite() {
+            return Err("The value must be a number.".to_owned());
+        }
+        let bounds = self
+            .layout()
+            .map(|layout| layout.bounds)
+            .unwrap_or_default();
+        let (page, open) = self.require_mut()?;
+        let mut objects = open.selection.clone();
+        objects.sort_unstable();
+        objects.dedup();
+        if objects.is_empty() {
+            return Err("Nothing is selected.".to_owned());
+        }
+        let boxes: Vec<[f64; 4]> = objects
+            .iter()
+            .filter_map(|&index| bounds.get(index).copied())
+            .collect();
+        if boxes.is_empty() {
+            return Err("Nothing is selected.".to_owned());
+        }
+        let edge = |pick: fn([f64; 4]) -> f64, fold: fn(f64, f64) -> f64, start: f64| {
+            boxes.iter().map(|&b| pick(b)).fold(start, fold)
+        };
+        let cx = (edge(|b| b[0], f64::min, f64::INFINITY)
+            + edge(|b| b[2], f64::max, f64::NEG_INFINITY))
+            / 2.0;
+        let cy = (edge(|b| b[1], f64::min, f64::INFINITY)
+            + edge(|b| b[3], f64::max, f64::NEG_INFINITY))
+            / 2.0;
+        let turn = Matrix::translate(-cx, -cy)
+            .then(Matrix::rotate(degrees))
+            .then(Matrix::translate(cx, cy));
+        let selection = open
+            .document
+            .edit(page, |editor| {
+                editor.batch(|editor| {
+                    for &index in &objects {
+                        editor.transform_object(index, turn)?;
+                    }
+                    Ok(())
+                })?;
+                let moved: Vec<Moved> = objects
+                    .iter()
+                    .filter_map(|&index| {
+                        bounds.get(index).map(|&was| {
+                            let corners = [
+                                turn.apply(was[0], was[1]),
+                                turn.apply(was[2], was[1]),
+                                turn.apply(was[2], was[3]),
+                                turn.apply(was[0], was[3]),
+                            ];
+                            let low = |pick: fn(&(f64, f64)) -> f64| {
+                                corners.iter().map(pick).fold(f64::INFINITY, f64::min)
+                            };
+                            let high = |pick: fn(&(f64, f64)) -> f64| {
+                                corners.iter().map(pick).fold(f64::NEG_INFINITY, f64::max)
+                            };
+                            Moved {
+                                index,
+                                was,
+                                now: [low(|c| c.0), low(|c| c.1), high(|c| c.0), high(|c| c.1)],
+                            }
+                        })
+                    })
+                    .collect();
+                clipboard::free_from_clips(editor, &moved)
+            })
+            .map_err(said)?
+            .0;
+        let count = objects.len();
+        open.selection = selection;
+        Ok(format!("{} rotated.", noun(count)))
     }
 
     /// Scale one object by a page-space matrix, as one undo step.

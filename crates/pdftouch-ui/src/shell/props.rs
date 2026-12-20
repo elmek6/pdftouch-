@@ -46,6 +46,8 @@ pub enum Prop {
     GroupX,
     /// Where the box around several objects starts, from the bottom edge.
     GroupY,
+    /// Turn several objects together, in degrees (counterclockwise) about their centre.
+    GroupRotate,
     /// The width of an image or form, in points.
     Width,
     /// The height of an image or form, in points.
@@ -538,6 +540,10 @@ impl Shell {
             let tip = "Lower left corner of the box around the objects";
             rows.push(Row::number(Prop::GroupX, "X (pt)", round3(x), true).tip(tip));
             rows.push(Row::number(Prop::GroupY, "Y (pt)", round3(y), true).tip(tip));
+            rows.push(
+                Row::number(Prop::GroupRotate, "Rotate by (°)", 0.0, true)
+                    .tip("Turns the objects together about their centre; 90 turns them a quarter counterclockwise"),
+            );
         }
         for (label, fill) in [("Fill color", true), ("Stroke color", false)] {
             let colours: Vec<Option<Rgb>> = objects.iter().map(|o| colour_of(o, fill)).collect();
@@ -865,6 +871,13 @@ impl Shell {
                 })
             }
             Prop::GroupX | Prop::GroupY => self.move_group_to(prop, number(&value)?),
+            Prop::GroupRotate => {
+                let degrees = number(&value)?;
+                if degrees.rem_euclid(360.0).abs() < 1e-9 {
+                    return Ok("Nothing changed.".to_owned());
+                }
+                self.rotate_selection(degrees)
+            }
             _ => self.set_object_property(page, prop, &value),
         }
     }
@@ -1061,7 +1074,8 @@ impl Shell {
             | Prop::PageRotation
             | Prop::Info(_)
             | Prop::GroupX
-            | Prop::GroupY => return Err("That row is not about an object.".to_owned()),
+            | Prop::GroupY
+            | Prop::GroupRotate => return Err("That row is not about an object.".to_owned()),
         }
 
         let (_, changed) = open

@@ -2,7 +2,7 @@
 //!
 //! The window opens in **View** mode: pages can be read, searched and moved through, but
 //! nothing on them can be selected or changed. **Edit** mode brings back the editing tools.
-//! The mode is a property of the whole window, not of one document.
+//! Every open document has its own mode: Edit on one tab leaves the others in View.
 //!
 //! Finding is PDFium's text search, run over every page of the current document when the
 //! search is started; the hits are kept until the document or the search changes.
@@ -62,29 +62,40 @@ pub struct Find {
 }
 
 impl Shell {
-    /// The mode of the window.
+    /// The mode of the document being shown; with nothing open, the mode new documents get.
     pub fn mode(&self) -> Mode {
-        self.mode
+        self.current().map_or(self.mode, |open| open.mode)
     }
 
-    /// Change the mode. Going back to View drops the selection and the tool in hand.
+    /// Change the mode of the document being shown (the others keep theirs); with nothing
+    /// open, the mode new documents get. Going back to View drops the selection and the tool
+    /// in hand.
     pub fn set_mode(&mut self, mode: Mode) {
-        if self.mode == mode {
+        if self.mode() == mode {
             return;
         }
-        self.mode = mode;
+        match self.current_mut() {
+            Some(open) => open.mode = mode,
+            None => self.mode = mode,
+        }
         // the pages may change in Edit mode, so what was found may no longer be there
         self.find = Find::default();
-        if mode == Mode::View {
+        self.settle_mode();
+        self.say(match mode {
+            Mode::View => "View mode: pages can be read and searched.",
+            Mode::Edit => "Edit mode: select objects, or pick a tool.",
+        });
+    }
+
+    /// Put the window's state in line with the mode of the document now shown: a document
+    /// that is only read has no selection, no tool in hand and no Edit Object request.
+    pub(super) fn settle_mode(&mut self) {
+        if self.mode() == Mode::View {
             self.deselect();
             self.tools.tool = super::tools::Tool::Select;
             self.tools.wanted = None;
             self.edit_wanted = false;
         }
-        self.say(match mode {
-            Mode::View => "View mode: pages can be read and searched.",
-            Mode::Edit => "Edit mode: select objects, or pick a tool.",
-        });
     }
 
     /// Search the current document for `query` and show the first hit at or after the
@@ -173,7 +184,7 @@ impl Shell {
         let [index] = *self.selection() else {
             return None;
         };
-        if self.mode != Mode::Edit {
+        if self.mode() != Mode::Edit {
             return None;
         }
         let (page, open) = self.require_mut().ok()?;

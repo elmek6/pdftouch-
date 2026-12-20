@@ -14,7 +14,7 @@ use pdftouch_doc::{Author, Document};
 use pdftouch_mcp::DocStore;
 use pdftouch_pdf::PdfWorkspace;
 
-use super::{OpenDoc, Shell};
+use super::{Mode, OpenDoc, Shell};
 use crate::render::Render;
 
 /// The window's documents while a tool works on them.
@@ -25,6 +25,8 @@ pub struct LiveDocs {
     shown: Option<u64>,
     /// Each document's key and version when lent.
     versions: Vec<(u64, u64)>,
+    /// The mode a document made meanwhile gets.
+    fresh: Mode,
 }
 
 impl DocStore for LiveDocs {
@@ -51,7 +53,7 @@ impl DocStore for LiveDocs {
     }
 
     fn insert(&mut self, document: Document<Render>) -> u64 {
-        let open = OpenDoc::start(document);
+        let open = OpenDoc::start(document, self.fresh);
         let key = open.key;
         self.docs.push(open);
         key
@@ -82,6 +84,7 @@ impl Shell {
                 .collect(),
             docs,
             shown,
+            fresh: self.mode,
         }
     }
 

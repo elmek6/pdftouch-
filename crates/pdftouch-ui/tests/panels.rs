@@ -303,6 +303,23 @@ fn a_group_is_moved_by_its_corner() {
 }
 
 #[test]
+fn a_group_is_turned_together_about_its_centre() {
+    let Some(mut shell) = staged() else { return };
+    shell.select(&[0, 1]);
+    let before = shell.current().expect("open").document.version();
+    shell
+        .set_property(Prop::GroupRotate, Value::Number(360.0))
+        .expect("a full turn is nothing");
+    assert_eq!(shell.current().expect("open").document.version(), before);
+    shell
+        .set_property(Prop::GroupRotate, Value::Number(90.0))
+        .expect("turned");
+    assert_ne!(shell.current().expect("open").document.version(), before);
+    assert_eq!(shell.selection().len(), 2, "the objects stay selected");
+    assert_eq!(shell.undo().expect("one undo step"), "Undone.");
+}
+
+#[test]
 fn nonsense_is_refused_with_a_sentence_and_changes_nothing() {
     let Some(mut shell) = staged() else { return };
     shell.select(&[0]);
