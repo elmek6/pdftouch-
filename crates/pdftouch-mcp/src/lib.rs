@@ -1342,7 +1342,13 @@ impl HelpTopic {
     fn text(self) -> String {
         match self {
             Self::Overview => {
-                let mut text = format!("{INSTRUCTIONS}\n\nTools:\n");
+                // the version and the count tell an old program from a new one: a tool missing
+                // from tools/list usually means an old pdftouch-mcp.exe or pdftouch.exe
+                let mut text = format!(
+                    "{INSTRUCTIONS}\n\npdftouch-mcp {}, {} tools:\n",
+                    env!("CARGO_PKG_VERSION"),
+                    Tool::ALL.len()
+                );
                 for tool in Tool::ALL {
                     text.push_str(&format!("- {}: {}\n", tool.name(), tool.description()));
                 }
@@ -1367,7 +1373,7 @@ impl HelpTopic {
                 export_pages cannot write over the file of the open document. export_pages of \
                 more than 20 pages is a job. No tool deletes files. With --redact, document text \
                 (object text, information fields) is replaced by its SHA-256 (text_sha256). \
-                Pictures are PNG, longest side at most 4096 px; replies over 8 MB give \
+                Pictures are PNG or JPEG, longest side at most 4096 px; replies over 8 MB give \
                 limit_exceeded. Without pdfium.dll, render and find give unavailable."
                 .to_string(),
             Self::Editing => "Object tools (edit_text, move_object, set_style, set_opacity, \

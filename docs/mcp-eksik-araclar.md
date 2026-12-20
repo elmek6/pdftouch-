@@ -90,7 +90,7 @@ Bugünkü durum: tarayıcıdaki bir ajan pipe'a erişemez; geçici bir PowerShel
 - Test: pencerisiz `Server` ile gerçek TCP; yanlış belirteç 403; yanlış `Origin` 403; dev gövde 413;
   yarım istek zaman aşımı; çökme yok.
 
-### M-8 · `ocr_image` görünürlüğü · küçük
+### M-8 · `ocr_image` görünürlüğü · **BİTTİ** (bilerek değildi: `ocr_image` 1a5430b'den beri `Tool::ALL`'da; canlı denemedeki 50 araçlık liste eski ikililerden geldi: `target\release\pdftouch-mcp.exe` 2026-12-09, dağıtımdaki `pdftouch.exe` 2026-12-10, OCR 2026-12-12. `--hizli`/`--ltosuz` artık `pdftouch-mcp`'yi de derler; `help` sürümü ve araç sayısını söyler)
 Neden canlı `tools/list`'te yok, bilerek mi? Bilerek değilse görünür yap; bilerek ise `help`'te nedenini söyle.
 
 ## Kabul ölçütü (her iş için)

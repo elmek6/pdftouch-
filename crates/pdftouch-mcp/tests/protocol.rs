@@ -186,3 +186,36 @@ fn every_tool_in_the_table_is_dispatched() {
     );
     assert_eq!(reply["result"], json!({}));
 }
+
+/// M-8: `ocr_image` is listed like every tool (a list without it came from an old program),
+/// and `help` names the version and the count of tools.
+#[test]
+fn ocr_image_is_listed_and_help_names_the_version() {
+    let mut server = pdftouch_mcp::Server::new();
+    let reply = pdftouch_mcp::handle_line(
+        &mut server,
+        &serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string(),
+    )
+    .expect("a reply");
+    let reply: serde_json::Value = serde_json::from_str(&reply).expect("JSON");
+    let names: Vec<&str> = reply["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    assert!(names.contains(&"ocr_image"));
+    let help = pdftouch_mcp::handle_line(
+        &mut server,
+        &serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                            "params": {"name": "help", "arguments": {}}})
+        .to_string(),
+    )
+    .expect("a reply");
+    let wanted = format!(
+        "pdftouch-mcp {}, {} tools",
+        env!("CARGO_PKG_VERSION"),
+        names.len()
+    );
+    assert!(help.contains(&wanted), "{help}");
+}

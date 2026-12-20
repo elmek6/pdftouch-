@@ -135,7 +135,7 @@ rem release'in onbellegini bozmaz. Dagitim klasoru yalnizca tam derlemede guncel
 :ltosuz
 echo.
 echo === Release, LTO kapali ^(dagitim atlandi^) ===
-cargo build --profile ltosuz -p pdftouch-iced
+cargo build --profile ltosuz -p pdftouch-iced -p pdftouch-mcp
 if errorlevel 1 (
     echo.
     echo Derleme basarisiz.
@@ -146,10 +146,11 @@ if not exist "%~dp0target\ltosuz\pdfium.dll" echo UYARI: pdfium.dll yok, program
 goto :ac
 
 rem Hizli: testler debug exe'yi zaten derledi; eksik kalirsa bu adim yalnizca onu baglar.
+rem pdftouch-mcp.exe de derlenir: eski bir MCP exe'si yeni araclari gostermez (M-8, ocr_image).
 :hizli
 echo.
 echo === Hizli: debug derlemesi ^(release ve dagitim atlandi^) ===
-cargo build -p pdftouch-iced
+cargo build -p pdftouch-iced -p pdftouch-mcp
 if errorlevel 1 (
     echo.
     echo Derleme basarisiz.

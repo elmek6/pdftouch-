@@ -279,6 +279,7 @@ claude mcp add pdftouch -- "<proje>\target\release\pdftouch-mcp.exe" --root "<pd
 # Canlı: açık PDF Touch+ penceresiyle birlikte çalışır (kaydetme pencerede Allow/Deny ister)
 claude mcp add pdftouch-live -- "<proje>\target\release\pdftouch-mcp.exe" --live --feedback "<proje>\docs\mcp-todo.md"
 ```
+`--hizli` kipinde güncel sunucu `target\debug\pdftouch-mcp.exe`, `--ltosuz`'da `target\ltosuz\`, tam derlemede `target\release\`dır; eski bir exe yeni araçları göstermez (M-8): `help` ilk satırda sürümü ve araç sayısını söyler.
 `pdfium.dll` exe'nin yanında olmalı (Derle.bat dağıtım klasörüne koyar). Bayraklar: `--root <klasör>` (çoklu),
 `--allow-write`, `--redact`, `--feedback <dosya>`, `--live`.
 
