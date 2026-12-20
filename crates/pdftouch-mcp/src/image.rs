@@ -1,6 +1,12 @@
 //! Picture output: PNG encoding and the base64 text MCP image content carries.
 
 /// Base64 (RFC 4648, with padding).
+/// How long the base64 text of so many bytes is.
+pub fn base64_len(bytes: usize) -> usize {
+    bytes.div_ceil(3).saturating_mul(4)
+}
+
+/// RFC 4648 base64 with padding.
 pub fn base64(data: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);

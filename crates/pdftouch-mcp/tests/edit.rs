@@ -1585,3 +1585,75 @@ fn ocr_image_writes_the_text_of_an_image_as_one_undo_step() {
     let refused = h.err("ocr_image", with(at(doc, v, 0), json!({"font": "f.ttf"})));
     assert_eq!(refused["code"], "invalid_argument", "{refused}");
 }
+
+/// A 40 x 20 blue JPEG.
+fn small_jpeg() -> Vec<u8> {
+    let rgb: Vec<u8> = (0..40 * 20).flat_map(|_| [0u8, 0, 255]).collect();
+    pdftouch_pdf::encode_jpeg(40, 20, &rgb, 72.0, 90).expect("a JPEG")
+}
+
+#[test]
+fn list_images_and_extract_image_small_and_original() {
+    pdfium!();
+    let mut h = Harness::new("images", false);
+    let doc = h.open("a.pdf", &two_pages());
+    assert_eq!(h.ok("list_images", json!({"doc": doc}))["total"], 0);
+    let png_rect = json!({"left_pt": 110, "bottom_pt": 50, "right_pt": 182, "top_pt": 86});
+    let jpeg_rect = json!({"left_pt": 10, "bottom_pt": 10, "right_pt": 50, "top_pt": 30});
+    h.ok(
+        "add_image",
+        json!({"doc": doc, "page": 1, "data": base64(&small_png()), "rect": png_rect}),
+    );
+    h.ok(
+        "add_image",
+        json!({"doc": doc, "page": 2, "data": base64(&small_jpeg()), "rect": jpeg_rect}),
+    );
+    let list = h.ok("list_images", json!({"doc": doc}));
+    assert_eq!(list["total"], 2, "{list}");
+    let first = &list["images"][0];
+    assert_eq!(first["page"], 1);
+    assert_eq!(
+        (
+            first["pixel_width"].as_i64(),
+            first["pixel_height"].as_i64()
+        ),
+        (Some(4), Some(4))
+    );
+    assert!(first["encoded_bytes"].as_u64().expect("bytes") > 0);
+    assert!((first["bbox_pt"]["left_pt"].as_f64().expect("bbox") - 110.0).abs() < 1.0);
+    let jpeg = list["images"][1].clone();
+    assert_eq!(jpeg["filter"], "DCTDecode", "{jpeg}");
+    // paging
+    let one = h.ok("list_images", json!({"doc": doc, "offset": 1, "limit": 1}));
+    assert_eq!(one["images"][0]["page"], 2);
+    // small: 72 x 36 pt at 100 dpi is about 100 x 50 px
+    let address = |row: &Value| json!({"doc": doc, "page": row["page"], "page_version": row["page_version"], "index": row["index"]});
+    let small = h.call("extract_image", address(first));
+    let meta: Value =
+        serde_json::from_str(small["content"][1]["text"].as_str().expect("meta")).expect("JSON");
+    let width = meta["width_px"].as_u64().expect("width");
+    assert!((95..=106).contains(&width), "{meta}");
+    // original of a JPEG: the stored bytes
+    let original = h.call("extract_image", {
+        let mut a = address(&jpeg);
+        a["original"] = json!(true);
+        a
+    });
+    assert_eq!(
+        original["content"][0]["mimeType"], "image/jpeg",
+        "{original}"
+    );
+    let mut a = address(first);
+    a["original"] = json!(true);
+    let native = h.call("extract_image", a.clone());
+    let meta: Value =
+        serde_json::from_str(native["content"][1]["text"].as_str().expect("meta")).expect("JSON");
+    assert!(meta["width_px"].as_u64().expect("w") <= 16, "{meta}");
+    // refused: original with dpi; not an image; stale
+    a["dpi"] = json!(50);
+    assert_eq!(h.err("extract_image", a)["code"], "invalid_argument");
+    let text = json!({"doc": doc, "page": 1, "page_version": first["page_version"], "index": 0});
+    assert_eq!(h.err("extract_image", text)["code"], "invalid_argument");
+    let stale = json!({"doc": doc, "page": 1, "page_version": 999, "index": first["index"]});
+    assert_eq!(h.err("extract_image", stale)["code"], "stale");
+}

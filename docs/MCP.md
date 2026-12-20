@@ -108,6 +108,8 @@ alone or together with the user in the open PDF Touch+ window.
 | `get_object` | address | full detail |
 | `find_text` | `doc, query, regex?, case?, whole_word?, pages?, offset?, limit?` | `{total, hits[{page, rects[]}]}` |
 | `get_text` | `doc, pages?, from_line?, to_line?, max_chars?` (200000; ≤ 2000000), `with_boxes?` | `{lines[{page, line, text \| text_sha256, cut?, bbox_pt?}], next?, unread_pages?}`: aynı taban çizgisinde art arda gelen metin parçaları bir satır (yorumlayıcı sırası) |
+| `list_images` | `doc, pages?, offset?, limit?` | `{total, images[{page, page_version, index, bbox_pt?, pixel_width, pixel_height, colour_space, bits_per_component, filter, encoded_bytes?, inline?}]}` (veri çekmeden) |
+| `extract_image` | address, `dpi?` (gösterilen boyuta göre, 100), `max_px?, format?, quality?, original?` | PNG/JPEG; `original`: saklı JPEG baytı ya da kendi piksel boyutunda PNG |
 | `render_page` | `doc, page, dpi?` (varsayılan 100) veya `scale?`, `max_px?, format? (png/jpeg), quality?, clip?`, `highlight?[]` | PNG/JPEG + `width_px, height_px, bytes, dpi` |
 | `render_object` | address, `dpi?`/`scale?, max_px?, format?, quality?` | PNG/JPEG |
 | `render_pages` [async] | `doc, pages, dpi?`/`scale?, max_px?, format?, quality?` | job → resim listesi |
@@ -157,7 +159,7 @@ imleci oynamaz). Her girdiden sonra `screenshot` ile sonuç görülebilir.
 
 ---
 
-**Cevap boyutu (M-6):** `list_objects`, `get_object`, `find_text`, `get_text`, `list_form_fields`, `render_page`, `render_object`
+**Cevap boyutu (M-6):** `list_objects`, `get_object`, `find_text`, `get_text`, `list_images`, `extract_image`, `list_form_fields`, `render_page`, `render_object`
 `estimate: true` alır: cevap yerine `{bytes, items}` (resimde `width_px, height_px` da; `bytes` gönderilecek
 haliyle, resimde base64). 4 KB'lık ve daha büyük veri cevapları ayrıca `bytes` alanı taşır.
 

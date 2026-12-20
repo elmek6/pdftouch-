@@ -250,6 +250,48 @@ pub struct Hit {
     pub rects: Vec<RectPt>,
 }
 
+/// One picture of `list_images`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageRow {
+    /// The page, from 1.
+    pub page: usize,
+    /// The page version, for the address.
+    pub page_version: u64,
+    /// The object index on the page.
+    pub index: usize,
+    /// Where it is shown (page space, pt), when PDFium drew the page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bbox_pt: Option<RectPt>,
+    /// Its own width in pixels.
+    pub pixel_width: i64,
+    /// Its own height in pixels.
+    pub pixel_height: i64,
+    /// The colour space family.
+    pub colour_space: String,
+    /// Bits per colour component.
+    pub bits_per_component: i64,
+    /// The compression (`DCTDecode` is JPEG).
+    pub filter: String,
+    /// How many bytes it takes in the file (not for inline images).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encoded_bytes: Option<usize>,
+    /// An inline image (inside the content stream).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub inline: bool,
+}
+
+/// The reply of `list_images`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageList {
+    /// The pictures, by page and object order.
+    pub images: Vec<ImageRow>,
+    /// How many before `offset`/`limit`.
+    pub total: usize,
+    /// Pages whose content could not be read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread_pages: Vec<usize>,
+}
+
 /// One line of `get_text`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TextLine {

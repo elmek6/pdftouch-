@@ -8,6 +8,7 @@
 mod batch;
 mod edit;
 mod files;
+mod images;
 mod text;
 
 pub use text::{DEFAULT_TEXT_CHARS, MAX_TEXT_CHARS};

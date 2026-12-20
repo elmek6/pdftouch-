@@ -24,11 +24,12 @@ pub use args::RunActionArgs;
 pub use args::{
     AddImageArgs, AddLineArgs, AddRectangleArgs, AddTextArgs, Address, AnchorName, BATCH_TOOLS,
     BatchCall, CloseArgs, DEFAULT_WAIT_MS, DeleteObjectArgs, DocArgs, EditTextArgs, ExportArgs,
-    FindArgs, GetTextArgs, ImportPagesArgs, InfoArgs, InsertPagesArgs, JobArgs, KindName,
-    LayoutArgs, ListFormFieldsArgs, ListObjectsArgs, MAX_BATCH_STEPS, MAX_WAIT_MS, MoveArgs,
-    MovePageArgs, NewArgs, ObjectField, OcrImageArgs, OpacityArgs, OpenArgs, PageArgs,
-    PageSetupArgs, PagesArgs, PointPt, RectPt, RenderObjectArgs, RenderPageArgs, RenderPagesArgs,
-    RotateArgs, SaveAsArgs, SetInfoArgs, SizeName, StyleArgs, ToolCall, TryOut, WaitArgs,
+    ExtractImageArgs, FindArgs, GetTextArgs, ImportPagesArgs, InfoArgs, InsertPagesArgs, JobArgs,
+    KindName, LayoutArgs, ListFormFieldsArgs, ListImagesArgs, ListObjectsArgs, MAX_BATCH_STEPS,
+    MAX_WAIT_MS, MoveArgs, MovePageArgs, NewArgs, ObjectField, OcrImageArgs, OpacityArgs, OpenArgs,
+    PageArgs, PageSetupArgs, PagesArgs, PointPt, RectPt, RenderObjectArgs, RenderPageArgs,
+    RenderPagesArgs, RotateArgs, SaveAsArgs, SetInfoArgs, SizeName, StyleArgs, ToolCall, TryOut,
+    WaitArgs,
 };
 pub use feedback::{
     FeedbackArgs, FeedbackKind, FeedbackListArgs, FeedbackListing, FeedbackRecorded, FeedbackRow,
@@ -246,6 +247,10 @@ pub enum Tool {
     FindText,
     /// `get_text(doc, pages?, from_line?, to_line?, max_chars?, with_boxes?)`.
     GetText,
+    /// `list_images(doc, pages?, offset?, limit?)`.
+    ListImages,
+    /// `extract_image(address, dpi?, max_px?, format?, quality?, original?)`.
+    ExtractImage,
     /// `render_page(doc, page, scale?, max_px?)`.
     RenderPage,
     /// `render_object(doc, page, page_version, index, scale?)`.
@@ -342,6 +347,8 @@ impl Tool {
         Tool::GetObject,
         Tool::FindText,
         Tool::GetText,
+        Tool::ListImages,
+        Tool::ExtractImage,
         Tool::RenderPage,
         Tool::RenderObject,
         Tool::RenderPages,
@@ -399,6 +406,8 @@ impl Tool {
             Self::GetObject => "get_object",
             Self::FindText => "find_text",
             Self::GetText => "get_text",
+            Self::ListImages => "list_images",
+            Self::ExtractImage => "extract_image",
             Self::RenderPage => "render_page",
             Self::RenderObject => "render_object",
             Self::RenderPages => "render_pages",
@@ -480,6 +489,12 @@ impl Tool {
             }
             Self::GetText => {
                 "The text of the document (or of pages, from 1) as lines in reading order: {lines[{page, line, text}], next?}. line counts from 1 over the pages asked for; from_line/to_line pick a part. At most max_chars characters (default 200000, at most 2000000); when more follow, next is the from_line of the next call. with_boxes adds bbox_pt to each line. With --redact each line has text_sha256 instead of text."
+            }
+            Self::ListImages => {
+                "List the pictures on pages without their data: {images[{page, page_version, index, bbox_pt?, pixel_width, pixel_height, colour_space, bits_per_component, filter, encoded_bytes?, inline?}], total}. index and page_version address the picture for extract_image. offset/limit page the list."
+            }
+            Self::ExtractImage => {
+                "One picture (address from list_images) drawn as the page shows it, at dpi of its shown size (default 100), small enough to read: format, quality, max_px as in render_page. original:true gives instead the stored JPEG bytes (filter DCTDecode) or, for other pictures, a PNG at the picture's own pixel size; limit_exceeded when that is too big."
             }
             Self::RenderPage => {
                 "Draw a page as an image. format png (default) or jpeg (quality 1-100, default 85). Size: dpi (default 100) or scale (pixels per point), not both; the longest side is at most 4096 px (or max_px): a larger request is scaled down, not refused. clip {x_pt,y_pt,width_pt,height_pt} draws only that part of the page. The text next to the picture gives width_px, height_px, bytes, dpi."
@@ -607,6 +622,8 @@ impl Tool {
                 | Self::GetObject
                 | Self::FindText
                 | Self::GetText
+                | Self::ListImages
+                | Self::ExtractImage
                 | Self::ListFormFields
                 | Self::RenderPage
                 | Self::RenderObject
@@ -1180,6 +1197,30 @@ impl Tool {
                 "required": ["doc", "query"],
                 "additionalProperties": false
             }),
+            Self::ListImages => json!({
+                "type": "object",
+                "properties": {
+                    "doc": doc,
+                    "pages": {"type": "array", "items": {"type": "integer", "minimum": 1}},
+                    "offset": {"type": "integer", "minimum": 0},
+                    "limit": {"type": "integer", "minimum": 0}
+                },
+                "required": ["doc"],
+                "additionalProperties": false
+            }),
+            Self::ExtractImage => json!({
+                "type": "object",
+                "properties": {
+                    "doc": doc, "page": page, "page_version": version, "index": index,
+                    "dpi": {"type": "number", "exclusiveMinimum": 0, "maximum": 2400, "description": "of the shown size; default 100"},
+                    "format": {"type": "string", "enum": ["png", "jpeg"]},
+                    "quality": {"type": "integer", "minimum": 1, "maximum": 100},
+                    "max_px": {"type": "integer", "minimum": 1, "maximum": MAX_RENDER_PX},
+                    "original": {"type": "boolean", "description": "the stored JPEG, or the picture at its own pixel size"}
+                },
+                "required": ["doc", "page", "page_version", "index"],
+                "additionalProperties": false
+            }),
             Self::GetText => json!({
                 "type": "object",
                 "properties": {
@@ -1525,6 +1566,8 @@ impl Server {
             ToolCall::GetObject(address) => self.session.get_object(address),
             ToolCall::FindText(args) => self.session.find_text(args),
             ToolCall::GetText(args) => self.session.get_text(args),
+            ToolCall::ListImages(args) => self.session.list_images(args),
+            ToolCall::ExtractImage(args) => self.session.extract_image(args),
             ToolCall::RenderPage(args) => self.session.render_page(args),
             ToolCall::RenderObject(args) => self.session.render_object(args),
             ToolCall::EditText(args) => self.session.edit_text(args),
@@ -1768,7 +1811,7 @@ fn estimate_of(output: &ToolOutput) -> Value {
         ToolOutput::Text(text) => json!({"bytes": text.len(), "items": 1}),
         ToolOutput::Data(data) => json!({"bytes": data.to_string().len(), "items": items(data)}),
         ToolOutput::Image { png, meta } => {
-            let mut answer = json!({"bytes": base64_len(png.len()), "items": 1});
+            let mut answer = json!({"bytes": image::base64_len(png.len()), "items": 1});
             for key in ["width_px", "height_px"] {
                 if let (Some(value), Some(fields)) = (meta.get(key), answer.as_object_mut()) {
                     fields.insert(key.to_owned(), value.clone());
@@ -1780,15 +1823,11 @@ fn estimate_of(output: &ToolOutput) -> Value {
             let bytes = pictures
                 .iter()
                 .fold(data.to_string().len(), |sum, (png, _)| {
-                    sum.saturating_add(base64_len(png.len()))
+                    sum.saturating_add(image::base64_len(png.len()))
                 });
             json!({"bytes": bytes, "items": pictures.len()})
         }
     }
-}
-
-fn base64_len(bytes: usize) -> usize {
-    bytes.div_ceil(3).saturating_mul(4)
 }
 
 /// A reply this big also says its size in a `bytes` field.

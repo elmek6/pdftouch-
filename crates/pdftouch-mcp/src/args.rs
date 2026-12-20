@@ -291,6 +291,64 @@ pub struct Address {
     pub index: u64,
 }
 
+/// Arguments of `list_images`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListImagesArgs {
+    /// The document id.
+    pub doc: u64,
+    /// Only these pages (counted from 1); all when absent.
+    #[serde(default)]
+    pub pages: Option<Vec<u64>>,
+    /// Skip this many items.
+    #[serde(default)]
+    pub offset: Option<u64>,
+    /// At most this many items.
+    #[serde(default)]
+    pub limit: Option<u64>,
+}
+
+/// Arguments of `extract_image`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExtractImageArgs {
+    /// The document id.
+    pub doc: u64,
+    /// Page, counted from 1.
+    pub page: u64,
+    /// The page version from `list_images`.
+    pub page_version: u64,
+    /// The object index on the page.
+    pub index: u64,
+    /// Longest side in pixels at most.
+    #[serde(default)]
+    pub max_px: Option<u64>,
+    /// Dots per inch of the shown size (100 when absent).
+    #[serde(default)]
+    pub dpi: Option<f64>,
+    /// `png` (default) or `jpeg`.
+    #[serde(default)]
+    pub format: Option<PictureFormat>,
+    /// JPEG quality, 1 to 100.
+    #[serde(default)]
+    pub quality: Option<u64>,
+    /// The stored JPEG itself, or the picture at its own pixel size.
+    #[serde(default)]
+    pub original: bool,
+}
+
+impl ExtractImageArgs {
+    /// The address of the object.
+    pub fn address(&self) -> Address {
+        Address {
+            doc: self.doc,
+            page: self.page,
+            page_version: self.page_version,
+            index: self.index,
+        }
+    }
+}
+
 /// Arguments of `get_text`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1120,6 +1178,10 @@ pub enum ToolCall {
     FindText(FindArgs),
     /// `get_text`.
     GetText(GetTextArgs),
+    /// `list_images`.
+    ListImages(ListImagesArgs),
+    /// `extract_image`.
+    ExtractImage(ExtractImageArgs),
     /// `render_page`.
     RenderPage(RenderPageArgs),
     /// `render_object`.
@@ -1233,6 +1295,8 @@ impl ToolCall {
             Tool::GetObject => ToolCall::GetObject(args(tool, arguments)?),
             Tool::FindText => ToolCall::FindText(args(tool, arguments)?),
             Tool::GetText => ToolCall::GetText(args(tool, arguments)?),
+            Tool::ListImages => ToolCall::ListImages(args(tool, arguments)?),
+            Tool::ExtractImage => ToolCall::ExtractImage(args(tool, arguments)?),
             Tool::RenderPage => ToolCall::RenderPage(args(tool, arguments)?),
             Tool::RenderObject => ToolCall::RenderObject(args(tool, arguments)?),
             Tool::EditText => ToolCall::EditText(args(tool, arguments)?),

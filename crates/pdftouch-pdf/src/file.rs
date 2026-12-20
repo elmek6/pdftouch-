@@ -216,6 +216,34 @@ impl PdfFile {
             .ok_or(FileError::NoSuchPage(page))
     }
 
+    /// Runs `read` on the stream of an XObject of a page, found by its resource name.
+    fn with_xobject<T>(
+        &self,
+        page: usize,
+        name: &str,
+        read: impl FnOnce(&lopdf::Stream) -> T,
+    ) -> Option<T> {
+        let page_id = self.page_id(page).ok()?;
+        let file = self.file.borrow();
+        let resources = crate::page::inherited_resources(&file, page_id)?;
+        let bucket = resources.get(b"XObject").ok()?;
+        let bucket = crate::convert::resolved(&*file, bucket)?.as_dict().ok()?;
+        let entry = bucket.get(name.as_bytes()).ok()?;
+        let stream = crate::convert::resolved(&*file, entry)?.as_stream().ok()?;
+        Some(read(stream))
+    }
+
+    /// The still-encoded bytes of an XObject's stream (an image: a JPEG file when its filter is
+    /// `DCTDecode` alone).
+    pub fn xobject_bytes(&self, page: usize, name: &str) -> Option<Vec<u8>> {
+        self.with_xobject(page, name, |stream| stream.content.clone())
+    }
+
+    /// How many encoded bytes an XObject's stream has, without copying them.
+    pub fn xobject_len(&self, page: usize, name: &str) -> Option<usize> {
+        self.with_xobject(page, name, |stream| stream.content.len())
+    }
+
     /// A surface over one page, which is what the core's traits are implemented on.
     pub fn surface(&self, page: usize) -> Result<PageSurface> {
         Ok(PageSurface::new(

@@ -35,7 +35,7 @@ Hiçbir araç belge metnini düz/satır satır, hiçbiri gömülü görüntüyü
 - Cevapta `width_px, height_px, bytes, dpi` (metin) bulunsun; model resmi açmadan boyutu bilsin.
 - Sınır: `limit_exceeded` (8 MB) korunur; aşılırsa hata ipucu "lower dpi or use jpeg" desin.
 
-### M-2 · Gömülü görüntüler: listele ve küçülterek ver · orta
+### M-2 · Gömülü görüntüler: listele ve küçülterek ver · **BİTTİ** (küçültme PDFium `render_object` ile: maske/dönüş/renk uzayı sayfadaki gibi, kod çözme tavanı 4096 px; `original` JPEG'de saklı baytı, diğerlerinde kendi piksel boyutunda PNG verir; satır içi görüntüde `encoded_bytes` yok)
 - `list_images`: `{index, page, bbox_pt, pixel_width, pixel_height, colour_space, filter, encoded_bytes}`
   (örn. 15 MB'lık görüntü burada **veri çekmeden** görünür).
 - `extract_image` (`doc, page, page_version, index, max_px?, dpi?, format?, quality?`): yerleşim boyutuna göre
