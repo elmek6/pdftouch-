@@ -46,8 +46,39 @@ pub fn pipe_name(way: PipeWay) -> String {
     format!(r"\\.\pipe\pdftouch-{short}-{end}")
 }
 
+/// Why the bridge has no connection to the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoWindow {
+    /// No window listens (it is not open).
+    NotOpen,
+    /// A window listens, but another bridge holds its pipe (one bridge at a time).
+    Taken,
+}
+
+/// Windows error "all pipe instances are busy": the window is there, another bridge is on it.
+const ERROR_PIPE_BUSY: i32 = 231;
+
+/// Opens the pipe the requests go into; tells a missing window from a taken pipe.
+fn open_to_window() -> Result<File, NoWindow> {
+    OpenOptions::new()
+        .write(true)
+        .open(pipe_name(PipeWay::ToWindow))
+        .map_err(|error| {
+            if error.raw_os_error() == Some(ERROR_PIPE_BUSY) {
+                NoWindow::Taken
+            } else {
+                NoWindow::NotOpen
+            }
+        })
+}
+
 /// The answer of the bridge itself while no window listens.
 pub fn offline_reply(server: &mut Server, line: &str) -> Option<String> {
+    offline_reply_why(server, line, NoWindow::NotOpen)
+}
+
+/// [`offline_reply`] with the reason: a taken pipe gets its own message.
+pub fn offline_reply_why(server: &mut Server, line: &str, why: NoWindow) -> Option<String> {
     let value: Value = serde_json::from_str(line.trim().trim_start_matches('\u{feff}')).ok()?;
     let is_call = value.get("method").and_then(Value::as_str) == Some("tools/call");
     let name = value
@@ -57,11 +88,18 @@ pub fn offline_reply(server: &mut Server, line: &str) -> Option<String> {
     let own = [Tool::Help.name(), Tool::Status.name()];
     if is_call && !own.contains(&name) {
         let id = value.get("id").cloned()?;
-        let error = ToolError::new(
-            ErrorCode::Unavailable,
-            "the PDF Touch+ window is not open",
-            "open PDF Touch+ (the window), then call again",
-        )
+        let error = match why {
+            NoWindow::NotOpen => ToolError::new(
+                ErrorCode::Unavailable,
+                "the PDF Touch+ window is not open",
+                "open PDF Touch+ (the window), then call again",
+            ),
+            NoWindow::Taken => ToolError::new(
+                ErrorCode::Unavailable,
+                "the PDF Touch+ window is connected to another bridge (stdio --live or --http --live)",
+                "close the other bridge (only one can use the window at a time), then call again",
+            ),
+        }
         .retryable();
         return Some(result_reply(id, tool_result(Err(error))));
     }
@@ -76,12 +114,9 @@ struct Link {
     reader: std::thread::JoinHandle<()>,
 }
 
-fn connect(out: &Arc<Mutex<std::io::Stdout>>) -> Option<Link> {
-    let to_window = OpenOptions::new()
-        .write(true)
-        .open(pipe_name(PipeWay::ToWindow))
-        .ok()?;
-    let from_window = File::open(pipe_name(PipeWay::FromWindow)).ok()?;
+fn connect(out: &Arc<Mutex<std::io::Stdout>>) -> Result<Link, NoWindow> {
+    let to_window = open_to_window()?;
+    let from_window = File::open(pipe_name(PipeWay::FromWindow)).map_err(|_| NoWindow::NotOpen)?;
     let alive = Arc::new(AtomicBool::new(true));
     let (flag, out) = (Arc::clone(&alive), Arc::clone(out));
     let reader = std::thread::spawn(move || {
@@ -94,7 +129,7 @@ fn connect(out: &Arc<Mutex<std::io::Stdout>>) -> Option<Link> {
         }
         flag.store(false, Ordering::SeqCst);
     });
-    Some(Link {
+    Ok(Link {
         to_window,
         alive,
         reader,
@@ -106,6 +141,7 @@ pub fn run_bridge() {
     let out = Arc::new(Mutex::new(std::io::stdout()));
     let mut offline = Server::new();
     let mut link: Option<Link> = None;
+    let mut why = NoWindow::NotOpen;
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
         if line.trim().is_empty() {
@@ -115,7 +151,13 @@ pub fn run_bridge() {
             .as_ref()
             .is_none_or(|link| !link.alive.load(Ordering::SeqCst))
         {
-            link = connect(&out);
+            match connect(&out) {
+                Ok(new) => link = Some(new),
+                Err(reason) => {
+                    link = None;
+                    why = reason;
+                }
+            }
         }
         if let Some(open) = &mut link {
             if writeln!(open.to_window, "{line}").is_ok() && open.to_window.flush().is_ok() {
@@ -123,7 +165,7 @@ pub fn run_bridge() {
             }
             link = None;
         }
-        if let Some(reply) = offline_reply(&mut offline, &line) {
+        if let Some(reply) = offline_reply_why(&mut offline, &line, why) {
             let Ok(mut out) = out.lock() else { break };
             if writeln!(out, "{reply}").is_err() || out.flush().is_err() {
                 break;
@@ -151,12 +193,9 @@ struct ReplyLink {
     replies: std::sync::mpsc::Receiver<String>,
 }
 
-fn connect_for_replies() -> Option<ReplyLink> {
-    let to_window = OpenOptions::new()
-        .write(true)
-        .open(pipe_name(PipeWay::ToWindow))
-        .ok()?;
-    let from_window = File::open(pipe_name(PipeWay::FromWindow)).ok()?;
+fn connect_for_replies() -> Result<ReplyLink, NoWindow> {
+    let to_window = open_to_window()?;
+    let from_window = File::open(pipe_name(PipeWay::FromWindow)).map_err(|_| NoWindow::NotOpen)?;
     let (send, replies) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         for line in BufReader::new(from_window).lines() {
@@ -166,7 +205,7 @@ fn connect_for_replies() -> Option<ReplyLink> {
             }
         }
     });
-    Some(ReplyLink { to_window, replies })
+    Ok(ReplyLink { to_window, replies })
 }
 
 /// The window as the backend of the HTTP gate: each request goes down the pipe and its reply
@@ -175,6 +214,7 @@ fn connect_for_replies() -> Option<ReplyLink> {
 pub struct WindowBackend {
     link: Option<ReplyLink>,
     offline: Server,
+    why: Option<NoWindow>,
 }
 
 impl crate::http::Backend for WindowBackend {
@@ -185,7 +225,13 @@ impl crate::http::Backend for WindowBackend {
         };
         let id = value.get("id").cloned();
         if self.link.is_none() {
-            self.link = connect_for_replies();
+            match connect_for_replies() {
+                Ok(new) => {
+                    self.link = Some(new);
+                    self.why = None;
+                }
+                Err(reason) => self.why = Some(reason),
+            }
         }
         if let Some(link) = &mut self.link {
             if writeln!(link.to_window, "{line}").is_ok() && link.to_window.flush().is_ok() {
@@ -219,6 +265,25 @@ impl crate::http::Backend for WindowBackend {
             }
             self.link = None;
         }
-        offline_reply(&mut self.offline, line)
+        offline_reply_why(
+            &mut self.offline,
+            line,
+            self.why.unwrap_or(NoWindow::NotOpen),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn taken_pipe_has_its_own_message() {
+        let call = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_objects","arguments":{}}}"#;
+        let mut server = Server::new();
+        let taken = offline_reply_why(&mut server, call, NoWindow::Taken).unwrap_or_default();
+        assert!(taken.contains("another bridge"), "{taken}");
+        let closed = offline_reply(&mut server, call).unwrap_or_default();
+        assert!(closed.contains("not open"), "{closed}");
     }
 }

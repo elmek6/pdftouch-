@@ -297,8 +297,10 @@ erişemez; bunun için aynı JSON-RPC düz HTTP ile, **yalnızca `127.0.0.1`**'d
   `OPTIONS` ön uçuşu izinli kaynağa 204 (Chrome'un `Private-Network` isteği dahil). Bildirim 202, cevap 200 `application/json`.
 - **Sınırlar:** başlık 16 KB (431), gövde 12 MB (413), `Content-Length` şart (411), okuma 10 sn (408), GET 405.
   Pencere 300 sn içinde cevap vermezse `busy`. Pencere yoksa köprünün kendi cevapları (`unavailable`).
-- Not: köprü boruyu tek bağlantıyla kullanır; aynı anda bir stdio `--live` köprüsü de bağlıysa ikisinden biri
-  boruya bağlanamayabilir (o zaman `unavailable`).
+- Not: köprü boruyu tek bağlantıyla kullanır; aynı anda bir stdio `--live` köprüsü de bağlıysa ikincisi
+  boruya bağlanamaz: o zaman araç çağrıları `unavailable` döner ve mesaj "pencere başka bir köprüye bağlı"
+  der (pencere hiç açık değilse mesaj "pencere açık değil"). Boru, pencereyle (ayrı süreç) konuşmanın yoludur;
+  pencerenin kendisinin HTTP dinlemesi büyük plandadır (`docs/DURUM.md > Sıradaki adımlar`).
 
 `pdfium.dll` exe'nin yanında olmalı (Derle.bat dağıtım klasörüne koyar). Bayraklar: `--root <klasör>` (çoklu),
 `--allow-write`, `--redact`, `--feedback <dosya>`, `--live`, `--http <port>`, `--token-file <dosya>`, `--allow-origin <kaynak>` (çoklu).

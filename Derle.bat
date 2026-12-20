@@ -119,6 +119,8 @@ set "DIST=%~dp0target\dist\PDFTouch"
 if exist "%DIST%" rmdir /S /Q "%DIST%"
 mkdir "%DIST%" >nul 2>&1
 copy /Y "%EXE%" "%DIST%\pdftouch.exe" >nul
+rem MCP sunucusu da dagitimda (Claude Code / tarayici ajani buna baglanir).
+if exist "%~dp0target\release\pdftouch-mcp.exe" copy /Y "%~dp0target\release\pdftouch-mcp.exe" "%DIST%\pdftouch-mcp.exe" >nul
 if exist "%~dp0target\release\pdfium.dll" copy /Y "%~dp0target\release\pdfium.dll" "%DIST%\pdfium.dll" >nul
 if exist "%~dp0vendor\BUILD_LICENSES" xcopy /E /I /Q /Y "%~dp0vendor\BUILD_LICENSES" "%DIST%\LICENSES" >nul
 if exist "%~dp0assets\icons\LICENSE.txt" copy /Y "%~dp0assets\icons\LICENSE.txt" "%DIST%\LICENSES\icons-LICENSE.txt" >nul

@@ -27,19 +27,19 @@ Sürüm 0.1.11. Son `Derle.bat --qe --hizli`: temiz, 378 sn, 882 test (2026-12-2
    `%LOCALAPPDATA%\PDFTouch\mcp-http-token.txt`; `POST http://127.0.0.1:8765/mcp`, başlık `X-Token`.
    Eklenti istekleri `chrome-extension://…` kaynağından geliyorsa o da `--allow-origin` ile eklenmeli
    (gerçek Origin değeri denemede görülüp MCP.md'ye yazılmalı).
-2. **Boru çakışması:** `--http --live` ile stdio `--live` köprüsü aynı anda çalışırsa biri boruya bağlanamayabilir
+2. **[YAPILDI 0.1.12: açık hata mesajı; çok istemcili pencere büyük planda]** **Boru çakışması:** `--http --live` ile stdio `--live` köprüsü aynı anda çalışırsa biri boruya bağlanamayabilir
    (`unavailable`). İstenirse pencere tarafında çok örnekli boru ya da açık hata mesajı.
-3. **Dağıtılan exe'ler eski:** `target\release\pdftouch-mcp.exe` (2026-12-09) ve `target\dist\PDFTouch\pdftouch.exe`
+3. **[YAPILDI 0.1.12: Derle.bat dağıtıma pdftouch-mcp.exe ekler; tam derleme kullanıcı kararıyla (3)]** **Dağıtılan exe'ler eski:** `target\release\pdftouch-mcp.exe` (2026-12-09) ve `target\dist\PDFTouch\pdftouch.exe`
    (2026-12-10). Yeni araçlar için tam derleme (Derle seçenek 3) gerekir; kullanıcıya hangi seçenek sorulur.
    Tam derleme de `pdftouch-mcp.exe`'yi dağıtım klasörüne kopyalamıyor (istenirse eklenir).
 4. **Elle denenecekler (kullanıcı, pencerede):** kaydedilmemiş belgeyle kapatma düğmesi Unsaved soruyor mu;
    pencere kapanınca `pdftouch.exe` süreci bitiyor mu (ajan WM_CLOSE ile boş pencereyi kapattı, süreç bitti;
    düğme + kaydedilmemiş belge denenmedi). Ayrıca `MCP.md` bölüm 9'daki işaretsiz maddeler.
-5. `get_text` satır gruplaması basit (aynı taban çizgisinde art arda gelen parçalar); çok sütunlu sayfada sütunlar
+5. **[Büyük plana yazıldı, çalışır haliyle kaldı]** `get_text` satır gruplaması basit (aynı taban çizgisinde art arda gelen parçalar); çok sütunlu sayfada sütunlar
    karışabilir. Gerçek belgede bakılmadı.
-6. `extract_image` küçültmesi PDFium `render_object` ile (görüntü sayfadaki gibi, kırpılmış kutu biraz geniş);
+6. **[Büyük plana yazıldı]** `extract_image` küçültmesi PDFium `render_object` ile (görüntü sayfadaki gibi, kırpılmış kutu biraz geniş);
    satır içi görüntülerde `encoded_bytes` yok.
-7. iced dönemi eksikleri (DURUM > Sıradaki adımlar): `livewindow.rs` ve `screens.rs` iced `headless.rs` ile yeniden yazılacak.
+7. **[Büyük plana yazıldı]** iced dönemi eksikleri (DURUM > Sıradaki adımlar): `livewindow.rs` ve `screens.rs` iced `headless.rs` ile yeniden yazılacak.
 
 ## Kurallar (hatırlatma)
 Ajan açma yok, tek oturum. Ara adımda yalnızca `cargo clippy -p pdftouch-mcp --all-targets -- -D warnings` ve
