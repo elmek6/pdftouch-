@@ -280,8 +280,28 @@ claude mcp add pdftouch -- "<proje>\target\release\pdftouch-mcp.exe" --root "<pd
 claude mcp add pdftouch-live -- "<proje>\target\release\pdftouch-mcp.exe" --live --feedback "<proje>\docs\mcp-todo.md"
 ```
 `--hizli` kipinde güncel sunucu `target\debug\pdftouch-mcp.exe`, `--ltosuz`'da `target\ltosuz\`, tam derlemede `target\release\`dır; eski bir exe yeni araçları göstermez (M-8): `help` ilk satırda sürümü ve araç sayısını söyler.
+**HTTP kapısı (M-7, `--http <port>`):** tarayıcıdaki bir ajan (Chrome eklentisi) süreç başlatamaz, boruya
+erişemez; bunun için aynı JSON-RPC düz HTTP ile, **yalnızca `127.0.0.1`**'de, sırayla tek istek / tek cevap.
+```
+# Canlı pencereye köprü (önerilen): istek boruyla pencereye gider
+"<proje>\target\release\pdftouch-mcp.exe" --live --http 8765 --allow-origin https://claude.ai
+# Başsız: kendi belgeleri, --root / --allow-write kuralları aynı
+"<proje>\target\release\pdftouch-mcp.exe" --root "<pdf klasörü>" --http 8765
+```
+- **Belirteç:** her başlangıçta yeni (32 rastgele bayt, `getrandom`, 64 hex), dosyaya yazılır:
+  varsayılan `%LOCALAPPDATA%\PDFTouch\mcp-http-token.txt` (`--token-file <dosya>` ile değişir). Yol stderr'e
+  yazılır, belirtecin kendisi hiçbir loga yazılmaz. Kullanıcı dosyadaki belirteci ajanın sohbetine yapıştırır.
+- **Her istek:** `POST /mcp` (ya da `/`), gövde tek JSON-RPC mesajı, başlık `X-Token: <belirteç>` (yoksa/yanlışsa 403).
+  `Host` `127.0.0.1:<port>` ya da `localhost:<port>` olmalı (DNS rebinding → 403). `Origin` varsa
+  `--allow-origin` listesinde olmalı (yoksa 403); cevapta yalnızca o kaynak döner (`Access-Control-Allow-Origin: *` **yok**).
+  `OPTIONS` ön uçuşu izinli kaynağa 204 (Chrome'un `Private-Network` isteği dahil). Bildirim 202, cevap 200 `application/json`.
+- **Sınırlar:** başlık 16 KB (431), gövde 12 MB (413), `Content-Length` şart (411), okuma 10 sn (408), GET 405.
+  Pencere 300 sn içinde cevap vermezse `busy`. Pencere yoksa köprünün kendi cevapları (`unavailable`).
+- Not: köprü boruyu tek bağlantıyla kullanır; aynı anda bir stdio `--live` köprüsü de bağlıysa ikisinden biri
+  boruya bağlanamayabilir (o zaman `unavailable`).
+
 `pdfium.dll` exe'nin yanında olmalı (Derle.bat dağıtım klasörüne koyar). Bayraklar: `--root <klasör>` (çoklu),
-`--allow-write`, `--redact`, `--feedback <dosya>`, `--live`.
+`--allow-write`, `--redact`, `--feedback <dosya>`, `--live`, `--http <port>`, `--token-file <dosya>`, `--allow-origin <kaynak>` (çoklu).
 
 ## 9. Elle denenecekler (pencerede; testlerde geçti, gerçek pencerede denenmedi)
 

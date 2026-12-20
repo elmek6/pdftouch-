@@ -140,3 +140,85 @@ pub fn run_bridge() {
         let _ = reader.join();
     }
 }
+
+/// How long the HTTP gate waits for the window's reply (a `wait` takes up to a minute, a
+/// question to the user longer).
+pub const WINDOW_REPLY_WAIT: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// A connection whose replies come back to the caller, matched by id (the HTTP gate).
+struct ReplyLink {
+    to_window: File,
+    replies: std::sync::mpsc::Receiver<String>,
+}
+
+fn connect_for_replies() -> Option<ReplyLink> {
+    let to_window = OpenOptions::new()
+        .write(true)
+        .open(pipe_name(PipeWay::ToWindow))
+        .ok()?;
+    let from_window = File::open(pipe_name(PipeWay::FromWindow)).ok()?;
+    let (send, replies) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(from_window).lines() {
+            let Ok(line) = line else { break };
+            if send.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    Some(ReplyLink { to_window, replies })
+}
+
+/// The window as the backend of the HTTP gate: each request goes down the pipe and its reply
+/// (the line with the same id) comes back; while no window listens, the bridge's own answers.
+#[derive(Default)]
+pub struct WindowBackend {
+    link: Option<ReplyLink>,
+    offline: Server,
+}
+
+impl crate::http::Backend for WindowBackend {
+    fn exchange(&mut self, line: &str) -> Option<String> {
+        let Ok(value) = serde_json::from_str::<Value>(line.trim().trim_start_matches('\u{feff}'))
+        else {
+            return handle_line(&mut self.offline, line);
+        };
+        let id = value.get("id").cloned();
+        if self.link.is_none() {
+            self.link = connect_for_replies();
+        }
+        if let Some(link) = &mut self.link {
+            if writeln!(link.to_window, "{line}").is_ok() && link.to_window.flush().is_ok() {
+                let id = id?;
+                let deadline = std::time::Instant::now() + WINDOW_REPLY_WAIT;
+                loop {
+                    let left = deadline.saturating_duration_since(std::time::Instant::now());
+                    match link.replies.recv_timeout(left) {
+                        Ok(reply) => {
+                            let same = serde_json::from_str::<Value>(&reply)
+                                .ok()
+                                .and_then(|reply| reply.get("id").cloned())
+                                == Some(id.clone());
+                            if same {
+                                return Some(reply);
+                            }
+                            // a late reply to an earlier request that timed out: dropped
+                        }
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                            let error = ToolError::new(
+                                ErrorCode::Busy,
+                                "the PDF Touch+ window did not answer in time",
+                                "call status, then try again",
+                            )
+                            .retryable();
+                            return Some(result_reply(id, tool_result(Err(error))));
+                        }
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    }
+                }
+            }
+            self.link = None;
+        }
+        offline_reply(&mut self.offline, line)
+    }
+}

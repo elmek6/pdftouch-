@@ -75,7 +75,7 @@ dosya yazma yolu yoktur. Çözüm:
 - Büyük cevap veren araçlara `estimate: true`: işi yapmadan yaklaşık bayt ve kalem sayısı döndür.
   Model, çekmeden önce karar verebilsin. Ayrıca her büyük cevapta `bytes` alanı.
 
-### M-7 · HTTP kapısı (`--http`) · orta · **önce kullanıcı kararı**
+### M-7 · HTTP kapısı (`--http`) · **BİTTİ** (kararlar: `getrandom` yalnızca `pdftouch-mcp`'de; belirteç `%LOCALAPPDATA%\PDFTouch\mcp-http-token.txt`'ye, yol stderr'e; belirteç zorunlu + `--allow-origin` listesi; `--live` ile pencereye, onsuz kendi sunucusuna; ayrıntı `MCP.md` bölüm 8)
 Bugünkü durum: tarayıcıdaki bir ajan pipe'a erişemez; geçici bir PowerShell köprüsüyle HTTPS sayfadan
 `fetch` denendi ve çalıştı (belirteçsiz istek 403). Kalıcı sürüm:
 - `pdftouch-mcp --http <port>`: `std::net::TcpListener`, **yalnızca 127.0.0.1**, tek istek tek cevap, mevcut

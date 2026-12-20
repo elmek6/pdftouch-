@@ -8,6 +8,7 @@
 
 mod args;
 mod feedback;
+pub mod http;
 mod image;
 mod jobs;
 pub mod live;

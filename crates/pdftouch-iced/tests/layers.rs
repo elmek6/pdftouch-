@@ -82,6 +82,7 @@ const OWNED: &[(&str, &str)] = &[
     ("serde", "pdftouch-mcp"),
     ("serde_json", "pdftouch-mcp"),
     ("sha2", "pdftouch-mcp"),
+    ("getrandom", "pdftouch-mcp"),
     ("windows", "pdftouch-ocr"),
 ];
 
