@@ -43,7 +43,7 @@ Hiçbir araç belge metnini düz/satır satır, hiçbiri gömülü görüntüyü
   sınırı içinde verir.
 - Sınırlar ve bozuk görüntü: kod çözme boyutu tavanı (piksel sayısı), hata `pdf_error`, panik yok.
 
-### M-3 · Düz metin: `get_text` · orta
+### M-3 · Düz metin: `get_text` · **BİTTİ** (satır numarası istenen sayfalar boyunca sayılır, `next` = sonraki `from_line`; varsayılan 200 bin, en çok 2 milyon karakter; `estimate` de alır)
 - `get_text` (`doc, pages?, from_line?, to_line?, max_chars?`): okuma sırasıyla **satırlara gruplanmış** metin;
   her satırda `page, line, text` ve istenirse `bbox_pt` (`with_boxes`).
 - Büyük belge: `max_chars` aşılırsa kesilir, cevapta `next` (devam imleci) bulunur; tek çağrıda 8 MB'ı geçmez.

@@ -24,11 +24,11 @@ pub use args::RunActionArgs;
 pub use args::{
     AddImageArgs, AddLineArgs, AddRectangleArgs, AddTextArgs, Address, AnchorName, BATCH_TOOLS,
     BatchCall, CloseArgs, DEFAULT_WAIT_MS, DeleteObjectArgs, DocArgs, EditTextArgs, ExportArgs,
-    FindArgs, ImportPagesArgs, InfoArgs, InsertPagesArgs, JobArgs, KindName, LayoutArgs,
-    ListFormFieldsArgs, ListObjectsArgs, MAX_BATCH_STEPS, MAX_WAIT_MS, MoveArgs, MovePageArgs,
-    NewArgs, ObjectField, OcrImageArgs, OpacityArgs, OpenArgs, PageArgs, PageSetupArgs, PagesArgs,
-    PointPt, RectPt, RenderObjectArgs, RenderPageArgs, RenderPagesArgs, RotateArgs, SaveAsArgs,
-    SetInfoArgs, SizeName, StyleArgs, ToolCall, TryOut, WaitArgs,
+    FindArgs, GetTextArgs, ImportPagesArgs, InfoArgs, InsertPagesArgs, JobArgs, KindName,
+    LayoutArgs, ListFormFieldsArgs, ListObjectsArgs, MAX_BATCH_STEPS, MAX_WAIT_MS, MoveArgs,
+    MovePageArgs, NewArgs, ObjectField, OcrImageArgs, OpacityArgs, OpenArgs, PageArgs,
+    PageSetupArgs, PagesArgs, PointPt, RectPt, RenderObjectArgs, RenderPageArgs, RenderPagesArgs,
+    RotateArgs, SaveAsArgs, SetInfoArgs, SizeName, StyleArgs, ToolCall, TryOut, WaitArgs,
 };
 pub use feedback::{
     FeedbackArgs, FeedbackKind, FeedbackListArgs, FeedbackListing, FeedbackRecorded, FeedbackRow,
@@ -40,8 +40,8 @@ pub use jobs::{
 };
 pub use out::*;
 pub use session::{
-    Config, MAX_FILE_BYTES, MAX_HITS_TOTAL, MAX_NEW_PAGES, MAX_RENDER_PX, MAX_REPLY_BYTES, Session,
-    fit_scale, page_index, page_number, wire_version,
+    Config, DEFAULT_TEXT_CHARS, MAX_FILE_BYTES, MAX_HITS_TOTAL, MAX_NEW_PAGES, MAX_RENDER_PX,
+    MAX_REPLY_BYTES, MAX_TEXT_CHARS, Session, fit_scale, page_index, page_number, wire_version,
 };
 pub use store::{DocStore, OwnedDocs};
 pub use window::{
@@ -244,6 +244,8 @@ pub enum Tool {
     GetObject,
     /// `find_text(doc, query, ...)`.
     FindText,
+    /// `get_text(doc, pages?, from_line?, to_line?, max_chars?, with_boxes?)`.
+    GetText,
     /// `render_page(doc, page, scale?, max_px?)`.
     RenderPage,
     /// `render_object(doc, page, page_version, index, scale?)`.
@@ -339,6 +341,7 @@ impl Tool {
         Tool::ListObjects,
         Tool::GetObject,
         Tool::FindText,
+        Tool::GetText,
         Tool::RenderPage,
         Tool::RenderObject,
         Tool::RenderPages,
@@ -395,6 +398,7 @@ impl Tool {
             Self::ListObjects => "list_objects",
             Self::GetObject => "get_object",
             Self::FindText => "find_text",
+            Self::GetText => "get_text",
             Self::RenderPage => "render_page",
             Self::RenderObject => "render_object",
             Self::RenderPages => "render_pages",
@@ -473,6 +477,9 @@ impl Tool {
             }
             Self::FindText => {
                 "Find text on all pages or on pages (from 1). Returns hits {page, rects[]} in page space (pt). regex, case and whole_word change how query is read. offset/limit page the hits; total is the count before them."
+            }
+            Self::GetText => {
+                "The text of the document (or of pages, from 1) as lines in reading order: {lines[{page, line, text}], next?}. line counts from 1 over the pages asked for; from_line/to_line pick a part. At most max_chars characters (default 200000, at most 2000000); when more follow, next is the from_line of the next call. with_boxes adds bbox_pt to each line. With --redact each line has text_sha256 instead of text."
             }
             Self::RenderPage => {
                 "Draw a page as an image. format png (default) or jpeg (quality 1-100, default 85). Size: dpi (default 100) or scale (pixels per point), not both; the longest side is at most 4096 px (or max_px): a larger request is scaled down, not refused. clip {x_pt,y_pt,width_pt,height_pt} draws only that part of the page. The text next to the picture gives width_px, height_px, bytes, dpi."
@@ -599,6 +606,7 @@ impl Tool {
             Self::ListObjects
                 | Self::GetObject
                 | Self::FindText
+                | Self::GetText
                 | Self::ListFormFields
                 | Self::RenderPage
                 | Self::RenderObject
@@ -1172,6 +1180,19 @@ impl Tool {
                 "required": ["doc", "query"],
                 "additionalProperties": false
             }),
+            Self::GetText => json!({
+                "type": "object",
+                "properties": {
+                    "doc": doc,
+                    "pages": {"type": "array", "items": {"type": "integer", "minimum": 1}},
+                    "from_line": {"type": "integer", "minimum": 1},
+                    "to_line": {"type": "integer", "minimum": 1},
+                    "max_chars": {"type": "integer", "minimum": 1, "maximum": 2000000},
+                    "with_boxes": {"type": "boolean"}
+                },
+                "required": ["doc"],
+                "additionalProperties": false
+            }),
             Self::RenderPage => json!({
                 "type": "object",
                 "properties": {
@@ -1503,6 +1524,7 @@ impl Server {
             ToolCall::ListObjects(args) => self.session.list_objects(args),
             ToolCall::GetObject(address) => self.session.get_object(address),
             ToolCall::FindText(args) => self.session.find_text(args),
+            ToolCall::GetText(args) => self.session.get_text(args),
             ToolCall::RenderPage(args) => self.session.render_page(args),
             ToolCall::RenderObject(args) => self.session.render_object(args),
             ToolCall::EditText(args) => self.session.edit_text(args),

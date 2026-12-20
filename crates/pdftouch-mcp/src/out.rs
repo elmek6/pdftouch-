@@ -250,6 +250,37 @@ pub struct Hit {
     pub rects: Vec<RectPt>,
 }
 
+/// One line of `get_text`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TextLine {
+    /// The page, from 1.
+    pub page: usize,
+    /// The line number, from 1, counted over the pages asked for.
+    pub line: u64,
+    /// The text (or its hash).
+    #[serde(flatten)]
+    pub shown: Shown,
+    /// Only the start of a line longer than `max_chars`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
+    /// Where the line is (with `with_boxes`, when PDFium drew the page).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bbox_pt: Option<RectPt>,
+}
+
+/// The reply of `get_text`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TextLines {
+    /// The lines, in reading order.
+    pub lines: Vec<TextLine>,
+    /// More lines follow: call again with `from_line` this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<u64>,
+    /// Pages whose content could not be read (no lines from them).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread_pages: Vec<usize>,
+}
+
 /// The reply of `find_text`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Hits {

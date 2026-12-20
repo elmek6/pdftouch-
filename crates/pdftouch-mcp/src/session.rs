@@ -8,6 +8,9 @@
 mod batch;
 mod edit;
 mod files;
+mod text;
+
+pub use text::{DEFAULT_TEXT_CHARS, MAX_TEXT_CHARS};
 
 pub(crate) use batch::BatchRun;
 

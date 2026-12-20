@@ -824,3 +824,95 @@ fn a_big_list_says_its_size() {
     let small = h.ok("list_objects", json!({"doc": doc, "page": 1, "limit": 1}));
     assert!(small.get("bytes").is_none());
 }
+
+#[test]
+fn get_text_gives_lines_in_order_with_paging() {
+    let mut h = Harness::new("gettext", false);
+    let page = concat!(
+        "BT /F1 12 Tf 20 80 Td (Hello) Tj ET\n",
+        "BT /F1 12 Tf 60 80 Td (World) Tj ET\n",
+        "BT /F1 12 Tf 20 60 Td (Second line) Tj ET\n",
+        "1 0 0 rg 10 10 5 5 re f\n",
+        "BT /F1 12 Tf 20 40 Td (Third) Tj ET\n",
+    );
+    let doc = h.open("a.pdf", &pdf_of(&[page, PAGE_TWO]));
+    let all = h.ok("get_text", json!({"doc": doc}));
+    let texts: Vec<(u64, u64, String)> = all["lines"]
+        .as_array()
+        .expect("lines")
+        .iter()
+        .map(|line| {
+            (
+                line["page"].as_u64().expect("page"),
+                line["line"].as_u64().expect("line"),
+                line["text"].as_str().expect("text").to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        texts,
+        vec![
+            (1, 1, "Hello World".to_owned()),
+            (1, 2, "Second line".to_owned()),
+            (1, 3, "Third".to_owned()),
+            (2, 4, "Second page".to_owned()),
+        ]
+    );
+    assert!(all.get("next").is_none());
+    // a part, and a budget that stops early with a next
+    let part = h.ok(
+        "get_text",
+        json!({"doc": doc, "from_line": 2, "to_line": 3}),
+    );
+    assert_eq!(part["lines"].as_array().expect("lines").len(), 2);
+    let short = h.ok("get_text", json!({"doc": doc, "max_chars": 15}));
+    assert_eq!(short["lines"].as_array().expect("lines").len(), 1);
+    assert_eq!(short["next"], 2);
+    let more = h.ok(
+        "get_text",
+        json!({"doc": doc, "from_line": 2, "max_chars": 15}),
+    );
+    assert_eq!(more["lines"][0]["text"], "Second line");
+    // a line longer than the budget comes cut, and the next call goes on after it
+    let cut = h.ok("get_text", json!({"doc": doc, "max_chars": 3}));
+    assert_eq!(cut["lines"][0]["text"], "Hel");
+    assert_eq!(cut["lines"][0]["cut"], true);
+    assert_eq!(cut["next"], 2);
+    // only page 2: lines count over the pages asked for
+    let two = h.ok("get_text", json!({"doc": doc, "pages": [2]}));
+    assert_eq!(two["lines"][0]["line"], 1);
+    for bad in [
+        json!({"max_chars": 0}),
+        json!({"from_line": 3, "to_line": 2}),
+        json!({"pages": [9]}),
+    ] {
+        let mut arguments = json!({"doc": doc});
+        for (key, value) in bad.as_object().expect("object") {
+            arguments[key] = value.clone();
+        }
+        assert_eq!(
+            h.err("get_text", arguments)["code"],
+            "invalid_argument",
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn get_text_boxes_and_redaction() {
+    pdfium!();
+    let mut h = Harness::new("gettext-box", false);
+    let doc = h.open("a.pdf", &two_pages());
+    let boxed = h.ok(
+        "get_text",
+        json!({"doc": doc, "pages": [1], "with_boxes": true}),
+    );
+    let bbox = &boxed["lines"][0]["bbox_pt"];
+    assert!(bbox["left_pt"].as_f64().expect("left") >= 19.0, "{boxed}");
+    let mut r = Harness::new("gettext-redact", true);
+    let doc = r.open("a.pdf", &two_pages());
+    let hidden = r.ok("get_text", json!({"doc": doc, "pages": [1]}));
+    let line = &hidden["lines"][0];
+    assert!(line.get("text").is_none());
+    assert_eq!(line["text_sha256"].as_str().expect("hash").len(), 64);
+}

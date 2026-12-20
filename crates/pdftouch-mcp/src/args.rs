@@ -291,6 +291,29 @@ pub struct Address {
     pub index: u64,
 }
 
+/// Arguments of `get_text`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GetTextArgs {
+    /// The document id.
+    pub doc: u64,
+    /// Only these pages (counted from 1); all when absent.
+    #[serde(default)]
+    pub pages: Option<Vec<u64>>,
+    /// The first line to give (from 1, counted over the pages asked for).
+    #[serde(default)]
+    pub from_line: Option<u64>,
+    /// The last line to give.
+    #[serde(default)]
+    pub to_line: Option<u64>,
+    /// At most this many characters of text.
+    #[serde(default)]
+    pub max_chars: Option<u64>,
+    /// Each line also says where it is.
+    #[serde(default)]
+    pub with_boxes: bool,
+}
+
 /// Arguments of `find_text`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1095,6 +1118,8 @@ pub enum ToolCall {
     GetObject(Address),
     /// `find_text`.
     FindText(FindArgs),
+    /// `get_text`.
+    GetText(GetTextArgs),
     /// `render_page`.
     RenderPage(RenderPageArgs),
     /// `render_object`.
@@ -1207,6 +1232,7 @@ impl ToolCall {
             Tool::ListObjects => ToolCall::ListObjects(args(tool, arguments)?),
             Tool::GetObject => ToolCall::GetObject(args(tool, arguments)?),
             Tool::FindText => ToolCall::FindText(args(tool, arguments)?),
+            Tool::GetText => ToolCall::GetText(args(tool, arguments)?),
             Tool::RenderPage => ToolCall::RenderPage(args(tool, arguments)?),
             Tool::RenderObject => ToolCall::RenderObject(args(tool, arguments)?),
             Tool::EditText => ToolCall::EditText(args(tool, arguments)?),

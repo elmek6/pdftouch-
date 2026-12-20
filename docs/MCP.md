@@ -107,6 +107,7 @@ alone or together with the user in the open PDF Touch+ window.
 | `list_objects` | `doc, page, kinds?, in_rect?, fields?[], offset?, limit?` | `{page_version, editable, total, objects[{index, kind, bbox, matrix, fill, stroke, opacity, font?, text?}]}` |
 | `get_object` | address | full detail |
 | `find_text` | `doc, query, regex?, case?, whole_word?, pages?, offset?, limit?` | `{total, hits[{page, rects[]}]}` |
+| `get_text` | `doc, pages?, from_line?, to_line?, max_chars?` (200000; ≤ 2000000), `with_boxes?` | `{lines[{page, line, text \| text_sha256, cut?, bbox_pt?}], next?, unread_pages?}`: aynı taban çizgisinde art arda gelen metin parçaları bir satır (yorumlayıcı sırası) |
 | `render_page` | `doc, page, dpi?` (varsayılan 100) veya `scale?`, `max_px?, format? (png/jpeg), quality?, clip?`, `highlight?[]` | PNG/JPEG + `width_px, height_px, bytes, dpi` |
 | `render_object` | address, `dpi?`/`scale?, max_px?, format?, quality?` | PNG/JPEG |
 | `render_pages` [async] | `doc, pages, dpi?`/`scale?, max_px?, format?, quality?` | job → resim listesi |
@@ -156,7 +157,7 @@ imleci oynamaz). Her girdiden sonra `screenshot` ile sonuç görülebilir.
 
 ---
 
-**Cevap boyutu (M-6):** `list_objects`, `get_object`, `find_text`, `list_form_fields`, `render_page`, `render_object`
+**Cevap boyutu (M-6):** `list_objects`, `get_object`, `find_text`, `get_text`, `list_form_fields`, `render_page`, `render_object`
 `estimate: true` alır: cevap yerine `{bytes, items}` (resimde `width_px, height_px` da; `bytes` gönderilecek
 haliyle, resimde base64). 4 KB'lık ve daha büyük veri cevapları ayrıca `bytes` alanı taşır.
 
