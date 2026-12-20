@@ -592,8 +592,34 @@ impl Tool {
         }
     }
 
+    /// Whether the tool takes `estimate: true` (it answers only the size of its reply).
+    pub fn estimates(self) -> bool {
+        matches!(
+            self,
+            Self::ListObjects
+                | Self::GetObject
+                | Self::FindText
+                | Self::ListFormFields
+                | Self::RenderPage
+                | Self::RenderObject
+        )
+    }
+
     /// The JSON schema of the arguments.
     pub fn input_schema(self) -> Value {
+        let mut schema = self.own_schema();
+        if self.estimates()
+            && let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut)
+        {
+            properties.insert(
+                "estimate".to_owned(),
+                json!({"type": "boolean", "description": "answer only {bytes, items} of the reply, not the reply"}),
+            );
+        }
+        schema
+    }
+
+    fn own_schema(self) -> Value {
         let doc = json!({"type": "integer", "minimum": 1, "description": "document id"});
         let page = json!({"type": "integer", "minimum": 1, "description": "page, counted from 1"});
         let version = json!({"type": "integer", "minimum": 0, "description": "page_version from list_objects"});
@@ -1609,10 +1635,17 @@ pub(crate) fn tool_result(outcome: Result<ToolOutput, ToolError>) -> Value {
     match outcome {
         Ok(ToolOutput::Empty) => json!({"content": []}),
         Ok(ToolOutput::Text(text)) => json!({"content": [{"type": "text", "text": text}]}),
-        Ok(ToolOutput::Data(data)) => {
-            let text = data.to_string();
+        Ok(ToolOutput::Data(mut data)) => {
+            let mut text = data.to_string();
             if text.len() > MAX_REPLY_BYTES {
                 return error_result(&too_big("data", text.len()));
+            }
+            if text.len() >= BIG_REPLY_BYTES
+                && let Some(fields) = data.as_object_mut()
+                && !fields.contains_key("bytes")
+            {
+                fields.insert("bytes".to_owned(), json!(text.len()));
+                text = data.to_string();
             }
             json!({"content": [{"type": "text", "text": text}], "structuredContent": data})
         }
@@ -1676,6 +1709,68 @@ fn guarded_call(
     }
     outcome
 }
+
+/// Takes `estimate` out of the arguments of a tool that knows it (others keep it, and then
+/// fail as an unknown argument). True when it was `true`.
+fn take_estimate(tool: Option<Tool>, arguments: &mut Option<Value>) -> bool {
+    if !tool.is_some_and(Tool::estimates) {
+        return false;
+    }
+    let Some(fields) = arguments.as_mut().and_then(Value::as_object_mut) else {
+        return false;
+    };
+    match fields.get("estimate") {
+        Some(Value::Bool(wanted)) => {
+            let wanted = *wanted;
+            fields.remove("estimate");
+            wanted
+        }
+        // a wrong type stays, so that parsing names it
+        _ => false,
+    }
+}
+
+/// What `estimate: true` answers: the bytes the reply would have (as sent: pictures in
+/// base64) and how many items it carries.
+fn estimate_of(output: &ToolOutput) -> Value {
+    let items = |data: &Value| -> usize {
+        if let Some(total) = data.get("total").and_then(Value::as_u64) {
+            return usize::try_from(total).unwrap_or(usize::MAX);
+        }
+        data.as_object()
+            .and_then(|fields| fields.values().find_map(Value::as_array))
+            .map_or(1, Vec::len)
+    };
+    match output {
+        ToolOutput::Empty => json!({"bytes": 0, "items": 0}),
+        ToolOutput::Text(text) => json!({"bytes": text.len(), "items": 1}),
+        ToolOutput::Data(data) => json!({"bytes": data.to_string().len(), "items": items(data)}),
+        ToolOutput::Image { png, meta } => {
+            let mut answer = json!({"bytes": base64_len(png.len()), "items": 1});
+            for key in ["width_px", "height_px"] {
+                if let (Some(value), Some(fields)) = (meta.get(key), answer.as_object_mut()) {
+                    fields.insert(key.to_owned(), value.clone());
+                }
+            }
+            answer
+        }
+        ToolOutput::Pictures { data, pictures } => {
+            let bytes = pictures
+                .iter()
+                .fold(data.to_string().len(), |sum, (png, _)| {
+                    sum.saturating_add(base64_len(png.len()))
+                });
+            json!({"bytes": bytes, "items": pictures.len()})
+        }
+    }
+}
+
+fn base64_len(bytes: usize) -> usize {
+    bytes.div_ceil(3).saturating_mul(4)
+}
+
+/// A reply this big also says its size in a `bytes` field.
+pub const BIG_REPLY_BYTES: usize = 4096;
 
 /// The tool list, with the window's command names as the enum of `run_action` when known.
 fn tools_with_actions(mut tools: Vec<Value>, actions: &[String]) -> Vec<Value> {
@@ -1789,7 +1884,10 @@ fn handle(server: &mut Server, line: &str, defer: bool) -> Option<String> {
                         return Some(error_reply(id, RpcError::InvalidParams, &error.to_string()));
                     }
                 };
-            let call = match ToolCall::parse(&params.name, params.arguments) {
+            let tool = Tool::from_name(&params.name);
+            let mut arguments = params.arguments;
+            let estimate = take_estimate(tool, &mut arguments);
+            let call = match ToolCall::parse(&params.name, arguments) {
                 Ok(call) => call,
                 Err(error) => return Some(result_reply(id, tool_result(Err(error)))),
             };
@@ -1809,7 +1907,12 @@ fn handle(server: &mut Server, line: &str, defer: bool) -> Option<String> {
                     Err(error) => return Some(result_reply(id, tool_result(Err(error)))),
                 }
             }
-            tool_result(guarded_call(server, Tool::from_name(&params.name), call))
+            let outcome = guarded_call(server, tool, call);
+            if estimate {
+                tool_result(outcome.map(|output| ToolOutput::Data(estimate_of(&output))))
+            } else {
+                tool_result(outcome)
+            }
         }
     };
     Some(result_reply(id, result))

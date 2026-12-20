@@ -156,6 +156,10 @@ imleci oynamaz). Her girdiden sonra `screenshot` ile sonuç görülebilir.
 
 ---
 
+**Cevap boyutu (M-6):** `list_objects`, `get_object`, `find_text`, `list_form_fields`, `render_page`, `render_object`
+`estimate: true` alır: cevap yerine `{bytes, items}` (resimde `width_px, height_px` da; `bytes` gönderilecek
+haliyle, resimde base64). 4 KB'lık ve daha büyük veri cevapları ayrıca `bytes` alanı taşır.
+
 ## 4. Senkron / asenkron ve `status`
 
 - **Senkron:** 1 s altında bitmesi beklenen her şey (okuma, tek düzenleme, tek render).

@@ -71,7 +71,7 @@ dosya yazma yolu yoktur. Çözüm:
 - `get_pdf` (`doc, pages?, max_bytes?`): PDF'i base64 döndürür; sayfa alt kümesi; varsayılan üst sınır 4 MB
   (karar: kullanıcıya sor). Diske yazmadığı için onay gerektirmez ama `--redact` ile **reddedilir**.
 
-### M-6 · Cevap boyutu bilgisi · küçük
+### M-6 · Cevap boyutu bilgisi · **BİTTİ** (cevabı hesaplar ama yalnızca `{bytes, items}` yollar; `bytes` alanı 4 KB üstü veri cevaplarında)
 - Büyük cevap veren araçlara `estimate: true`: işi yapmadan yaklaşık bayt ve kalem sayısı döndür.
   Model, çekmeden önce karar verebilsin. Ayrıca her büyük cevapta `bytes` alanı.
 

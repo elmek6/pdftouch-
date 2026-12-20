@@ -761,3 +761,66 @@ fn a_page_with_a_broken_content_stream_does_not_crash_anything() {
         h.ok("find_text", json!({"doc": doc, "query": "x"}));
     }
 }
+
+#[test]
+fn estimate_gives_size_and_count_without_the_reply() {
+    pdfium!();
+    let mut h = Harness::new("estimate", false);
+    let doc = h.open("a.pdf", &two_pages());
+    let full = h.call("list_objects", json!({"doc": doc, "page": 1}));
+    let full_bytes = full["content"][0]["text"].as_str().expect("text").len();
+    let guess = h.ok(
+        "list_objects",
+        json!({"doc": doc, "page": 1, "estimate": true}),
+    );
+    assert_eq!(guess["bytes"], full_bytes, "{guess}");
+    assert_eq!(guess["items"], 3);
+    assert!(guess.get("objects").is_none());
+    // a picture: base64 size and pixels, no picture
+    let shot = h.call(
+        "render_page",
+        json!({"doc": doc, "page": 1, "estimate": true}),
+    );
+    assert!(shot["content"][0].get("data").is_none(), "{shot}");
+    let shot = shot["structuredContent"].clone();
+    let real = h.call("render_page", json!({"doc": doc, "page": 1}));
+    let sent = real["content"][0]["data"].as_str().expect("data").len();
+    assert_eq!(shot["bytes"], sent);
+    assert_eq!(shot["width_px"], picture_meta(&real)["width_px"]);
+    // estimate:false is the plain reply; a tool without estimate refuses it
+    let plain = h.ok(
+        "find_text",
+        json!({"doc": doc, "query": "e", "estimate": false}),
+    );
+    assert!(plain.get("hits").is_some());
+    assert_eq!(
+        h.err("undo", json!({"doc": doc, "estimate": true}))["code"],
+        "invalid_argument"
+    );
+    // errors stay errors
+    assert_eq!(
+        h.err(
+            "list_objects",
+            json!({"doc": 99, "page": 1, "estimate": true})
+        )["code"],
+        "not_found"
+    );
+}
+
+#[test]
+fn a_big_list_says_its_size() {
+    pdfium!();
+    let mut h = Harness::new("bigreply", false);
+    let content: String = (0..120)
+        .map(|i| format!("0 0 1 rg {} 5 1 1 re f\n", i % 190))
+        .collect();
+    let doc = h.open("a.pdf", &pdf_of(&[&content]));
+    let list = h.call("list_objects", json!({"doc": doc, "page": 1}));
+    let text = list["content"][0]["text"].as_str().expect("text");
+    let data: Value = serde_json::from_str(text).expect("JSON");
+    let bytes = data["bytes"].as_u64().expect("bytes on a big reply");
+    assert!(bytes >= 4096);
+    assert!(bytes.abs_diff(text.len() as u64) < 32);
+    let small = h.ok("list_objects", json!({"doc": doc, "page": 1, "limit": 1}));
+    assert!(small.get("bytes").is_none());
+}
