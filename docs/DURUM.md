@@ -72,6 +72,7 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
 | MCP M-4: `list_objects`/`list_form_fields`/`find_text` `offset`, `limit`, `total`; form süzgeçleri (`page`, `only_empty`, `only_filled`, `name_prefix`); `list_objects` `fields` | 2026-12-20 | `mcp/tests/read.rs`, `form.rs` |
 | MCP M-1: `render_*` için `dpi` (varsayılan 100), `format` png/jpeg, `quality`, `max_px` hepsinde, `render_page` `clip`; resim yanında `bytes`, `dpi` | 2026-12-20 | `mcp/tests/read.rs` |
 | MCP M-5a: `add_image` `data` (base64 PNG/JPEG, en çok 8 MB, sihirli bayt denetimi; `path` ile tam biri) | 2026-12-20, bu commit | `mcp/tests/edit.rs`, `ui/tests/live.rs` (canlı kip: ekle, `get_object`, `undo`) |
+| `Derle.bat` her kipte `Portable\` klasörünü doldurur ve oradan açar (exe + `pdfium.dll` + lisanslar; klasör silinmez); `pdftouch-mcp.exe` silindi (`main.rs` gitti) (pencere kendi HTTP kapısını taşır; crate kütüphane olarak kalır) | 2026-12-20 | `Derle.bat` çalıştırılmadı (yalnızca betik düzenlendi) |
 
 ## Sıradaki adımlar
 

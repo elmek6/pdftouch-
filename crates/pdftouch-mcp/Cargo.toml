@@ -1,6 +1,6 @@
 [package]
 name = "pdftouch-mcp"
-description = "PDF Touch+ MCP server (stdio JSON-RPC); knows no window library"
+description = "PDF Touch+ MCP engine and HTTP gate (library, no exe); knows no window library"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

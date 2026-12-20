@@ -114,30 +114,16 @@ rem pdfium.dll exe'nin yaninda olmali (pdfium-render dinamik baglanir).
 if exist "%~dp0vendor\pdfium.dll" copy /Y "%~dp0vendor\pdfium.dll" "%~dp0target\release\pdfium.dll" >nul
 if not exist "%~dp0target\release\pdfium.dll" echo UYARI: pdfium.dll yok, program PDF acamaz.
 
-rem Dagitim klasoru: target\dist\PDFTouch = exe + pdfium.dll + ucuncu taraf lisanslari (tasinabilir, kurulum yok).
-set "DIST=%~dp0target\dist\PDFTouch"
-if exist "%DIST%" rmdir /S /Q "%DIST%"
-mkdir "%DIST%" >nul 2>&1
-copy /Y "%EXE%" "%DIST%\pdftouch.exe" >nul
-rem MCP sunucusu da dagitimda (Claude Code / tarayici ajani buna baglanir).
-if exist "%~dp0target\release\pdftouch-mcp.exe" copy /Y "%~dp0target\release\pdftouch-mcp.exe" "%DIST%\pdftouch-mcp.exe" >nul
-if exist "%~dp0target\release\pdfium.dll" copy /Y "%~dp0target\release\pdfium.dll" "%DIST%\pdfium.dll" >nul
-if exist "%~dp0vendor\BUILD_LICENSES" xcopy /E /I /Q /Y "%~dp0vendor\BUILD_LICENSES" "%DIST%\LICENSES" >nul
-if exist "%~dp0assets\icons\LICENSE.txt" copy /Y "%~dp0assets\icons\LICENSE.txt" "%DIST%\LICENSES\icons-LICENSE.txt" >nul
-powershell -NoProfile -Command "$m = Get-ChildItem '%DIST%' -Recurse -File | Measure-Object Length -Sum; '{0} dosya, {1:N1} MB' -f $m.Count, ($m.Sum / 1MB)" > "%DIST%\..\boyut.txt"
-set /p BOYUT=<"%DIST%\..\boyut.txt"
-echo Dagitim klasoru: %DIST% ^(%BOYUT%^)
-
 rem Masaustu ve kokteki PDFTouch kisayolu yeni exe'yi acsin, kokte Derle ve Derle hizli kisayolu olsun.
-powershell -NoProfile -Command "$s = New-Object -ComObject WScript.Shell; $exe = '%EXE%'; $desk = [Environment]::GetFolderPath('Desktop'); foreach ($p in @((Join-Path $desk 'PDF Touch+.lnk'), '%~dp0PDF Touch+.lnk')) { $l = $s.CreateShortcut($p); $l.TargetPath = $exe; $l.WorkingDirectory = Split-Path $exe; $l.IconLocation = $exe + ',0'; $l.Save() }; $l = $s.CreateShortcut('%~dp0Derle.lnk'); $l.TargetPath = '%~dp0Derle.bat'; $l.WorkingDirectory = '%~dp0'; $l.Save(); $l = $s.CreateShortcut('%~dp0Derle hizli.lnk'); $l.TargetPath = '%~dp0Derle.bat'; $l.Arguments = '--hizli'; $l.WorkingDirectory = '%~dp0'; $l.Save()"
+powershell -NoProfile -Command "$s = New-Object -ComObject WScript.Shell; $exe = '%~dp0Portable\pdftouch.exe'; $desk = [Environment]::GetFolderPath('Desktop'); foreach ($p in @((Join-Path $desk 'PDF Touch+.lnk'), '%~dp0PDF Touch+.lnk')) { $l = $s.CreateShortcut($p); $l.TargetPath = $exe; $l.WorkingDirectory = Split-Path $exe; $l.IconLocation = $exe + ',0'; $l.Save() }; $l = $s.CreateShortcut('%~dp0Derle.lnk'); $l.TargetPath = '%~dp0Derle.bat'; $l.WorkingDirectory = '%~dp0'; $l.Save(); $l = $s.CreateShortcut('%~dp0Derle hizli.lnk'); $l.TargetPath = '%~dp0Derle.bat'; $l.Arguments = '--hizli'; $l.WorkingDirectory = '%~dp0'; $l.Save()"
 goto :ac
 
 rem LTO'suz release: ayri profil (Cargo.toml [profile.ltosuz]) ayri klasore derler, tam
-rem release'in onbellegini bozmaz. Dagitim klasoru yalnizca tam derlemede guncellenir.
+rem release'in onbellegini bozmaz.
 :ltosuz
 echo.
-echo === Release, LTO kapali ^(dagitim atlandi^) ===
-cargo build --profile ltosuz -p pdftouch-iced -p pdftouch-mcp
+echo === Release, LTO kapali ===
+cargo build --profile ltosuz -p pdftouch-iced
 if errorlevel 1 (
     echo.
     echo Derleme basarisiz.
@@ -148,11 +134,10 @@ if not exist "%~dp0target\ltosuz\pdfium.dll" echo UYARI: pdfium.dll yok, program
 goto :ac
 
 rem Hizli: testler debug exe'yi zaten derledi; eksik kalirsa bu adim yalnizca onu baglar.
-rem pdftouch-mcp.exe de derlenir: eski bir MCP exe'si yeni araclari gostermez (M-8, ocr_image).
 :hizli
 echo.
-echo === Hizli: debug derlemesi ^(release ve dagitim atlandi^) ===
-cargo build -p pdftouch-iced -p pdftouch-mcp
+echo === Hizli: debug derlemesi ^(release atlandi^) ===
+cargo build -p pdftouch-iced
 if errorlevel 1 (
     echo.
     echo Derleme basarisiz.
@@ -162,6 +147,18 @@ if exist "%~dp0vendor\pdfium.dll" copy /Y "%~dp0vendor\pdfium.dll" "%~dp0target\
 if not exist "%~dp0target\debug\pdfium.dll" echo UYARI: pdfium.dll yok, program PDF acamaz.
 
 :ac
+rem Tasinabilir cikti: Portable\ = exe + pdfium.dll + lisanslar (her kipte, secilen kipin exe'si).
+rem Klasor silinmez, yalnizca bu dosyalar ustune yazilir. MCP icin ayri exe yok: pencere kendi HTTP kapisini tasir.
+set "PORT=%~dp0Portable"
+mkdir "%PORT%" >nul 2>&1
+copy /Y "%EXE%" "%PORT%\pdftouch.exe" >nul
+if errorlevel 1 echo UYARI: Portable\pdftouch.exe yazilamadi ^(acik mi?^)
+for %%d in ("%EXE%") do if exist "%%~dpdpdfium.dll" copy /Y "%%~dpdpdfium.dll" "%PORT%\pdfium.dll" >nul
+if exist "%~dp0vendor\BUILD_LICENSES" xcopy /E /I /Q /Y "%~dp0vendor\BUILD_LICENSES" "%PORT%\LICENSES" >nul
+if exist "%~dp0assets\icons\LICENSE.txt" copy /Y "%~dp0assets\icons\LICENSE.txt" "%PORT%\LICENSES\icons-LICENSE.txt" >nul
+echo Portable: %PORT%
+set "EXE=%PORT%\pdftouch.exe"
+
 rem Isi biten derleme artiklarini sil: bu derlemenin kullanmadigi her birim (tools\target_temizle.ps1).
 echo.
 echo === Eski derleme artiklari siliniyor ===

@@ -112,12 +112,11 @@ impl Bridge {
 
     /// Keep the gate's list of allowed callers the same as the stored one.
     fn share_allowed(&self, ctl: &Controller) {
-        if let Ok(mut shared) = self.allowed.lock() {
-            if shared.len() != ctl.ai_allowed.len()
-                || ctl.ai_allowed.iter().any(|key| !shared.contains(key))
-            {
-                *shared = ctl.ai_allowed.iter().cloned().collect();
-            }
+        if let Ok(mut shared) = self.allowed.lock()
+            && (shared.len() != ctl.ai_allowed.len()
+                || ctl.ai_allowed.iter().any(|key| !shared.contains(key)))
+        {
+            *shared = ctl.ai_allowed.iter().cloned().collect();
         }
     }
 
