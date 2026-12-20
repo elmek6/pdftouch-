@@ -280,6 +280,8 @@ pub struct Controller {
     pub ai_access: bool,
     /// What the gate says to the person (listening, port, token file, or why it cannot).
     pub ai_gate: String,
+    /// The callers the person has allowed (`Agent::key`), kept between runs.
+    pub ai_allowed: Vec<String>,
     /// Whether the property list shows (View > Property List).
     pub show_props: bool,
     /// The print job under way and how many sheets of how many are done.
@@ -319,7 +321,8 @@ impl Controller {
             .unwrap_or(ThemeKind::Light);
         let show_thumbs = store.flag(Setting::Thumbnails, true);
         let continuous = store.flag(Setting::Continuous, true);
-        let ai_access = store.flag(Setting::AiAccess, false);
+        let ai_access = store.flag(Setting::AiAccess, true);
+        let ai_allowed = store.list(Setting::AiAllowed);
         let tabs_layout = TabsLayout::from_label(store.text(Setting::Tabs).as_deref());
         let mut shell = Shell::with_store(store);
         // the window always opens for reading; the Edit button switches
@@ -340,6 +343,7 @@ impl Controller {
             continuous,
             ai_access,
             ai_gate: String::new(),
+            ai_allowed,
             show_props: true,
             printing: None,
             tabs_layout,
@@ -666,7 +670,8 @@ impl Controller {
             Action::Theme(_)
             | Action::PageThumbnails
             | Action::ContinuousScrolling
-            | Action::AiAccess => true,
+            | Action::AiAccess
+            | Action::ForgetAiAllowed => true,
             Action::EditMode => true,
             Action::FindNext | Action::FindPrevious => {
                 open.is_some()
@@ -891,6 +896,14 @@ impl Controller {
                 self.ai_access = !self.ai_access;
                 let on = self.ai_access;
                 self.shell.store_mut().put_flag(Setting::AiAccess, on);
+            }
+            Action::ForgetAiAllowed => {
+                self.ai_allowed.clear();
+                self.shell
+                    .store_mut()
+                    .put_list(Setting::AiAllowed, Vec::new());
+                self.shell
+                    .say("AI permissions forgotten: assistants are asked again.");
             }
             Action::Settings => self.open_settings(),
             Action::ClearRecent => self.shell.clear_recent(),
@@ -1414,6 +1427,15 @@ impl Controller {
             },
         };
         self.shell.store_mut().put_window(window);
+    }
+
+    /// Remember a caller the person allowed.
+    pub fn allow_ai(&mut self, key: &str) {
+        if !self.ai_allowed.iter().any(|known| known == key) {
+            self.ai_allowed.push(key.to_owned());
+            let list = self.ai_allowed.clone();
+            self.shell.store_mut().put_list(Setting::AiAllowed, list);
+        }
     }
 
     /// Store the `AI Access` switch (the window turns it off when the gate cannot start).

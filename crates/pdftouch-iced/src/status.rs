@@ -34,17 +34,17 @@ fn ai_switch<'a>(snapshot: &'a Snapshot, p: Palette) -> Element<'a, Message> {
     let (ground, tip) = if snapshot.ai_connected {
         (
             Color::from_rgb8(200, 40, 40),
-            "An assistant is connected. Click to switch off.",
+            "An assistant is connected. Click to stop letting assistants in.",
         )
     } else if snapshot.ai_access {
         (
             Color::from_rgb8(40, 150, 60),
-            "AI access is on. Click to switch off.",
+            "Assistants may ask to connect. Click to stop.",
         )
     } else {
         (
             look::color(p.separator),
-            "AI access is off. Click to switch on.",
+            "AI access is off. Click to let assistants ask to connect.",
         )
     };
     let tip = if snapshot.ai_gate.is_empty() {

@@ -41,6 +41,8 @@ pub enum Setting {
     Tabs,
     /// Whether the assistant's HTTP gate listens (PDF Touch+ only).
     AiAccess,
+    /// The assistants the person allowed (PDF Touch+ only).
+    AiAllowed,
 }
 
 impl SettingKey for Setting {
@@ -58,6 +60,7 @@ impl SettingKey for Setting {
             Self::Window => "window",
             Self::Tabs => "tabs",
             Self::AiAccess => "aiAccess",
+            Self::AiAllowed => "aiAllowed",
         }
     }
 
@@ -75,6 +78,7 @@ impl SettingKey for Setting {
             Self::Window,
             Self::Tabs,
             Self::AiAccess,
+            Self::AiAllowed,
         ]
         .into_iter()
         .find(|key| key.stored_name().eq_ignore_ascii_case(name))

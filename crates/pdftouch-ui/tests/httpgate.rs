@@ -1,17 +1,17 @@
-//! The window's HTTP gate over real TCP: a request reaches the window as an event, the window's
-//! reply comes back, the token is checked, and the port is free again after the stop.
+//! The window's HTTP gate over real TCP: a caller that is not on the list is asked about, an
+//! allowed one reaches the window, a denied one is refused, and the port is free after the stop.
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, mpsc};
 
-use pdftouch_mcp::http::GateEvent;
+use pdftouch_mcp::http::{Allowed, GateEvent};
 use pdftouch_ui::httpgate;
 
-fn post(port: u16, token: &str, body: &str) -> String {
+fn post(port: u16, body: &str) -> String {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect");
     let request = format!(
-        "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Token: {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: https://example.test\r\nUser-Agent: test-agent\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     );
     stream.write_all(request.as_bytes()).expect("write");
@@ -20,86 +20,102 @@ fn post(port: u16, token: &str, body: &str) -> String {
     answer
 }
 
-fn token_file(name: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!(
-        "pdftouch-gate-test-{}-{name}.txt",
-        std::process::id()
-    ))
-}
-
-#[test]
-fn a_request_reaches_the_window_and_the_reply_comes_back() {
-    let path = token_file("reply");
+/// A window that answers the question with `allow` and every line with the same id.
+fn window(
+    allow: bool,
+) -> (
+    Allowed,
+    impl Fn(GateEvent) + Send + 'static,
+    mpsc::Receiver<String>,
+) {
     let (events, seen) = mpsc::channel::<GateEvent>();
-    let events = std::sync::Mutex::new(events);
-    let gate = httpgate::start_on(0, path.clone(), move |event| {
+    let (asked, asked_about) = mpsc::channel::<String>();
+    let events = Mutex::new(events);
+    let allowed: Allowed = Arc::default();
+    let on_event = move |event| {
         let _ = events.lock().expect("lock").send(event);
-    })
-    .expect("the gate starts");
-    let token = std::fs::read_to_string(&path).expect("token");
-    assert_eq!(token.len(), 64);
-
-    // the "window": answers every line with the same id
-    let window = std::thread::spawn(move || {
+    };
+    std::thread::spawn(move || {
         let mut replies = None;
         while let Ok(event) = seen.recv() {
             match event {
+                GateEvent::Ask(agent, answer) => {
+                    let _ = asked.send(agent.key());
+                    let _ = answer.send(allow);
+                }
                 GateEvent::Connected(sender) => replies = Some(sender),
-                GateEvent::Line(line) => {
-                    assert!(line.contains("\"ping\""));
-                    let sender = replies.as_ref().expect("connected first");
-                    sender
-                        .send(r#"{"jsonrpc":"2.0","id":7,"result":{}}"#.to_owned())
-                        .expect("reply");
-                    return;
+                GateEvent::Line(_) => {
+                    if let Some(sender) = &replies {
+                        let _ = sender.send(r#"{"jsonrpc":"2.0","id":7,"result":{}}"#.to_owned());
+                    }
                 }
                 GateEvent::Disconnected => {}
             }
         }
     });
-    let answer = post(
-        gate.port,
-        &token,
-        r#"{"jsonrpc":"2.0","id":7,"method":"ping"}"#,
-    );
+    (allowed, on_event, asked_about)
+}
+
+#[test]
+fn an_unknown_caller_is_asked_once_and_then_remembered() {
+    let (allowed, on_event, asked) = window(true);
+    let gate = httpgate::start_on(0, Arc::clone(&allowed), on_event).expect("the gate starts");
+    let ping = r#"{"jsonrpc":"2.0","id":7,"method":"ping"}"#;
+    let answer = post(gate.port, ping);
     assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
     assert!(answer.contains(r#""id":7"#), "{answer}");
-    window.join().expect("window thread");
-
+    let key = asked.recv().expect("asked about the caller");
+    assert_eq!(key, "https://example.test | test-agent");
+    assert!(allowed.lock().expect("lock").contains(&key));
+    // the second request is not asked about again
+    let answer = post(gate.port, ping);
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert!(asked.try_recv().is_err());
     let port = gate.port;
     gate.stop();
     assert!(
         std::net::TcpListener::bind(("127.0.0.1", port)).is_ok(),
         "the port is free after the stop"
     );
-    let _ = std::fs::remove_file(path);
 }
 
 #[test]
-fn a_wrong_token_is_refused_and_never_reaches_the_window() {
-    let path = token_file("token");
-    let (events, seen) = mpsc::channel::<GateEvent>();
-    let events = std::sync::Mutex::new(events);
-    let gate = httpgate::start_on(0, path.clone(), move |event| {
-        let _ = events.lock().expect("lock").send(event);
-    })
-    .expect("the gate starts");
-    let answer = post(
-        gate.port,
-        "not-the-token",
-        r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#,
-    );
-    assert!(answer.starts_with("HTTP/1.1 403"), "{answer}");
-    assert!(seen.try_recv().is_err(), "no event for a refused request");
+fn a_denied_caller_is_refused_and_not_asked_again_at_once() {
+    let (allowed, on_event, asked) = window(false);
+    let gate = httpgate::start_on(0, allowed, on_event).expect("the gate starts");
+    let ping = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+    assert!(post(gate.port, ping).starts_with("HTTP/1.1 403"));
+    assert!(asked.recv().is_ok());
+    assert!(post(gate.port, ping).starts_with("HTTP/1.1 403"));
+    assert!(asked.try_recv().is_err(), "a denial holds for a while");
     gate.stop();
-    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn a_wrong_host_is_refused_without_asking() {
+    let (allowed, on_event, asked) = window(true);
+    let gate = httpgate::start_on(0, allowed, on_event).expect("the gate starts");
+    let mut stream = TcpStream::connect(("127.0.0.1", gate.port)).expect("connect");
+    let body = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+    let request = format!(
+        "POST /mcp HTTP/1.1\r\nHost: evil.example:{}\r\nContent-Length: {}\r\n\r\n{body}",
+        gate.port,
+        body.len()
+    );
+    stream.write_all(request.as_bytes()).expect("write");
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).expect("read");
+    assert!(answer.starts_with("HTTP/1.1 403"), "{answer}");
+    assert!(asked.try_recv().is_err());
+    gate.stop();
 }
 
 #[test]
 fn a_taken_port_gives_a_plain_error() {
     let taken = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind");
     let port = taken.local_addr().expect("addr").port();
-    let result = httpgate::start_on(port, token_file("taken"), |_| {});
-    let message = result.err().expect("an error");
+    let message = httpgate::start_on(port, Arc::default(), |_| {})
+        .err()
+        .expect("an error");
     assert!(message.contains("cannot listen"), "{message}");
 }

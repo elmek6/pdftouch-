@@ -22,8 +22,33 @@ pub const MAX_BODY_BYTES: usize = 12 * 1024 * 1024;
 /// How long reading one request may take, from its first byte to its last.
 pub const READ_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// Who is calling, as far as the headers say (no name is sent with a request).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Agent {
+    /// The page or extension the request comes from (`Origin`); none for a program.
+    pub origin: Option<String>,
+    /// The `User-Agent` header (empty when there is none).
+    pub user_agent: String,
+}
+
+impl Agent {
+    /// The text the list of allowed agents keeps.
+    pub fn key(&self) -> String {
+        format!(
+            "{} | {}",
+            self.origin.as_deref().unwrap_or("program"),
+            self.user_agent
+        )
+    }
+}
+
 /// What answers the JSON-RPC lines: the window (live mode) or a server of its own.
 pub trait Backend {
+    /// Whether this caller may use the backend (the window asks the person the first time).
+    fn authorize(&mut self, _agent: &Agent) -> bool {
+        true
+    }
+
     /// The reply to one line, or `None` for a notification.
     fn exchange(&mut self, line: &str) -> Option<String>;
 
@@ -73,7 +98,10 @@ fn same(a: &[u8], b: &[u8]) -> bool {
 pub struct Gate {
     listener: TcpListener,
     port: u16,
-    token: String,
+    /// The token every request must carry; none when the window asks the person instead.
+    token: Option<String>,
+    /// Any origin may call (the backend decides who is let in).
+    any_origin: bool,
     origins: Vec<String>,
     read_timeout: Duration,
 }
@@ -131,13 +159,23 @@ impl Gate {
         Ok(Self {
             listener,
             port,
-            token,
+            token: Some(token),
+            any_origin: false,
             origins: origins
                 .into_iter()
                 .map(|origin| origin.trim_end_matches('/').to_ascii_lowercase())
                 .collect(),
             read_timeout: READ_TIMEOUT,
         })
+    }
+
+    /// The gate of the window: no token and any origin; [`Backend::authorize`] decides, by asking
+    /// the person the first time a caller comes. The `Host` check stays (DNS rebinding).
+    #[must_use]
+    pub fn asking_the_person(mut self) -> Self {
+        self.token = None;
+        self.any_origin = true;
+        self
     }
 
     /// The same gate with another reading time limit (tests).
@@ -150,7 +188,8 @@ impl Gate {
     /// Whether an origin (lower case, no trailing slash) is on the list. `chrome-extension://*`
     /// admits every browser extension (its id is not known beforehand); the token still decides.
     fn origin_allowed(&self, origin: &str) -> bool {
-        self.origins.iter().any(|allowed| allowed == origin)
+        self.any_origin
+            || self.origins.iter().any(|allowed| allowed == origin)
             || (origin.starts_with("chrome-extension://")
                 && self
                     .origins
@@ -268,8 +307,22 @@ impl Gate {
         if !matches!(request.path.as_str(), "/" | "/mcp") {
             return refuse(stream, Refusal::NotFound, origin.as_deref());
         }
-        let token = request.header("x-token").unwrap_or_default();
-        if !same(token.as_bytes(), self.token.as_bytes()) {
+        if let Some(wanted) = &self.token {
+            let token = request.header("x-token").unwrap_or_default();
+            if !same(token.as_bytes(), wanted.as_bytes()) {
+                return refuse(stream, Refusal::Forbidden, origin.as_deref());
+            }
+        }
+        let agent = Agent {
+            origin: origin.clone(),
+            user_agent: request
+                .header("user-agent")
+                .unwrap_or_default()
+                .chars()
+                .take(200)
+                .collect(),
+        };
+        if !backend.authorize(&agent) {
             return refuse(stream, Refusal::Forbidden, origin.as_deref());
         }
         let Ok(line) = std::str::from_utf8(&request.body) else {
@@ -418,6 +471,9 @@ fn respond(
 
 /// What the window hears from the HTTP gate.
 pub enum GateEvent {
+    /// A caller that is not on the list of allowed ones: ask the person, then answer `true`
+    /// (allow, and remember) or `false` (deny) into the sender.
+    Ask(Agent, std::sync::mpsc::Sender<bool>),
     /// An assistant started talking; replies go into this sender.
     Connected(std::sync::mpsc::Sender<String>),
     /// A request line.
@@ -435,7 +491,17 @@ pub const REPLY_WAIT: Duration = Duration::from_secs(300);
 
 /// The window as the backend of the gate, in the window's own process: a request goes to the
 /// window as an event, and the reply with the same id comes back through a channel.
+/// The keys ([`Agent::key`]) of the callers the person has allowed.
+pub type Allowed = std::sync::Arc<std::sync::Mutex<std::collections::HashSet<String>>>;
+
+/// How long a denial holds before the person is asked again.
+pub const DENIAL_HOLDS: Duration = Duration::from_secs(300);
+/// How long the person has to answer.
+pub const ASK_WAIT: Duration = Duration::from_secs(120);
+
 struct EventBackend {
+    allowed: Allowed,
+    denied: std::collections::HashMap<String, Instant>,
     on_event: Box<dyn Fn(GateEvent) + Send>,
     sender: std::sync::mpsc::Sender<String>,
     replies: std::sync::mpsc::Receiver<String>,
@@ -443,6 +509,35 @@ struct EventBackend {
 }
 
 impl Backend for EventBackend {
+    fn authorize(&mut self, agent: &Agent) -> bool {
+        let key = agent.key();
+        if self
+            .allowed
+            .lock()
+            .is_ok_and(|allowed| allowed.contains(&key))
+        {
+            return true;
+        }
+        if self
+            .denied
+            .get(&key)
+            .is_some_and(|when| when.elapsed() < DENIAL_HOLDS)
+        {
+            return false;
+        }
+        let (answer, answered) = std::sync::mpsc::channel();
+        (self.on_event)(GateEvent::Ask(agent.clone(), answer));
+        if answered.recv_timeout(ASK_WAIT).unwrap_or(false) {
+            if let Ok(mut allowed) = self.allowed.lock() {
+                allowed.insert(key);
+            }
+            true
+        } else {
+            self.denied.insert(key, Instant::now());
+            false
+        }
+    }
+
     fn idle(&mut self) {
         if self.last.is_some_and(|last| last.elapsed() > IDLE_AFTER) {
             self.last = None;
@@ -492,11 +587,14 @@ impl Backend for EventBackend {
 /// Runs the gate for the window until `stop` is set: every request becomes a [`GateEvent`].
 pub fn serve_window(
     gate: &Gate,
+    allowed: Allowed,
     on_event: impl Fn(GateEvent) + Send + 'static,
     stop: &std::sync::atomic::AtomicBool,
 ) {
     let (sender, replies) = std::sync::mpsc::channel();
     let mut backend = EventBackend {
+        allowed,
+        denied: std::collections::HashMap::new(),
         on_event: Box::new(on_event),
         sender,
         replies,

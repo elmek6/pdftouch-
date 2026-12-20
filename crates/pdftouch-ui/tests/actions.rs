@@ -158,6 +158,7 @@ fn what_this_stage_carries_out_is_what_it_says_it_does() {
             Action::FitPage,
             Action::ContinuousScrolling,
             Action::AiAccess,
+            Action::ForgetAiAllowed,
             Action::PropertyList,
             Action::PageThumbnails,
             Action::EditMode,

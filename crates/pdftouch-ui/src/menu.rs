@@ -198,6 +198,7 @@ impl Menu {
                 S,
                 C(A::ContinuousScrolling),
                 C(A::AiAccess),
+                C(A::ForgetAiAllowed),
                 C(A::PropertyList),
                 C(A::PageThumbnails),
             ],

@@ -139,6 +139,8 @@ pub enum Action {
     /// Let an assistant in a browser or another program use the open documents (a local HTTP
     /// gate on this computer, protected by a token).
     AiAccess,
+    /// Forget which assistants were allowed; each is asked again the next time.
+    ForgetAiAllowed,
     /// Show or hide the properties panel.
     PropertyList,
     /// Show or hide the page thumbnails.
@@ -541,6 +543,7 @@ impl Action {
             Self::FitPage => "Fit Page",
             Self::ContinuousScrolling => "Continuous Scrolling",
             Self::AiAccess => "AI Access",
+            Self::ForgetAiAllowed => "Forget AI Permissions",
             Self::PropertyList => "Property List",
             Self::PageThumbnails => "Page Thumbnails",
             Self::EditMode => "Edit Mode",
@@ -786,6 +789,7 @@ impl Action {
             | Self::PageThumbnails
             | Self::ContinuousScrolling
             | Self::AiAccess
+            | Self::ForgetAiAllowed
             | Self::EditMode
             | Self::Find
             | Self::FindNext

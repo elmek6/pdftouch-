@@ -119,6 +119,8 @@ enum Message {
     /// Something was done in a dialog.
     Dialog(DialogMessage),
     /// Live mode: the pipe queued an event.
+    /// A file was dragged onto the window.
+    Dropped(PathBuf),
     LiveWake,
     /// The window's close button (or `taskkill`, `WM_CLOSE`): ask about unsaved work, then end.
     CloseRequested,
@@ -734,6 +736,11 @@ impl App {
                 }
                 return iced::exit();
             }
+            Message::Dropped(path) => {
+                // files dragged onto the window open like File > Open (one event per file)
+                self.ctl.open_files(vec![path]);
+                return self.sync();
+            }
             Message::LiveWake => {
                 let (any, work) = self.bridge.take_events(&mut self.ctl);
                 let mut tasks = Vec::new();
@@ -817,6 +824,7 @@ impl App {
             iced::window::resize_events().map(|(_, size)| Message::Resized(size)),
             iced::window::events().filter_map(|(_, event)| match event {
                 iced::window::Event::Rescaled(factor) => Some(Message::Rescaled(factor)),
+                iced::window::Event::FileDropped(path) => Some(Message::Dropped(path)),
                 _ => None,
             }),
             Subscription::run(live::wakes).map(|()| Message::LiveWake),

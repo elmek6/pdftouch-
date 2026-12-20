@@ -16,6 +16,7 @@ use pdftouch_mcp::{
     ToolOutput, WindowCall,
 };
 use pdftouch_ui::controller::Controller;
+use pdftouch_ui::controller::Dialog;
 use pdftouch_ui::dialogform::Event;
 use pdftouch_ui::gesture::PageFrame;
 use pdftouch_ui::httpgate;
@@ -71,7 +72,24 @@ pub struct Bridge {
     gate: Option<httpgate::Running>,
     /// Where the replies to the connected assistant go.
     replies: Option<Sender<String>>,
+    /// The callers the person has allowed, as the gate's thread reads them.
+    allowed: pdftouch_mcp::http::Allowed,
+    /// Callers waiting for the person's answer: the dialog's number, who, where the answer goes.
+    asks: Vec<Ask>,
+    /// The number the next question gets.
+    next_ask: u64,
 }
+
+/// A caller the person is asked about.
+struct Ask {
+    job: u64,
+    agent: pdftouch_mcp::http::Agent,
+    answer: Sender<bool>,
+}
+
+/// The questions about callers are numbered from here, so that they never meet the number of
+/// a job of the server (whose answers go the other way).
+const ASK_BASE: u64 = 1 << 62;
 
 impl Bridge {
     /// A bridge whose gate is off; [`Self::sync_gate`] starts it when the switch is on.
@@ -86,12 +104,62 @@ impl Bridge {
             wake_in,
             gate: None,
             replies: None,
+            allowed: Default::default(),
+            asks: Vec::new(),
+            next_ask: ASK_BASE,
+        }
+    }
+
+    /// Keep the gate's list of allowed callers the same as the stored one.
+    fn share_allowed(&self, ctl: &Controller) {
+        if let Ok(mut shared) = self.allowed.lock() {
+            if shared.len() != ctl.ai_allowed.len()
+                || ctl.ai_allowed.iter().any(|key| !shared.contains(key))
+            {
+                *shared = ctl.ai_allowed.iter().cloned().collect();
+            }
+        }
+    }
+
+    /// Hand the person's answer about a caller to the gate, and show the next question.
+    fn settle_asks(&mut self, ctl: &mut Controller) {
+        if let Some((job, allow)) = ctl.approval_answer
+            && job >= ASK_BASE
+        {
+            ctl.approval_answer = None;
+            if let Some(at) = self.asks.iter().position(|ask| ask.job == job) {
+                let ask = self.asks.remove(at);
+                if allow {
+                    ctl.allow_ai(&ask.agent.key());
+                }
+                let _ = ask.answer.send(allow);
+            }
+        }
+        if ctl.dialog.is_none()
+            && let Some(ask) = self.asks.first()
+        {
+            ctl.dialog = Some(Dialog::Approve(pdftouch_mcp::Approval {
+                job: ask.job,
+                question: format!(
+                    "An assistant wants to use your open documents.\n\nFrom: {}\nProgram: {}\n\nAllow it? PDF Touch+ remembers the ones you allow (View > Forget AI Permissions).",
+                    ask.agent
+                        .origin
+                        .as_deref()
+                        .unwrap_or("a program on this computer"),
+                    if ask.agent.user_agent.is_empty() {
+                        "(unknown)"
+                    } else {
+                        &ask.agent.user_agent
+                    }
+                ),
+            }));
         }
     }
 
     /// Make the gate match the `AI Access` switch: start or stop it, and say in
     /// `ctl.ai_gate` what happened (a gate that cannot start switches the setting off).
     pub fn sync_gate(&mut self, ctl: &mut Controller) {
+        self.share_allowed(ctl);
         if ctl.ai_access == self.gate.is_some() {
             return;
         }
@@ -102,11 +170,14 @@ impl Bridge {
             self.replies = None;
             ctl.ai_connected = false;
             ctl.ai_gate.clear();
+            for ask in self.asks.drain(..) {
+                let _ = ask.answer.send(false);
+            }
             return;
         }
         let events_in = self.events_in.clone();
         let wake_in = self.wake_in.clone();
-        let started = httpgate::start(move |event| {
+        let started = httpgate::start(std::sync::Arc::clone(&self.allowed), move |event| {
             if events_in.send(event).is_ok() {
                 let _ = wake_in.unbounded_send(());
             }
@@ -114,9 +185,8 @@ impl Bridge {
         match started {
             Ok(gate) => {
                 ctl.ai_gate = format!(
-                    "AI access on: http://127.0.0.1:{}/mcp, token (header X-Token) in {}",
-                    gate.port,
-                    gate.token_path.display()
+                    "Address: http://127.0.0.1:{}/mcp. The first time an assistant calls, you are asked.",
+                    gate.port
                 );
                 self.gate = Some(gate);
             }
@@ -133,9 +203,19 @@ impl Bridge {
     pub fn take_events(&mut self, ctl: &mut Controller) -> (bool, Vec<ActionRequest>) {
         let queued: Vec<GateEvent> = self.events.try_iter().collect();
         let any = !queued.is_empty();
+        self.settle_asks(ctl);
         let mut work = Vec::new();
         for event in queued {
             match event {
+                GateEvent::Ask(agent, answer) => {
+                    self.next_ask += 1;
+                    self.asks.push(Ask {
+                        job: self.next_ask,
+                        agent,
+                        answer,
+                    });
+                    self.settle_asks(ctl);
+                }
                 GateEvent::Connected(sender) => {
                     self.replies = Some(sender);
                     ctl.ai_connected = true;
@@ -161,13 +241,14 @@ impl Bridge {
 
     /// Whether the server has work for the ticks (a job, a parked `wait`, a question).
     pub fn has_work(&self, ctl: &Controller) -> bool {
-        self.live.has_work(ctl)
+        self.live.has_work(ctl) || !self.asks.is_empty()
     }
 
     /// Move the server's jobs a step. Returns whether the window must be written again.
     pub fn pump(&mut self, ctl: &mut Controller) -> bool {
+        self.settle_asks(ctl);
         if !self.live.has_work(ctl) {
-            return false;
+            return !self.asks.is_empty();
         }
         let answered = ctl.approval_answer.is_some();
         let replies = self.live.pump(ctl);

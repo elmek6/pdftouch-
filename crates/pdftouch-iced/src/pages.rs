@@ -329,7 +329,8 @@ impl Pages {
         };
         let Some(laid) = &self.laid else {
             let welcome = format!(
-                "PDF Touch+\nPDF object editor.\n\nNo document is open. File > Open.{}",
+                "PDF Touch+ {}\nPDF object editor.\n\nNo document is open. File > Open, or drop a file here.{}",
+                env!("CARGO_PKG_VERSION"),
                 library_error().map_or_else(String::new, |trouble| format!("\n\n{trouble}"))
             );
             return container(text(welcome))
