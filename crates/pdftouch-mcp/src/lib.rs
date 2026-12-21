@@ -571,7 +571,7 @@ impl Tool {
                 "List the form fields (AcroForm) of the document: name (the one fill_form takes), kind (text, check_box, radio_button, combo_box, list_box, push_button, signature), value (empty when unset or off), options (choices of a list, on-states of a button), read_only, max_len, multiline, multi_select (list box taking several choices; fill_form then takes an array of options, value is them joined by \", \"), page (from 1) and rect (pt, origin bottom-left) of the first widget. Empty list when the file has no form. Filters: page, only_empty, only_filled, name_prefix; offset/limit page the list, total is the count before them."
             }
             Self::FillForm => {
-                "Fill in form fields: values maps a field name (from list_form_fields) to a string (text box, list, or the chosen on-state of a radio button) or true/false (check box). All or none: one bad value changes nothing and says which. Page operation: returns {epoch}. Save with save or save_as."
+                "Fill in form fields: values maps a field name (from list_form_fields) to a string (text box, list, or the chosen on-state of a radio button) or true/false (check box). A check box of several widgets (options such as [\"nein\",\"ja\"]) also takes one of its options as a string: that widget is ticked; \"\" or \"Off\" clears it. All or none: one bad value changes nothing and says which. Page operation: returns {epoch}. Save with save or save_as."
             }
             Self::Undo => {
                 "Undo the last step of the document (yours or the user's). Returns {page, page_version, epoch} of the page the step touched. Without a step: invalid_argument. Addresses may be stale afterwards."

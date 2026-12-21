@@ -6,7 +6,7 @@ use iced::widget::{Space, button, column, container, image, row, text, text_inpu
 use iced::{Alignment, Color, Element, Length};
 use pdftouch_ui::action::Action;
 use pdftouch_ui::icons::IconSize;
-use pdftouch_ui::menu::{EDIT_BAR, Entry, STANDARD_BAR, VIEW_BAR};
+use pdftouch_ui::menu::{EDIT_BAR, Entry, FORM_BAR, STANDARD_BAR, VIEW_BAR};
 use pdftouch_ui::theme::{Palette, ThemeKind};
 
 use crate::icons::Icons;
@@ -38,9 +38,11 @@ pub fn view<'a>(
     lift: u8,
     find: &FindBox<'a>,
 ) -> Element<'a, Message> {
+    // a form that can be filled in turns the reading bar pale blue
     let tint = match (kind, snapshot.edit) {
         (ThemeKind::Dark, _) => None,
         (ThemeKind::Light, true) => Some(Color::from_rgb8(0xff, 0xf1, 0xcf)),
+        (ThemeKind::Light, false) if snapshot.fillable => Some(Color::from_rgb8(0xe0, 0xec, 0xfc)),
         (ThemeKind::Light, false) => Some(Color::from_rgb8(0xe4, 0xf6, 0xe4)),
     };
     let mut top = buttons(
@@ -54,6 +56,19 @@ pub fn view<'a>(
         p,
         lift,
     );
+    if !snapshot.edit && snapshot.fillable {
+        top = top.push(
+            container(Space::new())
+                .width(1)
+                .height(26)
+                .style(look::panel(p, Some(p.separator))),
+        );
+        for entry in FORM_BAR {
+            if let Entry::Command(action) = entry {
+                top = top.push(button_of(*action, snapshot, icons, p, lift));
+            }
+        }
+    }
     top = top.push(Space::new().width(8));
     top = top.push(find_box(snapshot, icons, p, lift, find));
     let mut rows = column![row_box(top)];

@@ -153,6 +153,10 @@ pub enum Action {
     FindNext,
     /// Show the previous place the searched text is.
     FindPrevious,
+    /// Paint the form fields pale blue (a red edge on the required ones still empty).
+    HighlightFields,
+    /// Give every form field its first value back.
+    ResetForm,
     /// Give the window this look.
     Theme(ThemeKind),
 
@@ -550,6 +554,8 @@ impl Action {
             Self::Find => "Find…",
             Self::FindNext => "Find Next",
             Self::FindPrevious => "Find Previous",
+            Self::HighlightFields => "Highlight Fields",
+            Self::ResetForm => "Reset Form",
             Self::Filter(_) => "Filter",
             Self::OpenRecent(_) => "Recent file",
             Self::Theme(_) => "Theme",
@@ -595,6 +601,8 @@ impl Action {
             Self::PropertyList => "Props".to_owned(),
             Self::PageThumbnails => "Thumbs".to_owned(),
             Self::Print => "Print".to_owned(),
+            Self::HighlightFields => "Highlight".to_owned(),
+            Self::ResetForm => "Reset form".to_owned(),
             other => other.label().trim_end_matches('…').to_owned(),
         }
     }
@@ -631,6 +639,13 @@ impl Action {
             Self::Find => "Search the document's text".to_owned(),
             Self::FindNext => "Show the next place the text is".to_owned(),
             Self::FindPrevious => "Show the previous place the text is".to_owned(),
+            Self::HighlightFields => {
+                "Paint the fields of the form pale blue; required empty fields get a red edge"
+                    .to_owned()
+            }
+            Self::ResetForm => {
+                "Give every field of the form its first value back (Undo takes it back)".to_owned()
+            }
             Self::NextDocument => "Show the next open document".to_owned(),
             Self::PreviousDocument => "Show the previous open document".to_owned(),
             Self::PrintSetup => {
@@ -794,6 +809,8 @@ impl Action {
             | Self::Find
             | Self::FindNext
             | Self::FindPrevious
+            | Self::HighlightFields
+            | Self::ResetForm
             | Self::PrintSetup
             | Self::Print
             | Self::MakeAllSelectable => Ready,

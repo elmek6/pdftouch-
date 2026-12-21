@@ -101,6 +101,9 @@ pub trait SystemClipboard {
     /// Replace the clipboard with a picture alone, a packed bitmap (see [`dib_of_rgb`]).
     fn put_picture(&mut self, dib: &[u8]) -> Result<(), String>;
 
+    /// Replace the clipboard with plain text alone (text selected in View mode).
+    fn put_text(&mut self, text: &str) -> Result<(), String>;
+
     /// The copied objects on the clipboard and the token of the copy, if there are any.
     fn objects(&mut self) -> Option<(Vec<u8>, String)>;
 
@@ -139,6 +142,15 @@ impl Default for WindowsClipboard {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Put plain text on the Windows clipboard (replacing what was there).
+pub fn put_plain_text(text: &str) -> Result<(), String> {
+    let _open = Clipboard::new_attempts(ATTEMPTS)
+        .map_err(|_| "The clipboard is in use by another program.".to_owned())?;
+    let failed = |error: clipboard_win::ErrorCode| format!("The clipboard refused it: {error}");
+    raw::empty().map_err(failed)?;
+    raw::set_string_with(text, NoClear).map_err(failed)
 }
 
 /// A format's bytes, if the clipboard is open, holds the format and it is not too large.
@@ -184,6 +196,10 @@ impl SystemClipboard for WindowsClipboard {
         let failed = |error: clipboard_win::ErrorCode| format!("The clipboard refused it: {error}");
         raw::empty().map_err(failed)?;
         raw::set_without_clear(DIB, dib).map_err(failed)
+    }
+
+    fn put_text(&mut self, text: &str) -> Result<(), String> {
+        put_plain_text(text)
     }
 
     fn objects(&mut self) -> Option<(Vec<u8>, String)> {
@@ -287,6 +303,14 @@ impl SystemClipboard for MemoryClipboard {
     fn put_picture(&mut self, dib: &[u8]) -> Result<(), String> {
         *self = Self {
             image: Some(ClipImage::Dib(dib.to_vec())),
+            ..Self::default()
+        };
+        Ok(())
+    }
+
+    fn put_text(&mut self, text: &str) -> Result<(), String> {
+        *self = Self {
+            text: Some(text.to_owned()),
             ..Self::default()
         };
         Ok(())

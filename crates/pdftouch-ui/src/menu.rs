@@ -201,6 +201,9 @@ impl Menu {
                 C(A::ForgetAiAllowed),
                 C(A::PropertyList),
                 C(A::PageThumbnails),
+                S,
+                C(A::HighlightFields),
+                C(A::ResetForm),
             ],
             Self::Filter => FILTER_MENU,
             Self::Window => &[
@@ -286,6 +289,12 @@ pub const VIEW_BAR: &[Entry] = &[
     Entry::Command(Action::ZoomIn),
     Entry::Separator,
     Entry::Command(Action::PageThumbnails),
+];
+
+/// The buttons View mode adds when the document is a form that can be filled in.
+pub const FORM_BAR: &[Entry] = &[
+    Entry::Command(Action::HighlightFields),
+    Entry::Command(Action::ResetForm),
 ];
 
 /// The first toolbar row of Edit mode, as the Python original has it.

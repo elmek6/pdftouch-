@@ -12,7 +12,7 @@ use pdftouch_core::insert::Point as PagePoint;
 use pdftouch_core::kinds::Kind;
 use pdftouch_core::matrix::Matrix;
 
-use crate::shell::{PageFacts, Shell, Tool};
+use crate::shell::{FormSpot, Mode, PageFacts, Shell, Tool};
 use crate::view::{
     self, DRAG_THRESHOLD, HANDLE_HIT, Handle, Modifiers, Objects, Point, Rect, ResizeCursor,
 };
@@ -35,6 +35,8 @@ pub enum Cursor {
     Crosshair,
     /// Over a handle, or dragging one.
     Resize(ResizeCursor),
+    /// View mode: text can be selected here.
+    Text,
 }
 
 /// What the pointer is doing with the page.
@@ -74,6 +76,8 @@ pub enum Gesture {
         /// Where the pointer is now.
         to: Option<Point>,
     },
+    /// View mode: dragging over text to select it (the shell keeps the selection).
+    SelectText,
 }
 
 /// Everything the pointer and the painting need to know about the page, for one frame.
@@ -96,6 +100,10 @@ pub struct PageFrame {
     pub tool: Tool,
     /// The search hits on this page: whether it is the current one, and its boxes.
     pub finds: Vec<(bool, Vec<[f64; 4]>)>,
+    /// View mode: the form field widgets to paint.
+    pub form: Vec<FormSpot>,
+    /// View mode: the boxes of the selected text.
+    pub text: Vec<[f64; 4]>,
 }
 
 impl PageFrame {
@@ -104,7 +112,12 @@ impl PageFrame {
         let facts = shell.facts()?;
         let layout = shell.layout()?;
         let zoom = shell.zoom();
+        let page = facts.index;
+        let form = shell.form_spots(page);
+        let text = shell.text_boxes(page);
         Some(Self {
+            form,
+            text,
             view: view::view_matrix(layout.to_device, zoom),
             kinds: layout.kinds,
             bounds: layout.bounds,
@@ -173,6 +186,21 @@ pub struct Overlay {
     pub band: Option<Rect>,
     /// While one selected object is dragged: the object's rectangle and where it goes.
     pub dragged: Option<(Rect, Rect)>,
+    /// View mode: form field widgets, each with how it is painted.
+    pub fields: Vec<(Rect, FieldLook)>,
+    /// View mode: the selected text, one box per line piece.
+    pub text: Vec<Rect>,
+}
+
+/// How a form field widget is painted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldLook {
+    /// Pale blue: a field that can be filled in.
+    Plain,
+    /// A field that must be filled in and is empty: a red edge as well.
+    Required,
+    /// The field open for typing.
+    Focused,
 }
 
 /// The pointer's state between frames.
@@ -344,7 +372,7 @@ impl Pointer {
             | Gesture::Resize { to, .. }
             | Gesture::Band { to, .. }
             | Gesture::Draw { to, .. } => *to = Some(at),
-            Gesture::Idle => {}
+            Gesture::Idle | Gesture::SelectText => {}
         }
         match &self.gesture {
             Gesture::Resize { handle, .. } => Some(Cursor::Resize(handle.cursor())),
@@ -376,7 +404,7 @@ impl Pointer {
     pub fn release(&mut self, shell: &mut Shell, frame: &PageFrame, modifiers: Modifiers) {
         let gesture = std::mem::replace(&mut self.gesture, Gesture::Idle);
         match gesture {
-            Gesture::Idle => {}
+            Gesture::Idle | Gesture::SelectText => {}
             Gesture::Draw { start, to } => {
                 let Some(to) = to else { return };
                 if (to.x - start.x).hypot(to.y - start.y) < MIN_DRAW {
@@ -467,12 +495,27 @@ impl Pointer {
     /// What to draw over the page for this frame, in view pixels.
     pub fn overlay(&self, frame: &PageFrame, modifiers: Modifiers) -> Overlay {
         let mut overlay = Overlay::default();
+        for spot in &frame.form {
+            let look = if spot.focused {
+                FieldLook::Focused
+            } else if spot.required {
+                FieldLook::Required
+            } else {
+                FieldLook::Plain
+            };
+            overlay
+                .fields
+                .push((view::object_rect(frame.view, spot.rect), look));
+        }
         for (current, rects) in &frame.finds {
             for bounds in rects {
                 overlay
                     .finds
                     .push((*current, view::object_rect(frame.view, *bounds)));
             }
+        }
+        for bounds in &frame.text {
+            overlay.text.push(view::object_rect(frame.view, *bounds));
         }
         if !frame.facts.editable {
             return overlay;
@@ -668,6 +711,16 @@ impl Pointer {
         let Some(frame) = PageFrame::of(shell) else {
             return outcome;
         };
+        if shell.mode() == Mode::View {
+            if event == PageEvent::Hover {
+                *coord = view::to_page(frame.view, at)
+                    .map_or_else(String::new, |(x, y)| format!("x: {x:.1}   y: {y:.1} pt"));
+            } else if event == PageEvent::Leave {
+                coord.clear();
+            }
+            self.view_event(shell, &frame, cursor, event, at, &mut outcome);
+            return outcome;
+        }
         let editable = frame.facts.editable;
         let selecting = frame.tool == Tool::Select;
         if !editable {
@@ -725,5 +778,71 @@ impl Pointer {
             _ => {}
         }
         outcome
+    }
+}
+
+impl Pointer {
+    /// View mode: a click on a form field fills it or opens it; anywhere else the pointer
+    /// selects text (drag), a word (double click), and the right button opens the menu.
+    fn view_event(
+        &mut self,
+        shell: &mut Shell,
+        frame: &PageFrame,
+        cursor: &mut Option<Cursor>,
+        event: PageEvent,
+        at: Point,
+        outcome: &mut PageOutcome,
+    ) {
+        self.hover = None;
+        let point = view::to_page(frame.view, at);
+        match event {
+            PageEvent::Hover => {
+                if self.gesture == Gesture::SelectText {
+                    if let Some((x, y)) = point {
+                        shell.text_drag(x, y);
+                        outcome.changed = true;
+                    }
+                    *cursor = Some(Cursor::Text);
+                } else {
+                    *cursor = match point {
+                        Some((x, y)) if shell.form_field_at(x, y) => Some(Cursor::PointingHand),
+                        _ => Some(Cursor::Text),
+                    };
+                }
+            }
+            PageEvent::Leave => {
+                if self.gesture == Gesture::Idle {
+                    *cursor = None;
+                }
+            }
+            PageEvent::Press => {
+                if let Some((x, y)) = point {
+                    shell.text_clear();
+                    if !shell.form_click(x, y) {
+                        shell.text_press(x, y);
+                        self.gesture = Gesture::SelectText;
+                    }
+                    outcome.changed = true;
+                }
+            }
+            PageEvent::Release => {
+                if self.gesture == Gesture::SelectText {
+                    self.gesture = Gesture::Idle;
+                    outcome.changed = true;
+                }
+            }
+            PageEvent::Double => {
+                if let Some((x, y)) = point
+                    && !shell.form_field_at(x, y)
+                {
+                    shell.text_word(x, y);
+                    outcome.changed = true;
+                }
+            }
+            PageEvent::Secondary => {
+                outcome.changed = true;
+                outcome.menu = true;
+            }
+        }
     }
 }

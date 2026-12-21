@@ -96,6 +96,28 @@ pub fn view<'a>(
         Space::new().width(16),
     ]
     .align_y(Alignment::Center);
+    if snapshot.fillable {
+        bar = bar
+            .push(tooltip(
+                button(text("Fillable form").size(TEXT))
+                    .padding([1, 8])
+                    .style(look::tinted(
+                        Color::from_rgb8(0xc8, 0xdc, 0xfa),
+                        Color::from_rgb8(0x10, 0x30, 0x70),
+                    ))
+                    .on_press(Message::Perform(Action::HighlightFields)),
+                container(
+                    text(
+                        "This document has fields to fill in. Click to switch the blue highlight.",
+                    )
+                    .size(TEXT),
+                )
+                .padding(4)
+                .style(look::framed(p, p.menu)),
+                tooltip::Position::Top,
+            ))
+            .push(Space::new().width(10));
+    }
     bar = bar
         .push(ai_switch(snapshot, p))
         .push(Space::new().width(10));

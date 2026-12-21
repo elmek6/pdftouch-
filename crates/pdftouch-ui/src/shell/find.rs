@@ -74,6 +74,9 @@ impl Shell {
         if self.mode() == mode {
             return;
         }
+        // an open form field is written before the mode changes; selected text is dropped
+        self.form_commit();
+        self.text_clear();
         match self.current_mut() {
             Some(open) => open.mode = mode,
             None => self.mode = mode,

@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use pdftouch_ui::action::Action;
 use pdftouch_ui::controller::Controller;
-use pdftouch_ui::menu::{CONTEXT_MENU, EDIT_BAR, Entry, Menu, STANDARD_BAR, VIEW_BAR};
+use pdftouch_ui::menu::{CONTEXT_MENU, EDIT_BAR, Entry, FORM_BAR, Menu, STANDARD_BAR, VIEW_BAR};
 use pdftouch_ui::shell::Mode;
 
 /// What one command looks like now.
@@ -77,6 +77,8 @@ pub struct Snapshot {
     pub thumbs: bool,
     /// The property panel is on.
     pub props: bool,
+    /// The current document is a form that can be filled in.
+    pub fillable: bool,
 }
 
 /// Every command that appears in a menu or bar.
@@ -102,7 +104,7 @@ fn listed() -> Vec<Action> {
     for menu in Menu::ALL {
         collect(menu.entries(), &mut out);
     }
-    for bar in [VIEW_BAR, STANDARD_BAR, EDIT_BAR, CONTEXT_MENU] {
+    for bar in [VIEW_BAR, STANDARD_BAR, EDIT_BAR, FORM_BAR, CONTEXT_MENU] {
         collect(bar, &mut out);
     }
     out
@@ -175,6 +177,7 @@ impl Snapshot {
             ai_gate: ctl.ai_gate.clone(),
             thumbs: ctl.show_thumbs,
             props: ctl.show_props,
+            fillable: ctl.shell.fillable(),
         }
     }
 

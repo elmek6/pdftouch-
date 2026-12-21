@@ -5,7 +5,9 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use iced::widget::{Space, canvas, column, container, image, scrollable, stack, text};
+use iced::widget::{
+    Space, canvas, column, container, image, pick_list, pin, scrollable, stack, text, text_input,
+};
 use iced::{Background, Color, Element, Length, Size, widget};
 use pdftouch_ui::controller::Controller;
 use pdftouch_ui::gesture::{Cursor, Pointer};
@@ -26,6 +28,40 @@ const PAGE_GAP: f64 = 12.0;
 
 /// The page area's container: live mode finds its place in the window by it.
 pub const AREA_ID: widget::Id = widget::Id::new("page-area");
+
+/// The text box laid over a form field being filled in.
+pub const FIELD_ID: widget::Id = widget::Id::new("form-field");
+
+/// The form field open for typing, as the strip draws it over its page.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FieldBox {
+    /// The page.
+    pub page: usize,
+    /// Where, in view pixels of that page.
+    pub rect: view::Rect,
+    /// A list to choose from (otherwise a text box).
+    pub choice: bool,
+    /// What is typed or chosen so far.
+    pub draft: String,
+    /// The choices of a list.
+    pub options: Vec<String>,
+}
+
+/// What the strip lays over its pages besides the pictures.
+pub struct Layers<'a, M> {
+    /// The marks of the current page.
+    pub marks: &'a [Mark],
+    /// The marks of the other pages in view (form fields).
+    pub others: &'a HashMap<usize, Vec<Mark>>,
+    /// The form field open for typing.
+    pub field: Option<&'a FieldBox>,
+    /// Typing in it.
+    pub on_type: fn(String) -> M,
+    /// Enter in it.
+    pub on_submit: M,
+    /// A choice of its list.
+    pub on_choose: fn(String) -> M,
+}
 
 /// The scroll area's identity, for scrolling it by command.
 pub fn scroll_id() -> widget::Id {
@@ -312,10 +348,18 @@ impl Pages {
         });
     }
 
+    /// The pages that have a picture and a canvas now.
+    pub fn shown(&self) -> Vec<usize> {
+        self.laid
+            .as_ref()
+            .map(|laid| laid.keep.clone().map(|index| laid.first + index).collect())
+            .unwrap_or_default()
+    }
+
     /// The strip as a widget.
     pub fn view<'a, M: Clone + 'a>(
         &'a self,
-        marks: &'a [Mark],
+        layers: Layers<'a, M>,
         cursor: Option<Cursor>,
         ctrl: bool,
         dark: bool,
@@ -365,7 +409,11 @@ impl Pages {
                 let program = PageCanvas {
                     page,
                     size: Size::new(w, h),
-                    marks: if is_current { marks } else { &[] },
+                    marks: if is_current {
+                        layers.marks
+                    } else {
+                        layers.others.get(&page).map_or(&[], Vec::as_slice)
+                    },
                     ghost: self.ghost.as_ref().filter(|_| is_current).map(|(_, h)| h),
                     cursor: cursor.filter(|_| is_current),
                     ctrl,
@@ -375,7 +423,11 @@ impl Pages {
                     .height(Length::Fixed(h))
                     .into();
                 let over = over.map(on_page);
-                stack![base, over]
+                let mut layered = stack![base, over];
+                if let Some(field) = layers.field.filter(|field| field.page == page) {
+                    layered = layered.push(field_widget(field, &layers));
+                }
+                layered
                     .width(Length::Fixed(w))
                     .height(Length::Fixed(h))
                     .into()
@@ -406,4 +458,38 @@ impl Pages {
             .style(grey)
             .into()
     }
+}
+
+/// The text box or list laid over a form field being filled in.
+fn field_widget<'a, M: Clone + 'a>(field: &'a FieldBox, layers: &Layers<'a, M>) -> Element<'a, M> {
+    let width = field.rect.width().max(24.0) as f32;
+    let height = field.rect.height().max(14.0) as f32;
+    let size = (height * 0.62).clamp(9.0, 20.0);
+    let inner: Element<'a, M> = if field.choice {
+        let on_choose = layers.on_choose;
+        pick_list(
+            field.options.clone(),
+            Some(field.draft.clone()).filter(|draft| !draft.is_empty()),
+            on_choose,
+        )
+        .text_size(size)
+        .padding(1)
+        .width(Length::Fixed(width))
+        .into()
+    } else {
+        text_input("", &field.draft)
+            .id(FIELD_ID)
+            .on_input(layers.on_type)
+            .on_submit(layers.on_submit.clone())
+            .size(size)
+            .padding(1)
+            .width(Length::Fixed(width))
+            .into()
+    };
+    pin(container(inner)
+        .height(Length::Fixed(height))
+        .center_y(Length::Fixed(height)))
+    .x(field.rect.left as f32)
+    .y(field.rect.top as f32)
+    .into()
 }

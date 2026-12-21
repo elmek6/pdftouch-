@@ -21,6 +21,7 @@ mod status;
 mod tabs;
 mod toolbar;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -41,7 +42,7 @@ use dialog::{DialogMessage, Dialogs};
 use icons::Icons;
 use menu::MenuState;
 use page_view::{PageEvent, PageMessage};
-use pages::Pages;
+use pages::{FieldBox, Pages};
 use panels::Panels;
 use snapshot::Snapshot;
 use toolbar::{FindBox, FindSwitch};
@@ -138,6 +139,12 @@ enum Message {
     ),
     /// The monitor's scale factor (at the start, and when the window moves to another monitor).
     Rescaled(f32),
+    /// Something was typed in the form field being filled in.
+    FormType(String),
+    /// Enter in the form field being filled in.
+    FormSubmit,
+    /// A choice of the form list being filled in.
+    FormChoose(String),
     /// Alt and a menu's letter: open that menu.
     OpenMenu(usize),
 }
@@ -164,6 +171,12 @@ struct App {
     coord: String,
     /// What is painted over the current page.
     marks: Vec<Mark>,
+    /// What is painted over the other pages in view (form fields).
+    other_marks: HashMap<usize, Vec<Mark>>,
+    /// The form field open for typing, as it is laid over the page.
+    field: Option<FieldBox>,
+    /// Which field the text box was last opened for (to give it the keyboard once).
+    field_open: Option<(String, usize)>,
     /// The page box is being typed in.
     page_typing: bool,
     /// A Tick is on its way.
@@ -219,6 +232,9 @@ impl App {
             fit: None,
             coord: String::new(),
             marks: Vec::new(),
+            other_marks: HashMap::new(),
+            field: None,
+            field_open: None,
             page_typing: false,
             tick_waiting: false,
             full_screen: false,
@@ -323,6 +339,18 @@ impl App {
         self.fit_page();
         let goto = self.pages.lay_out(&mut self.ctl, &mut self.pointer);
         self.overlay();
+        // a text box of the form that has just opened gets the keyboard
+        let open_now = self
+            .ctl
+            .shell
+            .form_edit()
+            .map(|edit| (edit.name.clone(), edit.page));
+        if open_now != self.field_open {
+            if open_now.is_some() && self.field.as_ref().is_some_and(|field| !field.choice) {
+                tasks.push(widget::operation::focus(pages::FIELD_ID));
+            }
+            self.field_open = open_now;
+        }
         if let Some(y) = goto {
             tasks.push(widget::operation::scroll_to(
                 pages::scroll_id(),
@@ -372,6 +400,8 @@ impl App {
     fn overlay(&mut self) {
         let Some(frame) = PageFrame::of(&mut self.ctl.shell) else {
             self.marks.clear();
+            self.other_marks.clear();
+            self.field = None;
             return;
         };
         let page = (
@@ -380,8 +410,70 @@ impl App {
         );
         let what = self.pointer.overlay(&frame, self.modifiers);
         self.marks = marks::marks(&what, page);
+        self.form_layers(&frame);
         let ghost = self.marks.iter().any(|mark| mark.kind == MarkKind::Ghost);
         self.pages.keep_ghost(&mut self.ctl, ghost);
+    }
+
+    /// The form fields of the other pages in view, and the field open for typing.
+    fn form_layers(&mut self, frame: &PageFrame) {
+        let (current, current_view, zoom) = (frame.facts.index, frame.view, frame.zoom);
+        self.other_marks.clear();
+        let shell = &mut self.ctl.shell;
+        for page in self.pages.shown() {
+            if page == current {
+                continue;
+            }
+            let spots = shell.form_spots(page);
+            if spots.is_empty() {
+                continue;
+            }
+            let Some(device) = shell.page_to_device(page) else {
+                continue;
+            };
+            let matrix = view::view_matrix(device, zoom);
+            let size = (0.0, 0.0);
+            let overlay = pdftouch_ui::gesture::Overlay {
+                fields: spots
+                    .iter()
+                    .map(|spot| {
+                        let look = if spot.required {
+                            pdftouch_ui::gesture::FieldLook::Required
+                        } else {
+                            pdftouch_ui::gesture::FieldLook::Plain
+                        };
+                        (view::object_rect(matrix, spot.rect), look)
+                    })
+                    .collect(),
+                ..Default::default()
+            };
+            self.other_marks.insert(page, marks::marks(&overlay, size));
+        }
+        let edit = shell.form_edit().cloned();
+        self.field = edit.map(|edit| {
+            let matrix = if edit.page == current {
+                Some(current_view)
+            } else {
+                shell
+                    .page_to_device(edit.page)
+                    .map(|device| view::view_matrix(device, zoom))
+            };
+            FieldBox {
+                page: edit.page,
+                rect: matrix.map_or(
+                    view::Rect {
+                        left: 0.0,
+                        top: 0.0,
+                        right: 0.0,
+                        bottom: 0.0,
+                    },
+                    |matrix| view::object_rect(matrix, edit.rect),
+                ),
+                choice: !edit.is_text(),
+                draft: edit.draft.clone(),
+                options: edit.options.clone(),
+            }
+        });
     }
 
     /// Carry out a command and write the window again.
@@ -645,6 +737,21 @@ impl App {
                 }
             }
             Message::FindText(text) => self.ctl.find_text = text,
+            Message::FormType(text) => {
+                self.ctl.shell.form_type(text);
+                if let (Some(field), Some(edit)) = (self.field.as_mut(), self.ctl.shell.form_edit())
+                {
+                    field.draft = edit.draft.clone();
+                }
+            }
+            Message::FormSubmit => {
+                self.ctl.shell.form_commit();
+                return self.sync();
+            }
+            Message::FormChoose(choice) => {
+                self.ctl.shell.form_choose(choice);
+                return self.sync();
+            }
             Message::FindSubmit => {
                 self.ctl.submit_find(false);
                 return self.sync();
@@ -833,8 +940,16 @@ impl App {
         let lift = palette.icon_lift;
         let snapshot = &self.snapshot;
 
+        let layers = pages::Layers {
+            marks: &self.marks,
+            others: &self.other_marks,
+            field: self.field.as_ref(),
+            on_type: Message::FormType,
+            on_submit: Message::FormSubmit,
+            on_choose: Message::FormChoose,
+        };
         let page = self.pages.view(
-            &self.marks,
+            layers,
             self.cursor,
             self.modifiers.ctrl,
             kind == ThemeKind::Dark,

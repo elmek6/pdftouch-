@@ -16,6 +16,8 @@ use pdftouch_ui::view::{self, Rect, ResizeCursor};
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 /// The accent colour of the marks.
 const ACCENT: Color = Color::from_rgb(0.2, 0.6, 1.0);
+/// The pale blue a form field is painted with (View > Highlight Fields).
+const FIELD_BLUE: Color = Color::from_rgba(0.6, 0.75, 1.0, 0.35);
 
 /// What the mouse did on a page.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -183,6 +185,7 @@ impl canvas::Program<PageMessage> for PageCanvas<'_> {
             Some(Cursor::Grabbing) => mouse::Interaction::Grabbing,
             Some(Cursor::PointingHand) => mouse::Interaction::Pointer,
             Some(Cursor::Crosshair) => mouse::Interaction::Crosshair,
+            Some(Cursor::Text) => mouse::Interaction::Text,
             Some(Cursor::Resize(ResizeCursor::Vertical)) => mouse::Interaction::ResizingVertically,
             Some(Cursor::Resize(ResizeCursor::Horizontal)) => {
                 mouse::Interaction::ResizingHorizontally
@@ -243,6 +246,28 @@ impl PageCanvas<'_> {
                 }
             }
             MarkKind::Ghost => self.ghost(frame, mark, rect),
+            MarkKind::Field => frame.fill_rectangle(at, size, FIELD_BLUE),
+            MarkKind::FieldRequired => {
+                frame.fill_rectangle(at, size, FIELD_BLUE);
+                outline(frame, Color::from_rgb(0.85, 0.1, 0.1));
+            }
+            MarkKind::FieldFocused => {
+                frame.fill_rectangle(
+                    at,
+                    size,
+                    Color {
+                        a: 0.7,
+                        ..FIELD_BLUE
+                    },
+                );
+                frame.stroke(
+                    &Path::rectangle(at, size),
+                    Stroke::default().with_color(ACCENT).with_width(1.5),
+                );
+            }
+            MarkKind::TextSelection => {
+                frame.fill_rectangle(at, size, Color::from_rgba(0.2, 0.45, 1.0, 0.3));
+            }
         }
     }
 

@@ -148,6 +148,18 @@ pub fn load_library() -> Result<Pdfium, RenderError> {
         .map_err(RenderError::Library)
 }
 
+/// How many characters of one page [`PdfiumViewer::page_chars`] reads.
+pub const MAX_CHARS: usize = 200_000;
+
+/// One character of a page's text, as text selection reads it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PageChar {
+    /// The character.
+    pub ch: char,
+    /// Its box `[left, bottom, right, top]` in page points; `None` for made-up spaces.
+    pub rect: Option<[f64; 4]>,
+}
+
 /// A renderer for one open document.
 pub struct PdfiumViewer<'a> {
     pdfium: &'a Pdfium,
@@ -335,6 +347,42 @@ impl<'a> PdfiumViewer<'a> {
             }
         }
         hits
+    }
+
+    /// Every character of a page's text in reading order, with its box `[left, bottom, right,
+    /// top]` in page points (`None` for spaces and line ends PDFium makes up). At most
+    /// [`MAX_CHARS`] are read; a page PDFium cannot read has none.
+    pub fn page_chars(&self, page: usize) -> Vec<PageChar> {
+        let Some(loaded) = self.pdfium_page(page) else {
+            return Vec::new();
+        };
+        let Ok(text) = loaded.text() else {
+            return Vec::new();
+        };
+        text.chars()
+            .iter()
+            .take(MAX_CHARS)
+            .map(|char| {
+                let c = char.unicode_char().unwrap_or(' ');
+                let rect = if c.is_whitespace() {
+                    None
+                } else {
+                    char.loose_bounds()
+                        .or_else(|_| char.tight_bounds())
+                        .ok()
+                        .map(|b| {
+                            [
+                                f64::from(b.left().value),
+                                f64::from(b.bottom().value),
+                                f64::from(b.right().value),
+                                f64::from(b.top().value),
+                            ]
+                        })
+                        .filter(|r| r.iter().all(|v| v.is_finite()))
+                };
+                PageChar { ch: c, rect }
+            })
+            .collect()
     }
 
     /// The pixels of an image object as they are stored (no transform, mask or filter), or

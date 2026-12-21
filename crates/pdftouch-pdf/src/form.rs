@@ -26,6 +26,8 @@ const MAX_VALUE: usize = 32_768;
 
 /// `/Ff` bit 1: the user cannot change the field.
 const FF_READ_ONLY: i64 = 1;
+/// `/Ff` bit 2: the field must have a value before the form is sent.
+const FF_REQUIRED: i64 = 1 << 1;
 /// `/Ff` bit 13 (text): several lines.
 const FF_MULTILINE: i64 = 1 << 12;
 /// `/Ff` bit 16 (button): radio button.
@@ -58,6 +60,17 @@ pub enum FormFieldKind {
     Signature,
 }
 
+/// One widget (the box drawn on a page) of a field.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FormWidget {
+    /// The page it is on, counted from 0.
+    pub page: Option<usize>,
+    /// Where it is on that page, as (left, bottom, right, top) in points.
+    pub rect: Option<[f64; 4]>,
+    /// For a check box or radio button: the state this widget shows when it is on.
+    pub on_state: Option<String>,
+}
+
 /// One field of the form, as a reader sees it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FormField {
@@ -82,6 +95,14 @@ pub struct FormField {
     pub page: Option<usize>,
     /// Where the first widget is on that page, as (left, bottom, right, top) in points.
     pub rect: Option<[f64; 4]>,
+    /// Every widget of the field, in file order.
+    pub widgets: Vec<FormWidget>,
+    /// The field must be filled in (`/Ff` bit 2).
+    pub required: bool,
+    /// The value Reset Form gives back (`/DV`); empty or `Off` when there is none.
+    pub default: String,
+    /// A drop-down list the user may also type into.
+    pub editable: bool,
 }
 
 /// An answer for a field.
@@ -467,7 +488,37 @@ fn describe(
             .iter()
             .find_map(|widget| pages.get(widget).copied()),
         rect: first.and_then(|widget| rect_of(file, widget)),
+        widgets: terminal
+            .widgets
+            .iter()
+            .map(|widget| FormWidget {
+                page: pages.get(widget).copied(),
+                rect: rect_of(file, *widget),
+                on_state: if is_button {
+                    on_states(file, *widget).into_iter().next()
+                } else {
+                    None
+                },
+            })
+            .collect(),
+        required: ff & FF_REQUIRED != 0,
+        default: default_value(file, terminal.id),
+        editable: kind == FormFieldKind::ComboBox && ff & FF_EDIT != 0,
     }
+}
+
+/// `/DV`, read like `/V`.
+fn default_value(file: &lopdf::Document, id: lopdf::ObjectId) -> String {
+    let value = match inherited(file, id, b"DV") {
+        Some(lopdf::Object::Array(items)) => items
+            .iter()
+            .filter_map(|item| text_value(file, item))
+            .collect::<Vec<_>>()
+            .join(", "),
+        Some(object) => text_value(file, object).unwrap_or_default(),
+        None => String::new(),
+    };
+    if value == "Off" { String::new() } else { value }
 }
 
 // ---------------------------------------------------------------------- writing
@@ -492,10 +543,30 @@ fn fill_one(file: &mut lopdf::Document, terminal: &Terminal, value: &FormValue) 
             set_button(file, terminal, &chosen);
             Ok(())
         }
-        (FormFieldKind::CheckBox, FormValue::Text(_)) => Err(form_error(FormError::WrongType {
-            field: name.clone(),
-            wants: "true or false",
-        })),
+        // a check box of several widgets ("nein" / "ja"): the on-state names the widget
+        (FormFieldKind::CheckBox, FormValue::Text(text)) => {
+            let mut states = Vec::new();
+            for widget in &terminal.widgets {
+                for state in on_states(file, *widget) {
+                    if !states.contains(&state) {
+                        states.push(state);
+                    }
+                }
+            }
+            let chosen = if text.is_empty() {
+                "Off"
+            } else {
+                text.as_str()
+            };
+            if chosen != "Off" && !states.iter().any(|state| state == chosen) {
+                return Err(form_error(FormError::NotAnOption {
+                    field: name.clone(),
+                    options: states,
+                }));
+            }
+            set_button(file, terminal, chosen);
+            Ok(())
+        }
         (FormFieldKind::ListBox, FormValue::List(items)) => {
             let options = choices(file, terminal.id);
             let multi = flags(file, terminal.id) & FF_MULTI_SELECT != 0;
@@ -531,13 +602,18 @@ fn fill_one(file: &mut lopdf::Document, terminal: &Terminal, value: &FormValue) 
             for widget in &terminal.widgets {
                 states.extend(on_states(file, *widget));
             }
-            if text != "Off" && !states.contains(text) {
+            if !text.is_empty() && text != "Off" && !states.contains(text) {
                 return Err(form_error(FormError::NotAnOption {
                     field: name.clone(),
                     options: states,
                 }));
             }
-            set_button(file, terminal, text);
+            let chosen = if text.is_empty() {
+                "Off"
+            } else {
+                text.as_str()
+            };
+            set_button(file, terminal, chosen);
             Ok(())
         }
         (FormFieldKind::ComboBox | FormFieldKind::ListBox, FormValue::Text(text)) => {

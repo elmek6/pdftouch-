@@ -78,6 +78,8 @@ pub struct Bridge {
     asks: Vec<Ask>,
     /// The number the next question gets.
     next_ask: u64,
+    /// The first sync has run: a gate started after it was the person's click.
+    synced: bool,
 }
 
 /// A caller the person is asked about.
@@ -107,6 +109,7 @@ impl Bridge {
             allowed: Default::default(),
             asks: Vec::new(),
             next_ask: ASK_BASE,
+            synced: false,
         }
     }
 
@@ -159,6 +162,7 @@ impl Bridge {
     /// `ctl.ai_gate` what happened (a gate that cannot start switches the setting off).
     pub fn sync_gate(&mut self, ctl: &mut Controller) {
         self.share_allowed(ctl);
+        let clicked = std::mem::replace(&mut self.synced, true);
         if ctl.ai_access == self.gate.is_some() {
             return;
         }
@@ -187,6 +191,13 @@ impl Bridge {
                     "Address: http://127.0.0.1:{}/mcp. The first time an assistant calls, you are asked.",
                     gate.port
                 );
+                // The user pressed the switch to hand the address to an assistant: copy it.
+                if clicked {
+                    let _ = pdftouch_ui::sysclip::put_plain_text(&format!(
+                        "Assistants may ask to connect. Click to stop.\n{}",
+                        ctl.ai_gate
+                    ));
+                }
                 self.gate = Some(gate);
             }
             Err(message) => {

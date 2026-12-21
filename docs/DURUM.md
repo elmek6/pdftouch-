@@ -73,6 +73,7 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
 | MCP M-1: `render_*` için `dpi` (varsayılan 100), `format` png/jpeg, `quality`, `max_px` hepsinde, `render_page` `clip`; resim yanında `bytes`, `dpi` | 2026-12-20 | `mcp/tests/read.rs` |
 | MCP M-5a: `add_image` `data` (base64 PNG/JPEG, en çok 8 MB, sihirli bayt denetimi; `path` ile tam biri) | 2026-12-20, bu commit | `mcp/tests/edit.rs`, `ui/tests/live.rs` (canlı kip: ekle, `get_object`, `undo`) |
 | `Derle.bat` her kipte `Portable\` klasörünü doldurur ve oradan açar (exe + `pdfium.dll` + lisanslar; klasör silinmez); `pdftouch-mcp.exe` silindi (`main.rs` gitti) (pencere kendi HTTP kapısını taşır; crate kütüphane olarak kalır) | 2026-12-20 | `Derle.bat` çalıştırılmadı (yalnızca betik düzenlendi) |
+| Pencerede form doldurma + View kipinde metin seçip kopyalama (0.1.16): doldurulabilir form bir kez anlaşılır (alan listesi sürüm başına önbellekte), durum çubuğunda `Fillable form`, View araç çubuğu açık mavi + `Highlight`/`Reset form`; alanlar açık mavi, boş zorunlu alan kırmızı kenarlı; tıklama onay kutusu/radyoyu doldurur, metin kutusu/listede üstüne `text_input`/`pick_list` açılır (Enter/Tab/başka yere tık yazar, Esc bırakır), Tab alan alan gezer, geri alma View kipinde de açık; metin: sürükle, çift tık kelime, Ctrl+A sayfa, Ctrl+C; BUG 1: çok kutulu onay kutusu seçenek adını (`"ja"`) alır | 2026-12-22 | `pdf/tests/form.rs`, `ui/tests/form.rs`, clippy temiz; **pencerede denenmedi** (kullanıcı deneyecek) |
 
 ## Sıradaki adımlar
 
@@ -106,13 +107,22 @@ Eskiden kalan, bekleyen:
 - "Gözle denenmedi" listesindeki parçalar kullanıcı kullandıkça kapanır.
 6. **MCP sunucusu — bitti (2026-11-18, M1 `45391a7` … M6b `c357207`, M7 bu commit):** kurallar, araçlar, bağlanma ve elle denenecekler `docs/MCP.md`'de; ayrıntı commit'lerde. Açık: `docs/MCP.md > Elle denenecekler`.
 
-7. **Form doldurma (F1, kullanıcı isteği 2026-12-08) — kod bitti, elle denenmedi:** MCP'ye `list_form_fields` + `fill_form` (AcroForm: metin, onay kutusu, radyo, açılır liste/liste kutusu; değer `/V` + basit `/AP` + `/NeedAppearances`). Katmanlar: `pdftouch-pdf/src/form.rs` (L1), `Document::form_fields/fill_form` (L2, tek geri alma adımı), `pdftouch-mcp` (araçlar + batch adımı). Testler: `pdf/tests/form.rs`, `mcp/tests/form.rs`. **Kalan:** (a) gerçek bir form PDF'inde pencerede + başka okuyucuda denemek (`docs/MCP.md > Elle denenecekler`); (b) ~~bitti~~: `/AP` Helvetica + `/Differences` ile ğ Ğ ş Ş ı İ'yi çizer (genişlikler dahil); WinAnsi 128–159 (€ … ™ vb.) kendi koduyla, WinAnsi dışı karakterler `?` ve `NeedAppearances` kalır; liste kutusu `/Q` hizalar ve seçili öğeye kaydırır (`/TI` yazılır); (c) ~~bitti~~: `/Q` Helvetica genişlikleriyle, `/DA` rengi (g/rg/k) + boyutu (0 = sığdır), çok seçimli liste kutusu (`fill_form` dizi alır, `/V` dizi + `/I`, `multi_select` alanı); (d) arayüzde (Slint) form doldurma yok, yalnızca MCP; (e) Python karşılığı yok, karşılaştırma betiği yok.
+7. **Form doldurma (F1, kullanıcı isteği 2026-12-08) — kod bitti, elle denenmedi:** MCP'ye `list_form_fields` + `fill_form` (AcroForm: metin, onay kutusu, radyo, açılır liste/liste kutusu; değer `/V` + basit `/AP` + `/NeedAppearances`). Katmanlar: `pdftouch-pdf/src/form.rs` (L1), `Document::form_fields/fill_form` (L2, tek geri alma adımı), `pdftouch-mcp` (araçlar + batch adımı). Testler: `pdf/tests/form.rs`, `mcp/tests/form.rs`. **Kalan:** (a) gerçek bir form PDF'inde pencerede + başka okuyucuda denemek (`docs/MCP.md > Elle denenecekler`); (b) ~~bitti~~: `/AP` Helvetica + `/Differences` ile ğ Ğ ş Ş ı İ'yi çizer (genişlikler dahil); WinAnsi 128–159 (€ … ™ vb.) kendi koduyla, WinAnsi dışı karakterler `?` ve `NeedAppearances` kalır; liste kutusu `/Q` hizalar ve seçili öğeye kaydırır (`/TI` yazılır); (c) ~~bitti~~: `/Q` Helvetica genişlikleriyle, `/DA` rengi (g/rg/k) + boyutu (0 = sığdır), çok seçimli liste kutusu (`fill_form` dizi alır, `/V` dizi + `/I`, `multi_select` alanı); (d) ~~bitti 2026-12-22~~: pencerede form doldurma (Açık kalemler > Form doldurma); (e) Python karşılığı yok, karşılaştırma betiği yok.
 
 8. **OCR (kullanıcı onayı 2026-12-12):** (a) **BİTTİ** — yeni crate `pdftouch-ocr` (L3, `windows` crate'i yalnızca burada), Object > OCR ve OCR (invisible text) (`Action::Ocr`/`OcrInvisible`, tek görüntü seçiliyken açık), MCP `ocr_image`; satırlar görüntünün matrisine göre Add Text'in insert yoluyla (`add_text_as`, `Tr 3` seçeneği) tek geri alma adımında yazılır; Windows OCR dili yoksa hata mesajı, testler atlanır. Bilinen sınır: yazı tipi genişliği satır genişliğine uydurulmaz (Tz yok), renk hep siyah. (b) **OCR+** bekliyor: seçili alanın görüntüsü MCP ile bağlı yapay zekâya verilir, o biçime (kalın, hizalama, tablo) dikkat ederek mevcut ekleme araçlarıyla tek geri alma adımında yazar; MCP'ye "seçili alanın görüntüsü" aracı gerekir (`render_object` buna yakın); yalnızca bağlı bir yapay zekâ varken çalışır.
 
 ## Açık kalemler
 
 Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
+
+- **Form doldurma, pencerede (2026-12-22) — bilinçli bırakılanlar:** çok satırlı metin kutusu tek
+  satırlık kutuyla doldurulur (Enter yazar); çok seçimli liste kutusu pencerede tek seçim alır (MCP
+  dizi alır); Tab yalnızca metin kutusu ve listeler arasında gezer, onay kutusu/radyo tıklamayla
+  (Space ile işaretleme yok); Reset Form onay sormaz (Undo geri alır); hesaplanan alanlar,
+  JavaScript, imza alanı, Flatten, FDF/XFDF yok. Vurgu ayarı kalıcı değil (her açılışta açık).
+- **MCP BUG 2 (2026-12-21, kullanıcı raporu):** `ui_state` + `screenshot` sonrası HTTP kapısı yanıt
+  vermez oldu, `GET /mcp` hiç bitmedi; şüpheli: pencere çağrısı ya da arada açılan ikinci belge.
+  İncelenmedi.
 
 - **Seçim çerçevesi sayfa dışında bırakılınca takılı kalıyor (2026-12-20, kullanıcı gözlemi):** sayfada
   çerçeve seçimi başlatılıp fare tuşu basılıyken imleç sayfanın dışına götürülüp bırakılınca çerçeve

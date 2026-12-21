@@ -38,6 +38,9 @@ impl SystemClipboard for Shared {
     fn put_picture(&mut self, dib: &[u8]) -> Result<(), String> {
         self.0.borrow_mut().put_picture(dib)
     }
+    fn put_text(&mut self, text: &str) -> Result<(), String> {
+        self.0.borrow_mut().put_text(text)
+    }
     fn objects(&mut self) -> Option<(Vec<u8>, String)> {
         self.0.borrow_mut().objects()
     }

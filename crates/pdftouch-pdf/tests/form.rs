@@ -311,7 +311,7 @@ fn refuses_what_a_field_cannot_take() {
     ));
     assert!(matches!(
         fail("agree", text("yes")),
-        FormError::WrongType { .. }
+        FormError::NotAnOption { .. }
     ));
     assert!(matches!(
         fail("name", FormValue::Checked(true)),
@@ -751,4 +751,94 @@ fn a_list_box_aligns_its_lines_by_q() {
         "{xs:?}"
     );
     assert!((xs[2] - (4.0 + 92.0 - 11.12)).abs() < 0.05, "{xs:?}");
+}
+
+/// A check box of two widgets, "nein" and "ja" (not a radio group): one page, `/DV` "nein",
+/// required.
+fn two_state_check() -> Vec<u8> {
+    let mut doc = lopdf::Document::with_version("1.7");
+    let pages_id = doc.new_object_id();
+    let page_id = doc.new_object_id();
+    let field = doc.add_object(Object::Dictionary(dict(vec![
+        ("FT", name("Btn")),
+        ("Ff", Object::Integer(1 << 1)),
+        ("T", string("zuzug")),
+        ("DV", name("nein")),
+        ("V", name("Off")),
+    ])));
+    let mut kids = Vec::new();
+    for (state, left) in [("nein", 50), ("ja", 100)] {
+        let appearance = on_off_appearance(&mut doc, state);
+        let widget = doc.add_object(Object::Dictionary(dict(vec![
+            ("Type", name("Annot")),
+            ("Subtype", name("Widget")),
+            ("Parent", Object::Reference(field)),
+            ("AS", name("Off")),
+            ("AP", appearance),
+            ("Rect", rect(left, 600, left + 14, 614)),
+        ])));
+        kids.push(Object::Reference(widget));
+    }
+    if let Ok(dict) = doc.get_dictionary_mut(field) {
+        dict.set("Kids", Object::Array(kids.clone()));
+    }
+    doc.objects.insert(
+        page_id,
+        Object::Dictionary(dict(vec![
+            ("Type", name("Page")),
+            ("Parent", Object::Reference(pages_id)),
+            ("MediaBox", rect(0, 0, 612, 792)),
+            ("Annots", Object::Array(kids)),
+        ])),
+    );
+    doc.objects.insert(
+        pages_id,
+        Object::Dictionary(dict(vec![
+            ("Type", name("Pages")),
+            ("Kids", Object::Array(vec![Object::Reference(page_id)])),
+            ("Count", Object::Integer(1)),
+        ])),
+    );
+    let catalog = doc.add_object(Object::Dictionary(dict(vec![
+        ("Type", name("Catalog")),
+        ("Pages", Object::Reference(pages_id)),
+        (
+            "AcroForm",
+            Object::Dictionary(dict(vec![(
+                "Fields",
+                Object::Array(vec![Object::Reference(field)]),
+            )])),
+        ),
+    ])));
+    doc.trailer.set("Root", Object::Reference(catalog));
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).expect("saves");
+    bytes
+}
+
+#[test]
+fn a_check_box_of_two_widgets_takes_the_on_state_of_the_second() {
+    let file = open(&two_state_check());
+    let field = &file.form_fields()[0];
+    assert_eq!(field.kind, FormFieldKind::CheckBox);
+    assert_eq!(field.options, ["nein", "ja"]);
+    assert!(field.required);
+    assert_eq!(field.default, "nein");
+    let states: Vec<Option<&str>> = field
+        .widgets
+        .iter()
+        .map(|widget| widget.on_state.as_deref())
+        .collect();
+    assert_eq!(states, [Some("nein"), Some("ja")]);
+    assert_eq!(field.widgets[1].rect, Some([100.0, 600.0, 114.0, 614.0]));
+    assert_eq!(field.widgets[1].page, Some(0));
+
+    file.fill_form(&[("zuzug".into(), text("ja"))]).expect("ja");
+    assert_eq!(file.form_fields()[0].value, "ja");
+    file.fill_form(&[("zuzug".into(), text(""))]).expect("off");
+    assert_eq!(file.form_fields()[0].value, "");
+    assert!(matches!(
+        file.fill_form(&[("zuzug".into(), text("vielleicht"))]),
+        Err(pdftouch_pdf::FileError::Form(FormError::NotAnOption { .. }))
+    ));
 }

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use pdftouch_core::kinds::Kind;
 use pdftouch_ui::action::{Action, Availability, Chord, FILTER_KINDS, Key};
-use pdftouch_ui::menu::{EDIT_BAR, Entry, Menu, STANDARD_BAR, VIEW_BAR};
+use pdftouch_ui::menu::{EDIT_BAR, Entry, FORM_BAR, Menu, STANDARD_BAR, VIEW_BAR};
 use pdftouch_ui::theme::ThemeKind;
 
 #[test]
@@ -78,7 +78,7 @@ fn a_shortcut_reads_the_way_a_menu_writes_it() {
 #[test]
 fn every_toolbar_button_is_in_a_menu_as_well() {
     let in_menus = Action::all();
-    for row in [STANDARD_BAR, EDIT_BAR, VIEW_BAR] {
+    for row in [STANDARD_BAR, EDIT_BAR, VIEW_BAR, FORM_BAR] {
         for entry in row {
             if let Entry::Command(action) = entry {
                 assert!(
@@ -165,6 +165,8 @@ fn what_this_stage_carries_out_is_what_it_says_it_does() {
             Action::Find,
             Action::FindNext,
             Action::FindPrevious,
+            Action::HighlightFields,
+            Action::ResetForm,
             Action::Filter(Kind::Text),
             Action::Filter(Kind::Path),
             Action::Filter(Kind::Image),

@@ -5,7 +5,7 @@
 //! the page picture. [`marks`] makes that list, in the order they are painted. Every number is
 //! in view pixels, the page's top-left corner being the origin.
 
-use crate::gesture::Overlay;
+use crate::gesture::{FieldLook, Overlay};
 use crate::shell::Tool;
 use crate::view::{HANDLE, Point, Rect};
 
@@ -34,6 +34,14 @@ pub enum MarkKind {
     DrawLine,
     /// A part of the page picture shown somewhere else, as the object follows the pointer.
     Ghost,
+    /// A form field that can be filled in (pale blue).
+    Field,
+    /// A form field that must be filled in and is empty (pale blue, red edge).
+    FieldRequired,
+    /// The form field open for typing.
+    FieldFocused,
+    /// Selected text (View mode).
+    TextSelection,
 }
 
 /// One thing to paint over the page.
@@ -95,6 +103,17 @@ fn ghost(from: Rect, to: Rect, page: (f64, f64)) -> Option<Mark> {
 /// The marks of an overlay on a page of `page` view pixels, in painting order.
 pub fn marks(overlay: &Overlay, page: (f64, f64)) -> Vec<Mark> {
     let mut marks = Vec::new();
+    for (rect, look) in &overlay.fields {
+        let kind = match look {
+            FieldLook::Plain => MarkKind::Field,
+            FieldLook::Required => MarkKind::FieldRequired,
+            FieldLook::Focused => MarkKind::FieldFocused,
+        };
+        marks.push(Mark::of(kind, *rect));
+    }
+    for rect in &overlay.text {
+        marks.push(Mark::of(MarkKind::TextSelection, *rect));
+    }
     for (current, rect) in &overlay.finds {
         let kind = if *current {
             MarkKind::FindCurrent

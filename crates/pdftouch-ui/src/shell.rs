@@ -25,6 +25,7 @@ use crate::view;
 
 mod clip;
 mod find;
+mod form;
 mod imagedoc;
 mod images;
 mod lend;
@@ -39,6 +40,7 @@ mod tools;
 use clip::Held;
 pub use clip::Pasted;
 pub use find::{Find, Hit, MAX_TOTAL_HITS, Mode};
+pub use form::{FieldEdit, FormSpot, TextSelection};
 pub use imagedoc::{ImageFormat, ImageSource, NewPicture, is_image_file};
 pub use lend::LiveDocs;
 pub use objects::{ObjectEdit, ObjectInfo};
@@ -105,6 +107,14 @@ pub struct OpenDoc {
     pub key: u64,
     /// Whether this document may be changed: every document has its own mode.
     mode: Mode,
+    /// The form fields as last read.
+    form: form::FormCache,
+    /// The text box or list open for typing (View mode).
+    editing: Option<FieldEdit>,
+    /// The characters of a page as last read, for text selection.
+    chars: form::CharCache,
+    /// The selected text (View mode).
+    text_selection: Option<TextSelection>,
 }
 
 impl OpenDoc {
@@ -119,6 +129,10 @@ impl OpenDoc {
             image: None,
             fitted: false,
             key: next_key(),
+            form: form::FormCache::default(),
+            editing: None,
+            chars: form::CharCache::default(),
+            text_selection: None,
         }
     }
 
@@ -194,6 +208,8 @@ pub struct Shell {
     mode: Mode,
     /// The text search of the current document.
     find: Find,
+    /// View > Highlight Fields: the form fields are painted pale blue.
+    highlight: bool,
 }
 
 impl Default for Shell {
@@ -219,6 +235,7 @@ impl Shell {
             store: Store::in_memory(),
             mode: Mode::Edit,
             find: Find::default(),
+            highlight: true,
         }
     }
 

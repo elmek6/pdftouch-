@@ -456,6 +456,7 @@ impl Controller {
             Action::ContinuousScrolling => Some(self.continuous),
             Action::AiAccess => Some(self.ai_access),
             Action::EditMode => Some(self.shell.mode() == Mode::Edit),
+            Action::HighlightFields => Some(self.shell.highlight_fields()),
             _ => None,
         }
     }
@@ -637,9 +638,20 @@ impl Controller {
         if !action.ready() {
             return false;
         }
-        // View mode is read-only: nothing that changes the document, pasting included
-        if action.edits() && self.shell.mode() == Mode::View {
+        // View mode is read-only: nothing that changes the document, pasting included; a
+        // form filled in there can still be taken back
+        let view = self.shell.mode() == Mode::View;
+        if action.edits()
+            && view
+            && !(matches!(action, Action::Undo | Action::Redo) && self.shell.fillable())
+        {
             return false;
+        }
+        if view && action == Action::Copy {
+            return self.shell.has_text_selection();
+        }
+        if matches!(action, Action::HighlightFields | Action::ResetForm) {
+            return self.shell.fillable();
         }
         if action == Action::Paste {
             return self.shell.current().is_some() && self.shell.can_paste();
@@ -742,10 +754,12 @@ impl Controller {
             Action::SaveAs => self.save_current(true),
             Action::Exit => self.effects.push(Effect::CloseWindow),
             Action::Undo => {
+                self.shell.form_cancel();
                 let outcome = self.shell.undo();
                 self.shell.report(outcome);
             }
             Action::Redo => {
+                self.shell.form_cancel();
                 let outcome = self.shell.redo();
                 self.shell.report(outcome);
             }
@@ -793,6 +807,17 @@ impl Controller {
             Action::ActualSize => self.shell.set_zoom(1.0),
             Action::FitWidth => self.effects.push(Effect::Fit(Fit::Width)),
             Action::FitPage => self.effects.push(Effect::Fit(Fit::Page)),
+            // View mode: Ctrl+A selects the page's text, Tab goes from field to field
+            Action::SelectAll if self.shell.mode() == Mode::View => self.shell.text_select_all(),
+            Action::NextObject if self.shell.mode() == Mode::View => self.shell.form_step(false),
+            Action::PreviousObject if self.shell.mode() == Mode::View => {
+                self.shell.form_step(true);
+            }
+            Action::Deselect if self.shell.mode() == Mode::View => {
+                self.shell.form_cancel();
+                self.shell.text_clear();
+                self.effects.push(Effect::CancelPointer);
+            }
             Action::SelectAll => self.shell.select_all(),
             Action::NextObject => self.shell.step_selection(1),
             Action::PreviousObject => self.shell.step_selection(-1),
@@ -820,6 +845,10 @@ impl Controller {
             }
             Action::AddImageClipboard => {
                 let outcome = self.shell.add_image_from_clipboard();
+                self.shell.report(outcome);
+            }
+            Action::Copy if self.shell.mode() == Mode::View => {
+                let outcome = self.shell.copy_text();
                 self.shell.report(outcome);
             }
             Action::Copy => {
@@ -882,6 +911,11 @@ impl Controller {
             }
             Action::FindNext => self.shell.find_step(1),
             Action::FindPrevious => self.shell.find_step(-1),
+            Action::HighlightFields => self.shell.toggle_highlight_fields(),
+            Action::ResetForm => {
+                let outcome = self.shell.reset_form();
+                self.shell.report(outcome);
+            }
             Action::PageThumbnails => {
                 self.show_thumbs = !self.show_thumbs;
                 let on = self.show_thumbs;
