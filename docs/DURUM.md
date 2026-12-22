@@ -94,6 +94,8 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
 
 **Büyük plan (ileride, kullanıcı kararı 2026-12-20):** (çok istemcili pencere bitti: boru silindi, pencere kendi HTTP kapısını taşıyor, 0.1.13)
 - `get_text` çok sütun ve `extract_image` kutusu bitti (0.1.34).
+- **Kullanıcının seçimini bekleyen iki iş (2026-12-22):** (1) OCR+ (8. madde, b); (2) tek pencere (`Açık kalemler > Tek örnek yok`). İkisi de önce kısa plan ister.
+- 0.1.37 gerçek pencerede denenecek: View/Edit düğmesinde sayfa sığmalı; listeli formun Print önizlemesinde ok görünmemeli.
 
 **iced geçişi (2026-12-18):** I1–I8 bitti; I8 `cf38daf` Slint'i sildi (`pdftouch.exe` artık iced). Sıradaki: kullanıcı turu (iced penceresi elle).
 
@@ -288,6 +290,7 @@ göstergedir. Ölçüm 2026-10-26, S7 sonrası (yalnızca Slint):
 - **iced geçişi I1–I7 (2026-12-18):** `pdftouch-iced` `src/` 5.079 satır (testler içinde), `pdftouch-ui` `src/` 16.035 (çoğu Slint'ten taşındı); iced debug exe 45,7 MB (I5) → 49,3 MB (I7d); `--hizli` toplam 87 sn (I7d, testler dahil) ile 3 dk 38 sn (I6) arası; 5 ajan oturumu sırayla (Opus-low ve Sonnet-medium) + ana oturumda küçük işler.
 - **iced penceresiz testler (2026-12-22):** `pdftouch-iced/src/testwindow*` ~430 satır test kodu; yeni bağımlılık yok; ana oturum (Sonnet, ajansız).
 - **I8, Slint'in silinmesi (2026-12-18, `cf38daf`):** commit 46 dosya, +322 / −10.049 satır (`pdftouch-app` tek başına −7.692: `slintapp.rs` 2.614, `main.slint` 3.838; kalanı çoğu `Cargo.lock`). Test sayısı 869 → 864 (Slint'e bağlı 5 test gitti: `livewindow`, `screens`, 3 menü bloğu/slot testi; katman 5, ikon 2, menü 3 testi taşındı). `Derle.bat --hizli` 137 sn (testler dahil, artımlı). Debug exe 49,3 MB. **LTO'lu release exe 21,6 MB** (Slint `pdftouch.exe` ~26,6 MB: −5 MB); yalnızca `pdftouch-iced` release derlemesi 3 dk 44 sn (Slint'te tam release ~4 dk 50 sn). Bir ajan oturumu (Opus).
+- **Açık kalemler, klavyeyle form, pencere denemesi (0.1.33–0.1.37, 2026-12-22):** `src/` +1333 / −244, `tests/` +618 / −4 satır; yeni bağımlılık yok; `Derle.bat --hizli`, release süresi ve boyutu ölçülmedi; ana oturum (Opus) + MCP okuma için bir Sonnet-medium ajan.
 - **Gözlem:** Rust'ta çekirdek ucuz ve doğrulanabilir; pahalı kalem arayüz (egui'de her şey elle
   kurulur). B4+B7 app'e ~2.700 satır, B3 ~1.050, B6 ~1.500 satır `src/` ekledi.
 
