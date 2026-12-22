@@ -77,15 +77,16 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
 | Form doldurunca kutu çerçeveleri kayboluyordu (0.1.17): `/NeedAppearances` artık yalnızca gerekince yazılır (çizilemeyen karakter, çok satırlı alan, `/MK` çerçeveli metin/liste); PDFium bayrağı görünce bütün görünümleri baştan üretiyor. Kalan: bayrak yazılan dosyada `/MK`'sız kutular yine çerçevesiz | 2026-12-22 | `pdf/tests/form.rs`, `render_page` ile bakıldı |
 | Kullanıcı turu 0.1.19–0.1.24: sayfa dışında bırakılan sürükleme biter; liste seçimi ve temanın koyu mavisi açıldı; yazılar koyulaştı (`web-colors`); `Highlight` düğmesi araç çubuğundan kalktı, `Reset form` View çubuğunun sonunda; MCP düğmesi (`MCP:Off` / gri / yeşil bağlı / kırmızı yazma izni bekliyor); özellik panelinde değiştirilemeyen adlar gri; PDFium 160.0.8179 + `pdfium-render` 0.9.8 | 2026-12-22 | `Derle.bat --qe --hizli`, 894 test; kullanıcı denedi: sayfa dışında bırakma, yazı görünümü ve renkler çalışıyor |
 | `Portable\`ye `pdfium.dll` kopyalanmıyordu (`Derle.bat`, `for` değişkeni) | 2026-12-22 | `Derle.bat --hizli` sonrası DLL klasörde |
+| Penceresiz arayüz testleri iced için yeniden yazıldı (0.1.25, `e64bc8d`): `src/testwindow.rs` programın `update`/`view`'ını ve iced görevlerini (odak, ekran resmi) pencere açmadan yürütür; `live_mode` (canlı kip), `pictures` (ekran resimleri, `$PDFTOUCH_SHOTS`) | 2026-12-22 | `Derle.bat --qe --hizli` |
 
 ## Sıradaki adımlar
 
 **Büyük plan (ileride, kullanıcı kararı 2026-12-20):** (çok istemcili pencere bitti: boru silindi, pencere kendi HTTP kapısını taşıyor, 0.1.13)
 - **`get_text` çok sütun:** satırlar aynı taban çizgisindeki parçalardan kurulur; çok sütunlu sayfada sütunlar karışabilir. Sütun algılama (boşluk analizi) yapılacak; önce sentetik çok sütunlu PDF'le test.
 - **`extract_image` kutusu:** kırpılmış görüntüde kutu biraz geniş; satır içi görüntülerde `encoded_bytes` yok.
-- **iced başsız testleri (`livewindow.rs`, `screens.rs`):** canlı kip penceresini (ekran resmi, sanal fare/tuş, `busy`, Allow/Deny) ve ekran görünümünü pencere açmadan denetler; arayüz değişince sessizce bozulan şeyleri yakalar, elle denemeyi azaltır. Slint'le gittiler, `headless.rs` ile yeniden yazılacak.
+- **`type_text` yalnızca diyalog kutularına yazar:** Slint penceresinde Bul kutusuna da yazılıyordu; iced'de yazılmıyor, araç yine de "tamam" diyor. TODO `testwindow/live_mode.rs`'te.
 
-**iced geçişi (2026-12-18):** I1–I8 bitti; I8 `cf38daf` Slint'i sildi (`pdftouch.exe` artık iced). Sıradaki: kullanıcı turu (iced penceresi elle). Slint'le birlikte giden ve iced'de karşılığı olmayan testler: canlı kip pencere testi (`livewindow.rs`: ekran resmi, sanal fare/tuş, `busy`, Allow/Deny sırasında ret) ve başsız ekran görüntüleri (`screens.rs`) — TODO: iced `headless.rs` ile yeniden yazılmalı (kullanıcı kararı).
+**iced geçişi (2026-12-18):** I1–I8 bitti; I8 `cf38daf` Slint'i sildi (`pdftouch.exe` artık iced). Sıradaki: kullanıcı turu (iced penceresi elle).
 
 **Görünüm uyumu işi (kullanıcı isteği, 2026-11-14):** Rust arayüzü Python'a görsel olarak çok
 benzemeli; piksel piksel değil, **fark en çok %5**. Öncelik **Print penceresi** (önizleme dahil).
@@ -271,6 +272,7 @@ göstergedir. Ölçüm 2026-10-26, S7 sonrası (yalnızca Slint):
 - **Görünüm uyumu işi (2026-11-17):** app `src/` 16659, `.slint` 3375, `tests/` 6252 satır (`wc -l`); işin kendisi ~+250 satır (`Headless`, `screens.rs`, form satırları). Print penceresi 22 alan satırından ~14 satıra indi.
 - **Görünüm uyumu oturumu (2026-11-17):** 4 ajan + ana oturum, `git diff --shortstat c7cdec2 HEAD`: 15 dosya, +453 / −129 satır (net ~+324). Ajan süreleri kabaca: ajan 1 ~15 dk duvar (~25 dk ajan süresi), ajan 2 ~37 dk, ajan 3 ~1,5 sa, ana oturum (doğrulama + DURUM) ~35 dk, bunun ~10 dk'sı `Derle.bat` (tam derleme). Sonrası: app `src/` 16.874, `.slint` 3.452, `tests/` 6.286 satır.
 - **iced geçişi I1–I7 (2026-12-18):** `pdftouch-iced` `src/` 5.079 satır (testler içinde), `pdftouch-ui` `src/` 16.035 (çoğu Slint'ten taşındı); iced debug exe 45,7 MB (I5) → 49,3 MB (I7d); `--hizli` toplam 87 sn (I7d, testler dahil) ile 3 dk 38 sn (I6) arası; 5 ajan oturumu sırayla (Opus-low ve Sonnet-medium) + ana oturumda küçük işler.
+- **iced penceresiz testler (2026-12-22):** `pdftouch-iced/src/testwindow*` ~430 satır test kodu; yeni bağımlılık yok; ana oturum (Sonnet, ajansız).
 - **I8, Slint'in silinmesi (2026-12-18, `cf38daf`):** commit 46 dosya, +322 / −10.049 satır (`pdftouch-app` tek başına −7.692: `slintapp.rs` 2.614, `main.slint` 3.838; kalanı çoğu `Cargo.lock`). Test sayısı 869 → 864 (Slint'e bağlı 5 test gitti: `livewindow`, `screens`, 3 menü bloğu/slot testi; katman 5, ikon 2, menü 3 testi taşındı). `Derle.bat --hizli` 137 sn (testler dahil, artımlı). Debug exe 49,3 MB. **LTO'lu release exe 21,6 MB** (Slint `pdftouch.exe` ~26,6 MB: −5 MB); yalnızca `pdftouch-iced` release derlemesi 3 dk 44 sn (Slint'te tam release ~4 dk 50 sn). Bir ajan oturumu (Opus).
 - **Gözlem:** Rust'ta çekirdek ucuz ve doğrulanabilir; pahalı kalem arayüz (egui'de her şey elle
   kurulur). B4+B7 app'e ~2.700 satır, B3 ~1.050, B6 ~1.500 satır `src/` ekledi.
