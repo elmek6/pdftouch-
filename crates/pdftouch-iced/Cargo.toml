@@ -16,7 +16,7 @@ path = "src/main.rs"
 [dependencies]
 pdftouch-ui = { path = "../pdftouch-ui" }
 pdftouch-mcp = { path = "../pdftouch-mcp" }
-iced = { version = "0.14.0", default-features = false, features = ["advanced", "canvas", "wgpu", "tiny-skia", "crisp", "image-without-codecs", "thread-pool"] }
+iced = { version = "0.14.0", default-features = false, features = ["advanced", "canvas", "wgpu", "tiny-skia", "crisp", "web-colors", "image-without-codecs", "thread-pool"] }
 rfd = "0.16"
 
 [target.'cfg(windows)'.build-dependencies]

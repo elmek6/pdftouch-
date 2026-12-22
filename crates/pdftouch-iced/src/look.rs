@@ -131,7 +131,11 @@ pub fn theme(kind: pdftouch_ui::theme::ThemeKind, p: Palette) -> Theme {
         iced::theme::Palette {
             background: color(p.input),
             text: color(p.text),
-            primary: color(p.accent),
+            // a pale blue: iced fills its buttons and check boxes with it, under dark text
+            primary: match kind {
+                pdftouch_ui::theme::ThemeKind::Light => Color::from_rgb8(0xb3, 0xd7, 0xff),
+                pdftouch_ui::theme::ThemeKind::Dark => color(p.accent),
+            },
             success: Color::from_rgb8(0x2e, 0x9e, 0x44),
             warning: Color::from_rgb8(0xe0, 0xa0, 0x00),
             danger: color(p.error),
