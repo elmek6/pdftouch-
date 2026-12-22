@@ -75,7 +75,7 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
 | `Derle.bat` her kipte `Portable\` klasörünü doldurur ve oradan açar (exe + `pdfium.dll` + lisanslar; klasör silinmez); `pdftouch-mcp.exe` silindi (`main.rs` gitti) (pencere kendi HTTP kapısını taşır; crate kütüphane olarak kalır) | 2026-12-20 | `Derle.bat` çalıştırılmadı (yalnızca betik düzenlendi) |
 | Pencerede form doldurma + View kipinde metin seçip kopyalama (0.1.16): doldurulabilir form bir kez anlaşılır (alan listesi sürüm başına önbellekte), durum çubuğunda `Fillable form`, View araç çubuğu açık mavi + `Highlight`/`Reset form`; alanlar açık mavi, boş zorunlu alan kırmızı kenarlı; tıklama onay kutusu/radyoyu doldurur, metin kutusu/listede üstüne `text_input`/`pick_list` açılır (Enter/Tab/başka yere tık yazar, Esc bırakır), Tab alan alan gezer, geri alma View kipinde de açık; metin: sürükle, çift tık kelime, Ctrl+A sayfa, Ctrl+C; BUG 1: çok kutulu onay kutusu seçenek adını (`"ja"`) alır | 2026-12-22 | `pdf/tests/form.rs`, `ui/tests/form.rs`, clippy temiz; pencerede kısmen denendi (vurgu, onay kutusu, radyo; metin kutusu, liste, Tab, geri alma, metin kopyalama denenmedi) |
 | Form doldurunca kutu çerçeveleri kayboluyordu (0.1.17): `/NeedAppearances` artık yalnızca gerekince yazılır (çizilemeyen karakter, çok satırlı alan, `/MK` çerçeveli metin/liste); PDFium bayrağı görünce bütün görünümleri baştan üretiyor. Kalan: bayrak yazılan dosyada `/MK`'sız kutular yine çerçevesiz | 2026-12-22 | `pdf/tests/form.rs`, `render_page` ile bakıldı |
-| Kullanıcı turu 0.1.19–0.1.24: sayfa dışında bırakılan sürükleme biter; liste seçimi ve temanın koyu mavisi açıldı; yazılar koyulaştı (`web-colors`); `Highlight` düğmesi araç çubuğundan kalktı, `Reset form` View çubuğunun sonunda; MCP düğmesi (`MCP:Off` / gri / yeşil bağlı / kırmızı yazma izni bekliyor); özellik panelinde değiştirilemeyen adlar gri; PDFium 160.0.8179 + `pdfium-render` 0.9.8 | 2026-12-22 | `Derle.bat --qe --hizli`, 894 test; görünüm ve düğme renkleri gözle denenmedi |
+| Kullanıcı turu 0.1.19–0.1.24: sayfa dışında bırakılan sürükleme biter; liste seçimi ve temanın koyu mavisi açıldı; yazılar koyulaştı (`web-colors`); `Highlight` düğmesi araç çubuğundan kalktı, `Reset form` View çubuğunun sonunda; MCP düğmesi (`MCP:Off` / gri / yeşil bağlı / kırmızı yazma izni bekliyor); özellik panelinde değiştirilemeyen adlar gri; PDFium 160.0.8179 + `pdfium-render` 0.9.8 | 2026-12-22 | `Derle.bat --qe --hizli`, 894 test; kullanıcı denedi: sayfa dışında bırakma, yazı görünümü ve renkler çalışıyor |
 | `Portable\`ye `pdfium.dll` kopyalanmıyordu (`Derle.bat`, `for` değişkeni) | 2026-12-22 | `Derle.bat --hizli` sonrası DLL klasörde |
 
 ## Sıradaki adımlar
@@ -126,13 +126,6 @@ Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
 - ~~**MCP BUG 2** (`ui_state` sonrası HTTP kapısı cevapsız)~~ bitti 2026-12-22 (0.1.18): iced'in `is_focused`'u
   ekranda olmayan kutu için hiç cevap üretmiyordu; `iced/src/live.rs` `FindFocus` her zaman cevaplar. Canlı pencerede denendi.
 
-- **Sayfa alanı dışında bırakılan sürükleme (0.1.19) pencerede denenmedi:** kod ve test bitti
-  (`iced/src/page_view.rs`).
-- **Pencere dondu (2026-12-22, kullanıcı gözlemi, debug exe ~0.1.23):** tepki yok, soru penceresi yok,
-  kapatma düğmesi çalışmadı; konsol kapatılınca süreç bitti. Nedeni bilinmiyor; TODO: yeniden olunca ne
-  yapıldığını not et.
-- **PDFium 160.0.8179 (0.1.24):** Rust testleri geçti; Python karşılaştırma betikleri koşulmadı
-  (`pikepdf` kurulu değil). Eskisi `vendor/yedek-7881/`.
 - **Gözle denendi (Slint, 2026-10-25/26):** sürükle-bırak, önizlemede sürükleme, Print to PDF'e
   gerçek yazdırma, snap/Win+ok, bul çubuğu, koyu tema, özellik grupları, Ctrl+Tab, dikey sekme,
   yatay sekmede ok tuşları, About/Shortcuts/Settings, Edit kipi + seçme + sürükleyerek taşıma;
