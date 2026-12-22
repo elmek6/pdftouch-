@@ -868,3 +868,38 @@ fn a_kept_trial_is_one_undo_step() {
     let trial = document.begin_trial().expect("trial");
     assert!(!document.keep_trial(trial).expect("kept"));
 }
+
+// -------------------------------------------------------------------- object kinds
+
+#[test]
+fn object_kinds_are_remembered_until_the_file_changes() {
+    let (_workspace, mut document) = open(&file_of(2));
+    let first = document.object_kinds(0);
+    assert_eq!(first.len(), 1);
+    // asked again, the same list comes back: the page was not read a second time
+    assert!(Rc::ptr_eq(&first, &document.object_kinds(0)));
+
+    document
+        .edit(0, |editor| editor.append(b"0 0 5 5 re f"))
+        .expect("an edit");
+    assert_eq!(document.object_kinds(0).len(), 2);
+    document.undo().expect("undo");
+    assert_eq!(document.object_kinds(0).len(), 1);
+    document.redo().expect("redo");
+    assert_eq!(document.object_kinds(0).len(), 2);
+
+    document.delete_pages(&[0]).expect("a page operation");
+    assert_eq!(document.object_kinds(0).len(), 1);
+    document.undo().expect("undo");
+    assert_eq!(document.object_kinds(0).len(), 2);
+
+    let trial = document.begin_trial().expect("a trial");
+    document
+        .edit(0, |editor| editor.append(b"0 0 5 5 re f"))
+        .expect("an edit");
+    assert_eq!(document.object_kinds(0).len(), 3);
+    document.end_trial(trial).expect("taken back");
+    assert_eq!(document.object_kinds(0).len(), 2);
+
+    assert!(document.object_kinds(99).is_empty(), "no such page");
+}

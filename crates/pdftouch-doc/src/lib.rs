@@ -18,11 +18,13 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use pdftouch_core::clipboard::{
     Clip, ClipSource, DocumentId, PasteTarget, copy_object, copy_objects, paste, paste_all,
 };
 use pdftouch_core::editor::{EditError, PageEditor};
+use pdftouch_core::kinds::Kind;
 use pdftouch_core::pagerange::{InfoField, PageSize};
 use pdftouch_pdf::pages::{BlankPage, PageBoxes, PageSetup};
 use pdftouch_pdf::{FileError, PageSurface, PdfFile, PdfWorkspace, ResourceHandle};
@@ -157,6 +159,8 @@ pub struct Document<V: Viewer = NoViewer> {
     epoch: u64,
     page_versions: BTreeMap<usize, u64>,
     editors: BTreeMap<usize, PageEditor<PageSurface>>,
+    /// The object kinds of pages as the file holds them, see [`Document::object_kinds`].
+    kinds: BTreeMap<usize, Rc<[Kind]>>,
     undo: Vec<Step>,
     redo: Vec<Step>,
     /// Who the next steps are made by.
@@ -235,6 +239,7 @@ impl<V: Viewer> Document<V> {
             epoch: 0,
             page_versions: BTreeMap::new(),
             editors: BTreeMap::new(),
+            kinds: BTreeMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
             author: Author::User,
@@ -327,8 +332,43 @@ impl<V: Viewer> Document<V> {
         }
     }
 
+    /// The kinds of one page's objects, in the interpreter's order; empty for a page that
+    /// cannot be read. Remembered until the file changes, so asking again costs nothing.
+    ///
+    /// Only the kinds are kept: merely looking at a page does not leave an editor behind.
+    pub fn object_kinds(&mut self, page: usize) -> Rc<[Kind]> {
+        if let Some(kinds) = self.kinds.get(&page) {
+            return Rc::clone(kinds);
+        }
+        fn read(editor: &PageEditor<PageSurface>) -> Rc<[Kind]> {
+            editor
+                .objects()
+                .iter()
+                .map(|object| object.kind())
+                .collect()
+        }
+        let kinds = match self.editors.get(&page) {
+            Some(editor) if !editor.modified() => read(editor),
+            _ => match self.file.editor(page) {
+                Ok(editor) => read(&editor),
+                Err(_) => Rc::from([]),
+            },
+        };
+        self.kinds.insert(page, Rc::clone(&kinds));
+        kinds
+    }
+
+    /// Forget every editor and what was read from the pages (the fifth invariant).
+    fn drop_editors(&mut self) {
+        self.editors.clear();
+        self.kinds.clear();
+    }
+
     /// Write every editor's bytes into the file, which is what a save or a render sees.
     fn commit(&mut self) {
+        if self.editors.values().any(PageEditor::modified) {
+            self.kinds.clear();
+        }
         for editor in self.editors.values_mut() {
             editor.commit();
         }
@@ -503,7 +543,7 @@ impl<V: Viewer> Document<V> {
     /// Put the document back as [`Self::begin_trial`] found it: file, undo and redo stacks,
     /// counters and the unsaved flag. Every page editor is dropped (Invariant 5).
     pub fn end_trial(&mut self, trial: Trial) -> Result<()> {
-        self.editors.clear();
+        self.drop_editors();
         self.file.reload(&trial.data)?;
         self.undo = trial.undo;
         self.redo = trial.redo;
@@ -620,7 +660,7 @@ impl<V: Viewer> Document<V> {
             }
             Snapshot::File { data, .. } => {
                 // the editors point into the file that is about to go away (Invariant 5)
-                self.editors.clear();
+                self.drop_editors();
                 self.file.reload(data)
             }
         }
@@ -642,7 +682,7 @@ impl<V: Viewer> Document<V> {
             page,
             data: self.file.to_bytes()?,
         };
-        self.editors.clear();
+        self.drop_editors();
         let focus = match change(&self.file) {
             Ok(focus) => focus,
             Err(error) => {
@@ -650,7 +690,7 @@ impl<V: Viewer> Document<V> {
                 return Err(error);
             }
         };
-        self.editors.clear();
+        self.drop_editors();
         let after = Snapshot::File {
             page: focus,
             data: self.file.to_bytes()?,
@@ -863,6 +903,8 @@ impl<V: Viewer> Document<V> {
     /// `page` is the only page that changed; `None` means any page may have.
     fn changed(&mut self, page: Option<usize>) -> Result<()> {
         self.commit();
+        // all pages, not only this one: pages may share a content stream
+        self.kinds.clear();
         match page {
             Some(page) if self.viewer.page_changed(page, &self.file) => {
                 let version = self.page_versions.entry(page).or_insert(0);

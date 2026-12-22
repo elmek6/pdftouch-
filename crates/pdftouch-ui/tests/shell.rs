@@ -7,7 +7,9 @@
 use std::path::PathBuf;
 
 use pdftouch_core::pagerange::PageSize;
+use pdftouch_ui::gesture::{PageEvent, PageFrame, PageInput, Pointer};
 use pdftouch_ui::shell::Shell;
+use pdftouch_ui::view::Point;
 
 /// A folder of this test's own, under the system's temporary folder.
 fn scratch(name: &str) -> PathBuf {
@@ -389,4 +391,68 @@ fn changing_page_or_turning_it_drops_the_selection() {
     shell.go_page(1);
     shell.go_page(0);
     assert!(shell.selection().is_empty());
+}
+
+// ---------------------------------------------------------------- the facts' cache
+
+fn objects(shell: &mut Shell) -> usize {
+    shell.facts().expect("a page").objects
+}
+
+fn draw(shell: &mut Shell, content: &[u8]) {
+    let open = shell.current_mut().expect("a document is open");
+    let page = open.page;
+    open.document
+        .edit(page, |editor| editor.append(content))
+        .expect("it is drawn");
+}
+
+#[test]
+fn the_facts_follow_edits_undo_page_operations_and_tabs() {
+    let mut shell = Shell::new();
+    shell.new_document(PageSize::A4).expect("a new document");
+    assert_eq!(objects(&mut shell), 0);
+    draw(&mut shell, b"0 0 5 5 re f");
+    assert_eq!(objects(&mut shell), 1);
+    shell.undo().expect("undo");
+    assert_eq!(objects(&mut shell), 0);
+    shell.redo().expect("redo");
+    assert_eq!(objects(&mut shell), 1);
+
+    shell.insert_page().expect("a page is inserted");
+    let inserted = shell.current().expect("open").page;
+    assert_eq!(objects(&mut shell), 0, "page {inserted} is empty");
+    shell.delete_page().expect("it is deleted");
+    shell.go_page(0);
+    assert_eq!(objects(&mut shell), 1);
+
+    shell.new_document(PageSize::A4).expect("a second document");
+    assert_eq!(objects(&mut shell), 0);
+    shell.switch_to(0);
+    assert_eq!(objects(&mut shell), 1);
+    shell.switch_to(1);
+    assert_eq!(objects(&mut shell), 0);
+}
+
+#[test]
+fn hovering_an_unchanged_page_does_not_read_it_again() {
+    let mut shell = Shell::new();
+    shell.new_document(PageSize::A4).expect("a new document");
+    draw(&mut shell, b"0 0 5 5 re f");
+    let kinds = |shell: &mut Shell| shell.current_mut().expect("open").document.object_kinds(0);
+    let before = kinds(&mut shell);
+
+    let mut pointer = Pointer::new();
+    let (mut cursor, mut coord) = (None, String::new());
+    for step in 0..5 {
+        let input = PageInput {
+            page: Some(0),
+            event: PageEvent::Hover,
+            at: Point::new(f64::from(step), 10.0),
+            modifiers: Default::default(),
+        };
+        pointer.page_event(&mut shell, &mut cursor, &mut coord, input);
+        PageFrame::of(&mut shell).expect("a page");
+    }
+    assert!(std::rc::Rc::ptr_eq(&before, &kinds(&mut shell)));
 }

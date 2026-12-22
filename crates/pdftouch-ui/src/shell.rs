@@ -157,6 +157,13 @@ fn next_key() -> u64 {
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
+/// The layout of a page when there is no renderer: blank and read-only.
+fn blind_layout(file: &pdftouch_pdf::PdfFile, page: usize) -> PageLayout {
+    let mut blind = fallback_layout(file, page);
+    blind.error = Some("pdfium.dll is missing".to_owned());
+    blind
+}
+
 /// What is known about the page on screen.
 ///
 /// The first invariant lives in `editable`: PDFium's object list and the interpreter's
@@ -462,28 +469,17 @@ impl Shell {
         let open = self.current_mut()?;
         let mode = open.mode;
         let rotation = open.document.file().page_rotation(page).unwrap_or(0);
-        let objects = open
-            .document
-            .file()
-            .editor(page)
-            .map(|editor| {
-                editor
-                    .objects()
-                    .iter()
-                    .map(|object| object.kind())
-                    .collect::<Vec<Kind>>()
-            })
-            .unwrap_or_default();
+        let objects = open.document.object_kinds(page);
         let (viewer, file) = open.document.viewer_and_file();
         let overlaid = viewer
             .pdfium()
             .is_some_and(|viewer| viewer.is_overlaid(page));
+        let blind;
         let layout = match viewer.pdfium() {
-            Some(viewer) => viewer.layout(page, file).clone(),
+            Some(viewer) => viewer.layout(page, file),
             None => {
-                let mut blind = fallback_layout(file, page);
-                blind.error = Some("pdfium.dll is missing".to_owned());
-                blind
+                blind = blind_layout(file, page);
+                &blind
             }
         };
         Some(PageFacts {
@@ -493,8 +489,8 @@ impl Shell {
             rotation,
             objects: objects.len(),
             drawn: layout.kinds.len(),
-            editable: mode == Mode::Edit && layout.error.is_none() && layout.kinds == objects,
-            error: layout.error,
+            editable: mode == Mode::Edit && layout.error.is_none() && *layout.kinds == *objects,
+            error: layout.error.clone(),
             overlaid,
         })
     }
@@ -503,16 +499,17 @@ impl Shell {
 
     /// How the page on screen is laid out, or `None` when nothing is open.
     pub fn layout(&mut self) -> Option<PageLayout> {
+        self.with_layout(PageLayout::clone)
+    }
+
+    /// Read the layout of the page on screen where it is kept, without copying it.
+    fn with_layout<T>(&mut self, read: impl FnOnce(&PageLayout) -> T) -> Option<T> {
         let open = self.current_mut()?;
         let page = open.page;
         let (viewer, file) = open.document.viewer_and_file();
         Some(match viewer.pdfium() {
-            Some(viewer) => viewer.layout(page, file).clone(),
-            None => {
-                let mut blind = fallback_layout(file, page);
-                blind.error = Some("pdfium.dll is missing".to_owned());
-                blind
-            }
+            Some(viewer) => read(viewer.layout(page, file)),
+            None => read(&blind_layout(file, page)),
         })
     }
 
@@ -635,10 +632,9 @@ impl Shell {
     /// selected, and none at all on a page that is not editable.
     pub fn select(&mut self, objects: &[usize]) {
         let editable = self.editable();
-        let Some(layout) = self.layout() else { return };
         let hidden = self.hidden.clone();
-        if let Some(open) = self.current_mut() {
-            let mut found: Vec<usize> = objects
+        let Some(mut found) = self.with_layout(|layout| {
+            objects
                 .iter()
                 .copied()
                 .filter(|&index| {
@@ -647,7 +643,11 @@ impl Shell {
                         .get(index)
                         .is_some_and(|kind| !hidden.contains(kind))
                 })
-                .collect();
+                .collect::<Vec<usize>>()
+        }) else {
+            return;
+        };
+        if let Some(open) = self.current_mut() {
             found.sort_unstable();
             found.dedup();
             open.selection = if editable { found } else { Vec::new() };
@@ -663,21 +663,25 @@ impl Shell {
 
     /// Select every object that may be selected.
     pub fn select_all(&mut self) {
-        let count = self.layout().map_or(0, |layout| layout.kinds.len());
+        let count = self.with_layout(|layout| layout.kinds.len()).unwrap_or(0);
         let all: Vec<usize> = (0..count).collect();
         self.select(&all);
     }
 
     /// Select the next (`step > 0`) or previous selectable object, wrapping round.
     pub fn step_selection(&mut self, step: isize) {
-        let Some(layout) = self.layout() else { return };
-        let allowed: Vec<usize> = layout
-            .kinds
-            .iter()
-            .enumerate()
-            .filter(|(_, kind)| !self.hidden.contains(kind))
-            .map(|(index, _)| index)
-            .collect();
+        let hidden = self.hidden.clone();
+        let Some(allowed) = self.with_layout(|layout| {
+            layout
+                .kinds
+                .iter()
+                .enumerate()
+                .filter(|(_, kind)| !hidden.contains(kind))
+                .map(|(index, _)| index)
+                .collect::<Vec<usize>>()
+        }) else {
+            return;
+        };
         if allowed.is_empty() || !self.editable() {
             return;
         }

@@ -79,6 +79,7 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
 | `Portable\`ye `pdfium.dll` kopyalanmıyordu (`Derle.bat`, `for` değişkeni) | 2026-12-22 | `Derle.bat --hizli` sonrası DLL klasörde |
 | Penceresiz arayüz testleri iced için yeniden yazıldı (0.1.25, `e64bc8d`): `src/testwindow.rs` programın `update`/`view`'ını ve iced görevlerini (odak, ekran resmi) pencere açmadan yürütür; `live_mode` (canlı kip), `pictures` (ekran resimleri, `$PDFTOUCH_SHOTS`) | 2026-12-22 | `Derle.bat --qe --hizli` |
 | MCP `type_text` odaktaki Bul kutusuna (0.1.26), sayfa numarası ve özellik kutularına (0.1.27) da yazar; satır sonu o kutunun Enter'ıdır | 2026-12-22 | `testwindow/live_mode.rs` |
+| Fare hareketinde sayfa baştan okunmuyor (0.1.28): `Document::object_kinds` nesne türlerini dosya değişene kadar tutar; hover 3000 nesnede 42,5 ms → 0,01 ms | 2026-12-22 | `doc/tests/document.rs`, `ui/tests/shell.rs` |
 
 ## Sıradaki adımlar
 
