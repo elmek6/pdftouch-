@@ -37,7 +37,7 @@ pub struct Thumb<T> {
 pub struct StripState<T> {
     drawn: HashMap<usize, Thumb<T>>,
     /// The document the thumbnails belong to.
-    document: Option<usize>,
+    document: Option<DocumentId>,
     /// The page last scrolled to.
     shown: Option<usize>,
     /// Where to scroll next frame.
@@ -68,9 +68,10 @@ impl<T> StripState<T> {
     /// Pictures of another document, or of pages that are gone, are dropped.
     pub fn begin(&mut self, shell: &Shell) -> Option<(usize, usize)> {
         let count = shell.page_count();
-        let current = shell.current().map(|open| open.page)?;
-        if self.document != shell.current_index() {
-            self.document = shell.current_index();
+        let open = shell.current()?;
+        let (document, current) = (Some(open.document.id()), open.page);
+        if self.document != document {
+            self.document = document;
             self.drawn.clear();
             self.shown = None;
         }
@@ -169,7 +170,7 @@ pub struct Editing {
 /// selection or the page changes under it.
 #[derive(Debug, Clone, PartialEq)]
 struct Context {
-    document: Option<usize>,
+    document: Option<DocumentId>,
     page: usize,
     selection: Vec<usize>,
 }
@@ -202,17 +203,19 @@ impl PropertyState {
     }
 
     /// Start of a frame: an edit in progress is dropped when the document, the page or the
-    /// selection is not the one it began in.
-    pub fn begin(&mut self, shell: &Shell) {
+    /// selection is not the one it began in. Gives whether that is so.
+    pub fn begin(&mut self, shell: &Shell) -> bool {
         let context = Context {
-            document: shell.current_index(),
+            document: shell.current().map(|open| open.document.id()),
             page: shell.current().map_or(0, |open| open.page),
             selection: shell.selection().to_vec(),
         };
-        if self.context.as_ref() != Some(&context) {
+        let changed = self.context.as_ref() != Some(&context);
+        if changed {
             self.editing = None;
             self.context = Some(context);
         }
+        changed
     }
 
     /// Whether this property is being typed in.

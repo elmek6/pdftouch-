@@ -6,6 +6,7 @@
 //! crate must not depend on), is only small decisions: the size limits of new text and the way a
 //! picture is placed (see `docs/DURUM.md`).
 
+use pdftouch_core::clipboard::transform_out_of_clips;
 use pdftouch_core::editor::{EditError, PageEditor, PathStyle, Rgb, TextEdit};
 use pdftouch_core::fonts::MissingGlyphs;
 use pdftouch_core::insert::{self, Placement, Point, RectStyle, Stroke};
@@ -397,12 +398,17 @@ impl Session {
                 ));
             }
         };
-        self.edit_object(
-            Tool::MoveObject,
-            args.address(),
-            args.trial(),
-            |editor, index| editor.transform_object(index, matrix),
-        )
+        let (page, index) = self.editable_address(args.address())?;
+        self.run(Tool::MoveObject, args.doc, page, args.trial(), |doc| {
+            let bounds = page_layout(doc, page).bounds;
+            let (now, _) = doc
+                .edit(page, |editor| {
+                    transform_out_of_clips(editor, &[index], &bounds, matrix)
+                })
+                .map_err(|error| file_error(&error))?;
+            // only an object that lost its place in the stacking order has a new index
+            Ok(now.first().copied().filter(|now| *now != index))
+        })
     }
 
     /// `set_style`.

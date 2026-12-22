@@ -215,7 +215,10 @@ impl Panels {
             self.choice = None;
             return;
         }
-        self.props.begin(&ctl.shell);
+        if self.props.begin(&ctl.shell) {
+            // an open drop-down belongs to what was shown before
+            self.choice = None;
+        }
         let groups = ctl.shell.properties();
         self.lines = self.props.lines(&groups);
     }

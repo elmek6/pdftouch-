@@ -37,7 +37,7 @@ import types
 from pathlib import Path
 
 PY_SRC = Path(r"C:\DEPO-1\FIXED\pl\Phyton\PDFTouch\src")
-RUST = Path(r"C:\DEPO-1\FIXED\pl\Rust\PDF Touch+")
+RUST = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PY_SRC))
 
 from PySide6.QtCore import QPointF, QRectF, Qt  # noqa: E402

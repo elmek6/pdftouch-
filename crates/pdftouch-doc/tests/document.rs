@@ -7,10 +7,16 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use pdftouch_core::editor::PathStyle;
+use pdftouch_core::editor::Rgb;
+use pdftouch_core::insert::{self, Placement, Point};
 use pdftouch_core::pagerange::{Anchor, InfoField, PageSize};
 use pdftouch_doc::{Document, NoViewer, Viewer};
 use pdftouch_pdf::pages::{BlankPage, PageSetup};
 use pdftouch_pdf::{FileError, PdfFile, PdfWorkspace, clip_from_bytes, clip_to_bytes};
+use pdftouch_pdf::{encode_jpeg, load_image};
+
+#[path = "../../pdftouch-core/tests/support/ttf.rs"]
+mod ttf;
 
 // --------------------------------------------------------------------- building files
 
@@ -1319,12 +1325,15 @@ fn pages_that_share_a_content_stream_do_not_undo_each_other_s_edits() {
     }
     document.editor(1).expect("page 2 is read before the edit");
     let start = content(&mut document, 0);
+    let versions = [0, 1].map(|page| document.page_version(page));
     for (page, drawn) in [(0, b"1 1 5 5 re f"), (1, b"2 2 5 5 re f")] {
         document
             .edit(page, |editor| editor.append(drawn))
             .expect("the edit runs");
     }
-    for page in 0..2 {
+    for (page, version) in versions.into_iter().enumerate() {
+        // both pages changed twice, so a picture of either is out of date
+        assert_eq!(document.page_version(page).page, version.page + 2);
         let now = content(&mut document, page);
         assert!(now.contains("1 1 5 5 re"), "page 1's edit is lost: {now}");
         assert!(now.contains("2 2 5 5 re"), "{now}");
@@ -1339,4 +1348,185 @@ fn pages_that_share_a_content_stream_do_not_undo_each_other_s_edits() {
     document.redo().expect("redo");
     assert_eq!(content(&mut document, 0), end);
     assert_eq!(content(&mut document, 1), end);
+}
+
+// ------------------------------------------------------- adding text and images, and back
+
+/// How many font programs and how many images a saved copy of the document holds.
+fn embedded(document: &mut Document) -> (usize, usize) {
+    let data = document.to_bytes().expect("the document saves");
+    let (_, saved) = open(&data);
+    let shared = saved.file().shared();
+    let file = shared.borrow();
+    let streams = || {
+        file.objects
+            .values()
+            .filter_map(|object| object.as_stream().ok())
+    };
+    let fonts = streams()
+        .filter(|stream| stream.dict.has(b"Length1"))
+        .count();
+    let images = streams()
+        .filter(|stream| {
+            stream
+                .dict
+                .get(b"Subtype")
+                .and_then(|name| name.as_name())
+                .ok()
+                == Some(b"Image")
+        })
+        .count();
+    (fonts, images)
+}
+
+/// How many objects a saved copy of the document holds.
+fn saved_objects(document: &mut Document) -> usize {
+    let data = document.to_bytes().expect("the document saves");
+    let (_, saved) = open(&data);
+    let shared = saved.file().shared();
+    let file = shared.borrow();
+    file.objects.len()
+}
+
+fn placed(x: f64, y: f64) -> Placement {
+    Placement {
+        origin: Point::new(x, y),
+        right: Point::new(1.0, 0.0),
+        up: Point::new(0.0, 1.0),
+    }
+}
+
+/// Add text in a font built here, embedding it the way the window and the tools do.
+fn add_word(document: &mut Document, page: usize, word: &str) -> pdftouch_doc::Result<()> {
+    let font = ttf::font(&ttf::Builder {
+        chars: "ABHi".chars().collect(),
+        ..ttf::Builder::default()
+    });
+    let handle = document.file().embed_font(&font).expect("embedded");
+    document.edit(page, |editor| {
+        insert::add_text(
+            editor,
+            handle,
+            word,
+            12.0,
+            Rgb::new(0.0, 0.0, 0.0),
+            &placed(20.0, 50.0),
+        )
+    })?;
+    Ok(())
+}
+
+fn add_picture(document: &mut Document, page: usize) {
+    let jpeg = encode_jpeg(4, 4, &[200u8; 48], 96.0, 90).expect("a JPEG");
+    let image = load_image(&jpeg).expect("loaded");
+    let handle = document.file().embed_image(&image).expect("embedded");
+    document
+        .edit(page, |editor| {
+            insert::add_image(editor, handle, &placed(30.0, 30.0), 20.0, 20.0)
+        })
+        .expect("added");
+}
+
+#[test]
+fn undoing_added_text_and_images_takes_them_out_of_the_file() {
+    let (_workspace, mut document) = open(&file_of(1));
+    let size = document.to_bytes().expect("saves").len();
+    add_word(&mut document, 0, "Hi").expect("added");
+    add_picture(&mut document, 0);
+    assert_eq!(embedded(&mut document), (1, 1));
+    let full = document.to_bytes().expect("saves").len();
+    let text = content(&mut document, 0);
+
+    document.undo().expect("undo");
+    assert_eq!(embedded(&mut document), (1, 0));
+    document.undo().expect("undo");
+    assert_eq!(embedded(&mut document), (0, 0));
+    let empty = document.to_bytes().expect("saves").len();
+    assert!(empty < size + 300, "{empty} from {size}");
+
+    for _ in 0..2 {
+        document.redo().expect("redo");
+    }
+    assert_eq!(embedded(&mut document), (1, 1));
+    assert_eq!(drawn(&mut document, 0), 3);
+    assert_eq!(content(&mut document, 0), text);
+    let again = document.to_bytes().expect("saves").len();
+    assert!(again.abs_diff(full) < 100, "{again} from {full}");
+
+    // and round once more
+    for _ in 0..2 {
+        document.undo().expect("undo");
+    }
+    assert_eq!(embedded(&mut document), (0, 0));
+}
+
+#[test]
+fn a_font_two_added_texts_share_stays_while_one_of_them_does() {
+    let (_workspace, mut document) = open(&file_of(2));
+    add_word(&mut document, 0, "Hi").expect("added");
+    let one = saved_objects(&mut document);
+    add_word(&mut document, 1, "AB").expect("added");
+    assert_eq!(embedded(&mut document), (1, 0));
+    let both = saved_objects(&mut document);
+    document.undo().expect("undo");
+    assert_eq!(embedded(&mut document), (1, 0));
+    assert_eq!(drawn(&mut document, 0), 2);
+    document.redo().expect("redo");
+    assert_eq!(embedded(&mut document), (1, 0));
+    assert_eq!(drawn(&mut document, 1), 2);
+    assert_eq!(saved_objects(&mut document), both, "no second copy");
+    // both gone, then both back: still one font
+    document.undo().expect("undo");
+    document.undo().expect("undo");
+    assert_eq!(embedded(&mut document), (0, 0));
+    assert!(saved_objects(&mut document) < one);
+    document.redo().expect("redo");
+    document.redo().expect("redo");
+    assert_eq!(embedded(&mut document), (1, 0));
+    assert_eq!(saved_objects(&mut document), both);
+    assert_eq!(drawn(&mut document, 0), 2);
+    assert_eq!(drawn(&mut document, 1), 2);
+    // a later text finds the redone font
+    add_word(&mut document, 0, "BA").expect("added");
+    assert_eq!(embedded(&mut document), (1, 0));
+}
+
+#[test]
+fn text_that_cannot_be_added_leaves_no_font_behind() {
+    let (_workspace, mut document) = open(&file_of(1));
+    assert!(add_word(&mut document, 0, "xyz").is_err());
+    assert_eq!(embedded(&mut document), (0, 0));
+    assert!(!document.can_undo());
+}
+
+#[test]
+fn an_added_image_is_still_drawn_after_undo_and_redo_across_a_page_operation() {
+    let (_workspace, mut document) = open(&file_of(2));
+    add_picture(&mut document, 0);
+    document.rotate_pages(&[0], 90).expect("rotated");
+    for _ in 0..2 {
+        for _ in 0..2 {
+            document.undo().expect("undo");
+        }
+        assert_eq!(embedded(&mut document), (0, 0));
+        for _ in 0..2 {
+            document.redo().expect("redo");
+        }
+        assert_eq!(embedded(&mut document), (0, 1));
+        assert_eq!(drawn(&mut document, 0), 2);
+    }
+}
+
+#[test]
+fn a_batch_of_added_objects_is_undone_and_redone_with_its_resources() {
+    let (_workspace, mut document) = open(&file_of(1));
+    let trial = document.begin_trial().expect("a trial");
+    add_word(&mut document, 0, "Hi").expect("added");
+    add_picture(&mut document, 0);
+    assert!(document.keep_trial(trial).expect("kept"));
+    document.undo().expect("undo");
+    assert_eq!(embedded(&mut document), (0, 0));
+    document.redo().expect("redo");
+    assert_eq!(embedded(&mut document), (1, 1));
+    assert_eq!(drawn(&mut document, 0), 3);
 }

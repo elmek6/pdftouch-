@@ -119,7 +119,7 @@ alone or together with the user in the open PDF Touch+ window.
 | Tool | Args |
 |---|---|
 | `edit_text` | address, `text` |
-| `move_object` | address, `dx_pt, dy_pt` or `matrix` |
+| `move_object` | address, `dx_pt, dy_pt` or `matrix`; a clip that only framed the object lets go of it, `index` comes back only when it changed |
 | `set_style` | address, `fill?, stroke?, line_width_pt?` |
 | `set_opacity` | address, `alpha` |
 | `delete_object` | address |

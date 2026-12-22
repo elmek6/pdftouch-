@@ -1657,3 +1657,40 @@ fn list_images_and_extract_image_small_and_original() {
     let stale = json!({"doc": doc, "page": 1, "page_version": 999, "index": first["index"]});
     assert_eq!(h.err("extract_image", stale)["code"], "stale");
 }
+
+#[test]
+fn move_object_takes_the_object_out_of_a_clip_that_only_framed_it() {
+    pdfium!();
+    let mut h = Harness::new("move-clip", false);
+    let framed = "q 0 0 70 60 re W n 1 0 0 rg 10 10 20 20 re f 40 40 10 10 re f Q\n";
+    let doc = h.open("a.pdf", &pdf_of(&[framed]));
+    let v = h.version(doc, 1);
+    let reply = h.ok("move_object", with(at(doc, v, 0), json!({"dx_pt": 100.0})));
+    assert!(reply.get("index").is_none(), "it kept its place: {reply}");
+    let v = reply["page_version"].as_u64().expect("version");
+    let moved = h.ok("get_object", at(doc, v, 0));
+    assert_eq!(moved["clips"], 0, "{moved}");
+    assert_eq!(h.ok("get_object", at(doc, v, 1))["clips"], 1);
+    // one step back, clip and all
+    h.ok("undo", json!({"doc": doc}));
+    let v = h.version(doc, 1);
+    assert_eq!(h.ok("get_object", at(doc, v, 0))["clips"], 1);
+}
+
+#[test]
+fn move_object_answers_the_new_index_of_an_object_drawn_again_on_top() {
+    pdfium!();
+    let mut h = Harness::new("move-top", false);
+    // a surplus Q leaves no way to close the clip in place
+    let page = "Q 0 0 70 60 re W n 1 0 0 rg 10 10 20 20 re f 40 40 10 10 re f\n";
+    let doc = h.open("a.pdf", &pdf_of(&[page]));
+    let v = h.version(doc, 1);
+    let reply = h.ok("move_object", with(at(doc, v, 0), json!({"dx_pt": 100.0})));
+    assert_eq!(reply["index"], 1, "{reply}");
+    let v = reply["page_version"].as_u64().expect("version");
+    let bbox = h.ok("get_object", at(doc, v, 1))["bbox"].clone();
+    assert!(
+        (bbox["left_pt"].as_f64().expect("left") - 110.0).abs() < 0.5,
+        "{bbox}"
+    );
+}

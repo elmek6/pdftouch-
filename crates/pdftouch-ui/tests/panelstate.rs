@@ -257,3 +257,49 @@ fn a_heading_folds_its_group_and_the_lines_below_move_up() {
     assert!(state.toggle(&groups, 0));
     assert_eq!(state.lines(&groups).len(), 4, "unfolded again");
 }
+
+#[test]
+fn closing_a_tab_drops_the_edit_although_the_next_document_takes_its_place() {
+    let mut shell = Shell::new();
+    shell
+        .new_document(PageSize::A4)
+        .expect("the first document");
+    shell
+        .new_document(PageSize::A4)
+        .expect("the second document");
+    shell.switch_to(0);
+    let mut state = PropertyState::new();
+    state.begin(&shell);
+    state.begin_edit(
+        Prop::PageRotation,
+        &row(Edit::Number, Value::Number(5.0), "5"),
+    );
+    // same tab index, page and selection, another document
+    shell.close(0);
+    assert_eq!(shell.current_index(), Some(0));
+    assert!(state.begin(&shell), "the list is about something else");
+    assert!(state.editing.is_none(), "typed for the closed document");
+    assert!(!state.begin(&shell), "nothing changed since");
+}
+
+#[test]
+fn the_strip_starts_again_for_the_document_that_takes_a_closed_tab_s_place() {
+    let mut shell = Shell::new();
+    shell
+        .new_document(PageSize::A4)
+        .expect("the first document");
+    shell
+        .new_document(PageSize::A4)
+        .expect("the second document");
+    shell.switch_to(0);
+    let mut strip = StripState::<u8>::new();
+    strip.begin(&shell);
+    assert!(strip.arrived(0, 100.0, 500.0, 200.0), "scrolls to the page");
+    assert!(!strip.arrived(0, 100.0, 500.0, 200.0), "once");
+    shell.close(0);
+    strip.begin(&shell);
+    assert!(
+        strip.arrived(0, 100.0, 500.0, 200.0),
+        "another document's strip has not been there yet"
+    );
+}

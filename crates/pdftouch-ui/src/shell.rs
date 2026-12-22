@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use pdftouch_core::clipboard::{self, DocumentId, Moved};
+use pdftouch_core::clipboard::{DocumentId, transform_out_of_clips};
 use pdftouch_core::editor::{EditError, PageEditor};
 use pdftouch_core::kinds::Kind;
 use pdftouch_core::matrix::Matrix;
@@ -60,49 +60,6 @@ pub type Outcome = Result<String, String>;
 /// Turn a document-layer error into the sentence the status bar shows.
 fn said(error: FileError) -> String {
     error.to_string()
-}
-
-/// Apply a page-space matrix to the objects, then take each out of the clipping paths that
-/// framed it where it was (its box in `bounds`) and would cut it where it is now. Every way
-/// of moving an object goes through here. Returns their indices afterwards.
-fn transform_out_of_clips(
-    editor: &mut PageEditor<PageSurface>,
-    objects: &[usize],
-    bounds: &[[f64; 4]],
-    matrix: Matrix,
-) -> Result<Vec<usize>, EditError> {
-    editor.batch(|editor| {
-        for &index in objects {
-            editor.transform_object(index, matrix)?;
-        }
-        Ok(())
-    })?;
-    let moved: Vec<Moved> = objects
-        .iter()
-        .filter_map(|&index| {
-            let was = *bounds.get(index)?;
-            let corners = [
-                matrix.apply(was[0], was[1]),
-                matrix.apply(was[2], was[1]),
-                matrix.apply(was[2], was[3]),
-                matrix.apply(was[0], was[3]),
-            ];
-            let xs = corners.map(|corner| corner.0);
-            let ys = corners.map(|corner| corner.1);
-            let low = |values: [f64; 4]| values.into_iter().fold(f64::INFINITY, f64::min);
-            let high = |values: [f64; 4]| values.into_iter().fold(f64::NEG_INFINITY, f64::max);
-            Some(Moved {
-                index,
-                was,
-                now: [low(xs), low(ys), high(xs), high(ys)],
-            })
-        })
-        .collect();
-    if moved.len() != objects.len() {
-        // no box to go by (PDFium could not read the page): nothing can be told about clips
-        return Ok(objects.to_vec());
-    }
-    clipboard::free_from_clips(editor, &moved)
 }
 
 /// Why a file did not open.

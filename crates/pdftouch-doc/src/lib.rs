@@ -122,14 +122,14 @@ impl Note {
 struct Step {
     before: Snapshot,
     after: Snapshot,
-    /// The resources the step's pastes put on its page (none for a whole-file step).
+    /// The resources the step put on its page (none for a whole-file step).
     pasted: Vec<Pasted>,
     /// Undo and redo of this step leave the shown page alone (it belongs to no page).
     stays: bool,
     note: Note,
 }
 
-/// One resource a paste put on a page, so that undo can take it out of the file again.
+/// One resource a paste, a new text or a new image put on a page, so that undo can take it out of the file again.
 #[derive(Debug, Clone, PartialEq)]
 struct Pasted {
     category: ResourceCategory,
@@ -710,7 +710,7 @@ impl<V: Viewer> Document<V> {
         Ok(Some(page))
     }
 
-    /// Take the resources a step pasted out of its page, and out of the file when nothing
+    /// Take the resources a step added out of its page, and out of the file when nothing
     /// else uses them. The step keeps a copy of each for [`Self::put_back`].
     fn take_out(&mut self, page: usize, pasted: &mut [Pasted]) -> Result<()> {
         for item in pasted {
@@ -1017,22 +1017,23 @@ impl<V: Viewer> Document<V> {
 
     /// Tell the renderer, bump the counters and mark the document changed.
     ///
-    /// `page` is the only page that changed; `None` means any page may have.
+    /// `page` is the page that changed (others that share its content follow); `None` means any page may have.
     fn changed(&mut self, page: Option<usize>) -> Result<()> {
         self.commit();
         // all pages, not only this one: pages may share a content stream
         self.kinds.clear();
         match page {
-            Some(page) if self.viewer.page_changed(page, &self.file) => {
-                let version = self.page_versions.entry(page).or_insert(0);
-                *version += 1;
-            }
             Some(page) => {
-                // the renderer could not follow one page on its own: everything reloads,
-                // but only this page's content did change, so only its version moves
-                self.viewer.file_changed(&self.file);
-                let version = self.page_versions.entry(page).or_insert(0);
-                *version += 1;
+                let mut followed = true;
+                for page in std::iter::once(page).chain(self.sharing_content(page)) {
+                    followed = followed && self.viewer.page_changed(page, &self.file);
+                    *self.page_versions.entry(page).or_insert(0) += 1;
+                }
+                if !followed {
+                    // the renderer could not follow one page on its own: everything reloads,
+                    // but only these pages' content did change, so only their versions move
+                    self.viewer.file_changed(&self.file);
+                }
             }
             None => {
                 // the per-page counters are left where they are: the epoch already makes
@@ -1044,6 +1045,29 @@ impl<V: Viewer> Document<V> {
         self.dirty = true;
         self.version += 1;
         Ok(())
+    }
+
+    /// The other pages that draw one of this page's content streams, and so change with it.
+    fn sharing_content(&self, page: usize) -> Vec<usize> {
+        let shared = self.file.shared();
+        let file = shared.borrow();
+        let pages = file.get_pages();
+        let Some(id) = pages.values().nth(page) else {
+            return Vec::new();
+        };
+        let streams = file.get_page_contents(*id);
+        pages
+            .values()
+            .enumerate()
+            .filter(|(other, id)| {
+                *other != page
+                    && file
+                        .get_page_contents(**id)
+                        .iter()
+                        .any(|stream| streams.contains(stream))
+            })
+            .map(|(other, _)| other)
+            .collect()
     }
 }
 

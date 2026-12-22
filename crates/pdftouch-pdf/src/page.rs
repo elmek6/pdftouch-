@@ -44,7 +44,7 @@ pub struct PageSurface {
     page: lopdf::ObjectId,
     contents: Vec<lopdf::ObjectId>,
     cache: ResourceCache,
-    /// The bucket entries pastes have added since [`Self::take_pasted`] was last called.
+    /// The bucket entries added (pasted or new) since [`Self::take_pasted`] was last called.
     pasted: Vec<(ResourceCategory, String)>,
 }
 
@@ -264,12 +264,12 @@ impl PageSurface {
             .find_map(|(key, _)| String::from_utf8(key.clone()).ok())
     }
 
-    /// The bucket entries pastes have added since this was last asked.
+    /// The bucket entries added (pasted or new) since this was last asked.
     pub fn take_pasted(&mut self) -> Vec<(ResourceCategory, String)> {
         std::mem::take(&mut self.pasted)
     }
 
-    /// Take an entry a paste added out of its bucket again, with every object only it used,
+    /// Take an entry that was added out of its bucket again, with every object only it used,
     /// and hand back a copy to [`Self::put_back`].
     pub fn remove_pasted(
         &mut self,
@@ -364,6 +364,7 @@ impl PageModel for PageSurface {
         }
         let name = self.free_name(bucket, category.prefix().unwrap_or("R"));
         self.put(category, &name, object);
+        self.pasted.push((category, name.clone()));
         self.reload();
         Name::new(name)
     }

@@ -514,7 +514,7 @@ impl Tool {
                 "Replace the text of one text object (address from list_objects). Font, size, colour and place stay; the font must have every new character (else font_missing_glyph). Returns {page_version}: the address is stale afterwards, list again. dry_run:true does it, answers and takes it back; render:true adds a PNG of the page after the change."
             }
             Self::MoveObject => {
-                "Move one object by dx_pt, dy_pt (page space, up is positive), or apply a page-space matrix [a,b,c,d,e,f]. Give one of the two ways. Returns {page_version}. dry_run and render as in edit_text."
+                "Move one object by dx_pt, dy_pt (page space, up is positive), or apply a page-space matrix [a,b,c,d,e,f]. Give one of the two ways. A clip that only framed the object lets go of it. Returns {page_version, index?}: index only when the object got a new one. dry_run and render as in edit_text."
             }
             Self::SetStyle => {
                 "Set the fill and/or stroke colour ([r,g,b] 0..1) of a text or path object, and the line width of a path. Returns {page_version}. dry_run and render as in edit_text."

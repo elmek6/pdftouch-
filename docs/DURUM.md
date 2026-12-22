@@ -84,6 +84,7 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
 | Büyüyen kopyalar (0.1.30): yapıştırma aynı içerikli görüntü/fontu yeniden kullanır, geri alınca dosyadan çıkar (586 KB dosya, 10 yapıştırma: 6442 → 586 KB); kopyalanan kaynak son pano bırakınca bellekten silinir; içerik akışını paylaşan iki sayfada birinin düzenlemesi ötekini silmiyor | 2026-12-22 | `doc/tests/document.rs` |
 | Çalışmayanlar (0.1.31): form doldurmayı geri alınca alanın sayfasında kalır; pencereye bırakılan resim Edit kipinde sayfaya konur (View kipinde belge olarak açılır); pencere boyutu ve büyütülmüş hali hatırlanır; küçük resimler ekran yoğunluğunda çizilir | 2026-12-22 | `ui/tests/form.rs`, `testwindow/window.rs`, `Derle.bat --qe --hizli` |
 | Taşıdıkça yavaşlama (0.1.32): aynı nesneyi yeniden taşımak içeriği büyütmüyor (3000 nesne, 20 taşıma sonrası bir taşıma: 896 → 29 ms); toplu düzenleme içeriği tek geçişte yazar; uzun `BT…ET` yorumlaması artık karesel değil | 2026-12-22 | `core/tests/editor.rs`, `pdfium/tests/viewer.rs` |
+| Açık kalemler (0.1.33): Add Text / Add Image / OCR geri alınınca font ve görüntü dosyadan çıkar; içerik akışını paylaşan sayfaların hepsinin sürümü artar; yarım yazılmış özellik değeri ve açık seçenek listesi sekme kapanınca öteki belgeye geçmez; MCP `move_object` da nesneyi kırpmadan kurtarır (`transform_out_of_clips` çekirdekte, pencereyle ortak) | 2026-12-22 | `doc/tests/document.rs`, `ui/tests/panelstate.rs`, `mcp/tests/edit.rs`; clippy + bütün testler |
 
 ## Sıradaki adımlar
 
@@ -163,9 +164,8 @@ Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
   resim belgesi BMP/GIF(ilk kare)/TIFF(ilk sayfa)/WebP/PNG/JPEG açar, PNG ya da JPEG kaydeder;
   pano bitmap'i yalnızca 24/32 bit; kaplama sınırı `MAX_OVERLAYS = 40`.
 
-- **Yarım yazılmış özellik değeri başka belgeye geçebilir (kod okuması):** `PropertyState::begin` sekme sırasına bakıyor, belge kimliğine değil; sekme kapanınca aynı sıraya gelen belgede yazı kalabilir.
-- **İçerik akışını paylaşan sayfalar (denenmedi):** biri düzenlenince ötekinin `page_version`'ı artmıyor, ekrandaki resmi eski kalabilir.
-- **Add Image / Add Text geri alınınca** eklenen nesne dosyada kalır (yapıştırmada düzeltildi, burada değil).
+- **Python karşılaştırması (0.1.29–0.1.33 sonrası) koşulmadı:** Python sürümü ve `pikepdf` bu bilgisayarda yok
+  (2026-12-22). Betikler Rust klasörünü artık kendi yerlerinden bulur; Python klasörü (`PY_SRC`) hâlâ sabit yol.
 
 ## Riskler (hâlâ geçerli)
 
