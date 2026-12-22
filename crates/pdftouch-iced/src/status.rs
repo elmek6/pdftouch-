@@ -1,6 +1,7 @@
 //! The status bar: what was last said and where the pointer is, then the continuous-scrolling
 //! switch, the page steps and box, and the zoom list.
 
+use iced::widget::text::Wrapping;
 use iced::widget::{
     Space, button, checkbox, container, image, pick_list, row, text, text_input, tooltip,
 };
@@ -101,8 +102,10 @@ pub fn view<'a>(
             .on_press_maybe(snapshot.enabled(action).then_some(Message::Perform(action)))
     };
     let mut bar = row![
-        text(status).size(TEXT),
-        Space::new().width(Length::Fill),
+        // a long message (a saved file's path) is cut, the boxes on the right keep their place
+        container(text(status).size(TEXT).wrapping(Wrapping::None))
+            .width(Length::Fill)
+            .clip(true),
         text(coord).size(TEXT).color(look::color(p.text_weak)),
         Space::new().width(16),
     ]

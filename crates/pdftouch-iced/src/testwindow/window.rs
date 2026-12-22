@@ -203,3 +203,48 @@ fn the_screens_scale_sharpens_the_thumbnails() {
     assert_eq!(sharp_size, size);
     assert!(sharp.0 >= pixels.0 * 2 - 1 && sharp.1 >= pixels.1 * 2 - 1);
 }
+
+#[test]
+fn a_wrong_password_leaves_the_keyboard_in_the_box() {
+    use iced::keyboard::{Modifiers as Keys, key::Named};
+    let hex = include_str!("../../../pdftouch-ui/tests/locked.hex").trim();
+    let bytes: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).expect("hex"))
+        .collect();
+    let path = std::env::temp_dir().join("pdftouch-iced-locked.pdf");
+    std::fs::write(&path, bytes).expect("the file is written");
+    let mut window = TestWindow::new(1000.0, 800.0);
+    window.with(|ctl| ctl.open_files(vec![path]));
+    for word in ["wrong", "again", "test"] {
+        assert!(window.app.dialogs.open(), "asks before {word:?}");
+        window.type_text(word);
+        window.named(Named::Enter, Keys::empty());
+    }
+    assert!(!window.app.dialogs.open(), "the right password was typed");
+    assert_eq!(window.app.ctl.shell.docs().len(), 1);
+    // the page was fitted on opening, and the zoom box says so at once
+    assert_eq!(window.app.snapshot.zoom, "Fit Page");
+}
+
+#[test]
+fn a_long_message_leaves_the_boxes_of_the_status_bar_in_place() {
+    let mut window = TestWindow::new(1000.0, 700.0);
+    let pdf = std::env::temp_dir().join("pdftouch-iced-status.pdf");
+    std::fs::write(&pdf, super::form::form_pdf()).expect("the file is written");
+    window.with(|ctl| ctl.open_files(vec![pdf]));
+    let mut boxes = |said: String| {
+        window.with(|ctl| ctl.shell.say(said));
+        let picture = window.picture();
+        let row = picture.width as usize * 4;
+        let bar = picture.rgba.len() / row - crate::status::HEIGHT as usize;
+        // the page steps, the page box and the zoom list: the right 300 pixels
+        picture.rgba[bar * row..]
+            .chunks(row)
+            .flat_map(|line| line[row - 300 * 4..].to_vec())
+            .collect::<Vec<u8>>()
+    };
+    let short = boxes("Saved.".to_owned());
+    let long = boxes(format!("Saved: C:/{}/saved.pdf", "folder".repeat(60)));
+    assert!(short == long, "the boxes moved");
+}

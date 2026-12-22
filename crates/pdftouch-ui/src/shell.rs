@@ -359,7 +359,7 @@ impl Shell {
         let data = std::fs::read(path)
             .map_err(|error| OpenError::Failed(format!("{}: {error}", path.display())))?;
         let document =
-            Document::open_path_with(&self.workspace, path, password, Render::of(&data, ""))
+            Document::open_path_with(&self.workspace, path, password, Render::of(&data, password))
                 .map_err(OpenError::of)?;
         let pages = document.page_count();
         let name = document.name();

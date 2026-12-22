@@ -6,7 +6,7 @@ use iced::keyboard::{Key, Modifiers as Keys, key::Named};
 use super::*;
 
 /// A form of a text box, two check boxes, a box of several lines and a list, made by hand.
-fn form_pdf() -> Vec<u8> {
+pub(super) fn form_pdf() -> Vec<u8> {
     let tick = "<< /Type /XObject /Subtype /Form /BBox [0 0 16 16] /Length 41 >>\nstream\n2 w 3 8 m 7 3 l 13 13 l S                \nendstream";
     let off =
         "<< /Type /XObject /Subtype /Form /BBox [0 0 16 16] /Length 1 >>\nstream\n \nendstream";
@@ -81,7 +81,7 @@ impl TestWindow {
         }
     }
 
-    fn named(&mut self, key: Named, keys: Keys) {
+    pub(super) fn named(&mut self, key: Named, keys: Keys) {
         let text = match key {
             Named::Space => Some(" "),
             Named::Enter => Some("\r"),
@@ -91,7 +91,7 @@ impl TestWindow {
         self.press(Key::Named(key), keys, text);
     }
 
-    fn type_text(&mut self, text: &str) {
+    pub(super) fn type_text(&mut self, text: &str) {
         for letter in text.chars() {
             if letter == ' ' {
                 self.named(Named::Space, Keys::empty());

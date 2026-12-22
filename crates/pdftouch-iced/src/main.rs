@@ -383,6 +383,8 @@ impl App {
         if let Some(zoom) = view::zoom_fitting(facts.size, room, fit == Fit::Width) {
             self.ctl.shell.set_zoom(zoom);
             self.ctl.fitted = Some((fit, self.ctl.shell.zoom()));
+            // the snapshot was taken before the zoom was known
+            self.snapshot.zoom = self.ctl.zoom_label();
         }
     }
 

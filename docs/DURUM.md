@@ -87,6 +87,7 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
 | Açık kalemler (0.1.33): Add Text / Add Image / OCR geri alınınca font ve görüntü dosyadan çıkar; içerik akışını paylaşan sayfaların hepsinin sürümü artar; yarım yazılmış özellik değeri ve açık seçenek listesi sekme kapanınca öteki belgeye geçmez; MCP `move_object` da nesneyi kırpmadan kurtarır (`transform_out_of_clips` çekirdekte, pencereyle ortak) | 2026-12-22 | `doc/tests/document.rs`, `ui/tests/panelstate.rs`, `mcp/tests/edit.rs`; clippy + bütün testler |
 | MCP okuma (0.1.34): `get_text` çok sütunlu sayfayı sütun sütun okur (`session/columns.rs`; kanıt yoksa eskisi gibi), satır içi resimde `encoded_bytes`, kırpılmış resimde `extract_image` yalnızca görünen kısmı verir; testler `vendor/pdfium.dll`'i yeni cargo klasör düzeninde bulamayıp sessizce atlanıyordu, düzeltildi | 2026-12-22 | `mcp/tests/read.rs`, `Derle.bat --qe --hizli` |
 | Klavyeyle form (0.1.35, kullanıcı isteği): Tab / Shift+Tab onay kutusu ve radyonun her kutusunda da durur, Space işaretler (tıklama da klavyeyi o kutuya verir); çok satırlı alan satırlı kutuyla açılır (Enter yeni satır, Ctrl+Enter / Tab / başka yere tık yazar, Esc bırakır); değişmeyen değer geri alma adımı üretmez | 2026-12-22 | `ui/tests/form.rs`, `testwindow/form.rs` (gerçek tuş olayları), `Derle.bat --qe --hizli` |
+| Gerçek pencerede deneme ve çıkan hatalar (0.1.36): parolalı dosya ilk değişikliğe kadar boş görünüyordu (PDFium'a parola verilmiyordu; Import önizlemesi de); yanlış paroladan sonra kutu klavyeyi kaybediyordu; uzun durum mesajı sağdaki kutuları eziyordu; açılışta zoom kutusu `Fit Page` yerine yüzde gösteriyordu | 2026-12-22 | `ui/tests/password.rs`, `testwindow/window.rs`, gerçek pencere, `Derle.bat --qe --hizli` |
 
 ## Sıradaki adımlar
 
@@ -137,8 +138,12 @@ Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
   gerçek yazdırma, snap/Win+ok, bul çubuğu, koyu tema, özellik grupları, Ctrl+Tab, dikey sekme,
   yatay sekmede ok tuşları, About/Shortcuts/Settings, Edit kipi + seçme + sürükleyerek taşıma;
   **yüksek DPI** (S7'de: ekran %135 ve `SLINT_SCALE_FACTOR=2`; küçük resimler ekran yoğunluğunda keskin).
-- **Gözle denenmedi (yalnızca davranış testi var):** Add Text / Edit Object / renk ve sayfa
-  pencereleri; Import Page(s) önizlemesi; parola penceresi; resim nesnesinin gerçek Windows
+- **Gözle denendi (iced, 2026-12-22):** form doldurma (klavye ve fare), Highlight / Reset form, Add Text,
+  Edit Text, geri al / yinele, Import Page(s), parola penceresi, metin seçip kopyalama, Save As, Print to PDF.
+- **Açılır listenin ok düğmesi kâğıda da basılıyor** (2026-12-22): dosyada yok, PDFium form alanlarını çizerken
+  (`render_form_data`) ekliyor. Yazdırmada kapatmanın alanların kendisini de silip silmediği denenmeli.
+- **View → Edit geçişi sayfayı yeniden sığdırmıyor**, zoom kutusu yine `Fit Page` diyor (2026-12-22; incelenmedi).
+- **Gözle denenmedi (yalnızca davranış testi var):** renk ve sayfa pencereleri; resim nesnesinin gerçek Windows
   panosuna konması; PDF görüntüleyici kaydının gerçek kayıt defterinde; Print > Properties, gerçek
   kâğıt yazıcı; dikey sekme şeridinde ok tuşları.
 - **Ölçek değişince pencere boyutu:** `SLINT_SCALE_FACTOR=2` ile (OS %135) kayıtlı boyut ekrandan

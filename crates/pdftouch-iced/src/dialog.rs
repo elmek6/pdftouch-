@@ -75,6 +75,8 @@ impl Kept {
 pub struct Dialogs {
     /// The form shown now.
     pub form: Option<Form>,
+    /// Where the box that wants the keyboard stands in the form.
+    focus_at: Option<usize>,
     /// The second button's text when it is neither Cancel nor Close.
     cancel: &'static str,
     /// The unsaved-changes question, when it waits.
@@ -87,11 +89,11 @@ pub struct Dialogs {
 }
 
 impl Dialogs {
-    /// Read the window that is waiting from the controller. `true` when a form has just opened
-    /// (its focused box wants the keyboard).
+    /// Read the window that is waiting from the controller. `true` when the form's focused box
+    /// wants the keyboard: the form has just opened, or a line came or went above the box (the
+    /// "Wrong password." line), which makes iced forget what the box was doing.
     pub fn sync(&mut self, ctl: &mut Controller) -> bool {
         let previews = self.previews.get_or_insert_with(Previews::new);
-        let was_open = self.form.is_some();
         self.form = dialogform::form_of(ctl, previews);
         self.cancel = dialogform::cancel_text(ctl);
         self.unsaved = None;
@@ -127,7 +129,11 @@ impl Dialogs {
                 }
             }
         }
-        !was_open && self.form.as_ref().is_some_and(has_focus)
+        let focus_at = self
+            .form
+            .as_ref()
+            .and_then(|form| form.fields.iter().position(|field| field.focus));
+        std::mem::replace(&mut self.focus_at, focus_at) != focus_at && focus_at.is_some()
     }
 
     /// Whether a form is open that has a box wanting the keyboard.

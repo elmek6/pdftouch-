@@ -280,11 +280,12 @@ kalmış bir kopya eskidir). Sunucu açık penceredir: program çalışırken is
 
 ## 9. Elle denenecekler (pencerede; testlerde geçti, gerçek pencerede denenmedi)
 
-- [ ] Pencerede metin kutusu (yeri, boyutu; Enter/Tab/başka yere tık yazar, Esc bırakır), açılır liste, Tab / Shift+Tab, Ctrl+Z.
-- [ ] `Highlight` ve `Reset form` düğmeleri; Edit kipine geçince vurgu ve metin seçimi kalkıyor.
-- [ ] Metin seçme (sürükle, çift tık, Ctrl+A), Ctrl+C ile Not Defteri'ne yapıştırma.
+- [x] Pencerede metin kutusu, çok satırlı kutu, açılır liste, Tab, Ctrl+Z (2026-12-22).
+- [x] Vurgu (`Fillable form`) ve `Reset form` (2026-12-22).
+- [ ] Edit kipine geçince vurgu ve metin seçimi kalkıyor.
+- [x] Metin seçme (sürükle, çift tık, Ctrl+A) ve Ctrl+C: panoda doğru metin (2026-12-22).
 - [ ] AI düğmesi açılınca adres panoya kopyalanıyor.
-- [ ] `Agree` tipi tek onay kutusu tıklayınca işaretleniyor (2026-12-22 denemesinde ilk tık işaret göstermedi; MCP ile doğru).
+- [x] `Agree` tipi tek onay kutusu tıklayınca ve Space ile işaretleniyor (2026-12-22).
 - [ ] Doldurulan dosya başka okuyucuda (Edge, Acrobat) doğru görünüyor; Türkçe karakterli metin.
 - [x] Onay kutusu (nein/ja) ve radyo tıklayınca işaretleniyor, vurgu ve `Fillable form` görünüyor (2026-12-22).
 - [x] `ui_state` + `screenshot` ardışık çağrıları cevap veriyor (BUG 2, 2026-12-22).
