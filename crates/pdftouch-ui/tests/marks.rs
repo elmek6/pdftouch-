@@ -81,6 +81,30 @@ fn a_dragged_object_leaves_a_ghost_under_its_box() {
 }
 
 #[test]
+fn several_dragged_objects_share_one_ghost_under_all_their_boxes() {
+    let by = Point::new(100.0, 20.0);
+    // the two overlap: drawn once each, the overlap would be painted twice
+    let froms = [rect(10.0, 10.0, 50.0, 40.0), rect(30.0, 20.0, 90.0, 80.0)];
+    let overlay = Overlay {
+        many: froms
+            .iter()
+            .map(|from| Shown {
+                rect: from.moved(by),
+                ghost_from: Some(*from),
+            })
+            .collect(),
+        ..Overlay::default()
+    };
+    let made = marks(&overlay, PAGE);
+    assert_eq!(
+        made.iter().map(|mark| mark.kind).collect::<Vec<_>>(),
+        [MarkKind::Ghost, MarkKind::Many, MarkKind::Many]
+    );
+    let all = rect(10.0, 10.0, 90.0, 80.0);
+    assert_eq!((made[0].source, made[0].rect), (Some(all), all.moved(by)));
+}
+
+#[test]
 fn a_ghost_is_cut_to_the_page_and_its_target_with_it() {
     // the object hangs over the page's left edge by 10 of its 40 pixels
     let from = rect(-10.0, 100.0, 30.0, 140.0);

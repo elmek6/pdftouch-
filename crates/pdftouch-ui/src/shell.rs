@@ -62,6 +62,49 @@ fn said(error: FileError) -> String {
     error.to_string()
 }
 
+/// Apply a page-space matrix to the objects, then take each out of the clipping paths that
+/// framed it where it was (its box in `bounds`) and would cut it where it is now. Every way
+/// of moving an object goes through here. Returns their indices afterwards.
+fn transform_out_of_clips(
+    editor: &mut PageEditor<PageSurface>,
+    objects: &[usize],
+    bounds: &[[f64; 4]],
+    matrix: Matrix,
+) -> Result<Vec<usize>, EditError> {
+    editor.batch(|editor| {
+        for &index in objects {
+            editor.transform_object(index, matrix)?;
+        }
+        Ok(())
+    })?;
+    let moved: Vec<Moved> = objects
+        .iter()
+        .filter_map(|&index| {
+            let was = *bounds.get(index)?;
+            let corners = [
+                matrix.apply(was[0], was[1]),
+                matrix.apply(was[2], was[1]),
+                matrix.apply(was[2], was[3]),
+                matrix.apply(was[0], was[3]),
+            ];
+            let xs = corners.map(|corner| corner.0);
+            let ys = corners.map(|corner| corner.1);
+            let low = |values: [f64; 4]| values.into_iter().fold(f64::INFINITY, f64::min);
+            let high = |values: [f64; 4]| values.into_iter().fold(f64::NEG_INFINITY, f64::max);
+            Some(Moved {
+                index,
+                was,
+                now: [low(xs), low(ys), high(xs), high(ys)],
+            })
+        })
+        .collect();
+    if moved.len() != objects.len() {
+        // no box to go by (PDFium could not read the page): nothing can be told about clips
+        return Ok(objects.to_vec());
+    }
+    clipboard::free_from_clips(editor, &moved)
+}
+
 /// Why a file did not open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpenError {
@@ -702,7 +745,7 @@ impl Shell {
     /// Move the selected objects by a page-space offset, as one undo step.
     ///
     /// An object moved out of a clipping path that only framed it is taken out of that
-    /// clip (and drawn on top), so it does not vanish where the clip ends.
+    /// clip, at its own place in the stacking order, so it does not vanish where the clip ends.
     pub fn move_selection(&mut self, dx: f64, dy: f64) -> Outcome {
         let bounds = self
             .layout()
@@ -718,23 +761,7 @@ impl Shell {
         let selection = open
             .document
             .edit(page, |editor| {
-                editor.batch(|editor| {
-                    for &index in &objects {
-                        editor.transform_object(index, Matrix::translate(dx, dy))?;
-                    }
-                    Ok(())
-                })?;
-                let moved: Vec<Moved> = objects
-                    .iter()
-                    .filter_map(|&index| {
-                        bounds.get(index).map(|&was| Moved {
-                            index,
-                            was,
-                            now: [was[0] + dx, was[1] + dy, was[2] + dx, was[3] + dy],
-                        })
-                    })
-                    .collect();
-                clipboard::free_from_clips(editor, &moved)
+                transform_out_of_clips(editor, &objects, &bounds, Matrix::translate(dx, dy))
             })
             .map_err(said)?
             .0;
@@ -782,37 +809,7 @@ impl Shell {
         let selection = open
             .document
             .edit(page, |editor| {
-                editor.batch(|editor| {
-                    for &index in &objects {
-                        editor.transform_object(index, turn)?;
-                    }
-                    Ok(())
-                })?;
-                let moved: Vec<Moved> = objects
-                    .iter()
-                    .filter_map(|&index| {
-                        bounds.get(index).map(|&was| {
-                            let corners = [
-                                turn.apply(was[0], was[1]),
-                                turn.apply(was[2], was[1]),
-                                turn.apply(was[2], was[3]),
-                                turn.apply(was[0], was[3]),
-                            ];
-                            let low = |pick: fn(&(f64, f64)) -> f64| {
-                                corners.iter().map(pick).fold(f64::INFINITY, f64::min)
-                            };
-                            let high = |pick: fn(&(f64, f64)) -> f64| {
-                                corners.iter().map(pick).fold(f64::NEG_INFINITY, f64::max)
-                            };
-                            Moved {
-                                index,
-                                was,
-                                now: [low(|c| c.0), low(|c| c.1), high(|c| c.0), high(|c| c.1)],
-                            }
-                        })
-                    })
-                    .collect();
-                clipboard::free_from_clips(editor, &moved)
+                transform_out_of_clips(editor, &objects, &bounds, turn)
             })
             .map_err(said)?
             .0;
@@ -821,12 +818,24 @@ impl Shell {
         Ok(format!("{} rotated.", noun(count)))
     }
 
-    /// Scale one object by a page-space matrix, as one undo step.
+    /// Scale one object by a page-space matrix, as one undo step; a clip it outgrows lets go of
+    /// it, as in [`Self::move_selection`].
     pub fn resize_object(&mut self, index: usize, matrix: Matrix) -> Outcome {
+        let bounds = self
+            .layout()
+            .map(|layout| layout.bounds)
+            .unwrap_or_default();
         let (page, open) = self.require_mut()?;
-        open.document
-            .edit(page, |editor| editor.transform_object(index, matrix))
-            .map_err(said)?;
+        let now = open
+            .document
+            .edit(page, |editor| {
+                transform_out_of_clips(editor, &[index], &bounds, matrix)
+            })
+            .map_err(said)?
+            .0;
+        if now != [index] {
+            open.selection = now;
+        }
         Ok("Object resized.".to_owned())
     }
 

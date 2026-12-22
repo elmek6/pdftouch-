@@ -13,7 +13,7 @@ use pdftouch_core::objinfo::{base_size, image_info};
 use pdftouch_core::pagerange::InfoField;
 use pdftouch_pdf::pages::PageSetup;
 
-use super::{Outcome, Shell, said};
+use super::{Outcome, Shell, said, transform_out_of_clips};
 use crate::colour::parse_color;
 
 /// Millimetres in a point.
@@ -943,6 +943,10 @@ impl Shell {
 
     /// Edit a property of the one selected object.
     fn set_object_property(&mut self, page: usize, prop: Prop, value: &Value) -> Outcome {
+        let bounds = self
+            .layout()
+            .map(|layout| layout.bounds)
+            .unwrap_or_default();
         let open = self.current_mut().ok_or("No document is open.")?;
         let [index] = open.selection[..] else {
             return Err("Select one object first.".to_owned());
@@ -1079,7 +1083,7 @@ impl Shell {
             | Prop::GroupRotate => return Err("That row is not about an object.".to_owned()),
         }
 
-        let (_, changed) = open
+        let (selection, changed) = open
             .document
             .edit(page, |editor| {
                 if text_edit != TextEdit::new() {
@@ -1088,15 +1092,16 @@ impl Shell {
                 if path_style != PathStyle::default() {
                     editor.set_path_style(index, &path_style)?;
                 }
-                if let Some(matrix) = move_by {
-                    editor.transform_object(index, matrix)?;
-                }
                 if let Some(alpha) = opacity {
                     editor.set_opacity(index, alpha)?;
                 }
-                Ok(())
+                match move_by {
+                    Some(matrix) => transform_out_of_clips(editor, &[index], &bounds, matrix),
+                    None => Ok(vec![index]),
+                }
             })
             .map_err(said)?;
+        open.selection = selection;
         Ok(if changed {
             "Object changed (Ctrl+Z undoes it).".to_owned()
         } else {

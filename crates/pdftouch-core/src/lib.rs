@@ -18,3 +18,4 @@ pub mod matrix;
 pub mod objinfo;
 pub mod pagerange;
 pub mod truetype;
+mod unclip;

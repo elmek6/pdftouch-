@@ -548,7 +548,7 @@ impl<M: PageModel> PageEditor<M> {
     }
 
     /// Replace the bytes of instructions `first..=last`.
-    fn splice(&mut self, first: usize, last: usize, new: &[u8]) -> Result<()> {
+    pub(crate) fn splice(&mut self, first: usize, last: usize, new: &[u8]) -> Result<()> {
         if let Some(waiting) = self.pending.as_mut() {
             waiting.push((first, last, new.to_vec()));
             return Ok(());
@@ -1008,7 +1008,7 @@ fn change(
 }
 
 /// Instructions that put the text position back where the following text expects it.
-fn restore_text_position(text: &TextObject, state: &GState) -> Result<Vec<u8>> {
+pub(crate) fn restore_text_position(text: &TextObject, state: &GState) -> Result<Vec<u8>> {
     let (Some(h0), Some(advance)) = (text.h0, text.advance) else {
         return Err(EditError::UnknownWidths {
             font: Some(state.font.clone().unwrap_or_else(|| "None".to_owned())),

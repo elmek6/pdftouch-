@@ -441,7 +441,7 @@ fn restacking_keeps_the_object_that_was_moved_whole() {
 }
 
 #[test]
-fn an_object_moved_out_of_a_framing_clip_is_freed_and_drawn_on_top() {
+fn an_object_moved_out_of_a_framing_clip_is_freed_where_it_was_drawn() {
     // the clip frames the square; the square is moved 50 pt right, out of it
     let mut editor = open("q 0 0 20 20 re W n 5 5 2 2 re f Q 0 0 1 1 re f");
     let freed = free_from_clips(
@@ -453,14 +453,90 @@ fn an_object_moved_out_of_a_framing_clip_is_freed_and_drawn_on_top() {
         }],
     )
     .expect("editable");
-    assert_eq!(freed, [1]);
+    assert_eq!(freed, [0]);
     let body = text(&editor);
-    let tail = &body[body.find("0 0 1 1 re").expect("other")..];
-    assert!(tail.contains("5 5 2 2 re"), "{body}");
-    assert!(
-        !tail.contains("W n"),
-        "the moved square keeps no clip: {body}"
-    );
+    assert!(body.find("5 5 2 2 re") < body.find("0 0 1 1 re"), "{body}");
+    assert_eq!(clip_counts(&editor), [0, 0], "{body}");
+}
+
+/// How many clips each object is drawn under.
+fn clip_counts(editor: &PageEditor<TestModel>) -> Vec<usize> {
+    let objects = editor.objects().iter();
+    objects.map(|object| object.state.clips.len()).collect()
+}
+
+/// Free the objects as if each had been moved from `[5, 5, 7, 7]` far to the right.
+fn free(editor: &mut PageEditor<TestModel>, indices: &[usize]) -> Vec<usize> {
+    let moved: Vec<Moved> = indices
+        .iter()
+        .map(|&index| Moved {
+            index,
+            was: [5.0, 5.0, 7.0, 7.0],
+            now: [955.0, 5.0, 957.0, 7.0],
+        })
+        .collect();
+    free_from_clips(editor, &moved).expect("editable")
+}
+
+#[test]
+fn siblings_of_a_freed_object_keep_their_clip_and_their_state() {
+    let mut editor = open(concat!(
+        "q 2 0 0 2 0 0 cm 1 0 0 rg /DeviceRGB CS q 0 0 20 20 re W n 0 1 0 rg 3 w ",
+        "1 1 1 1 re f 5 5 2 2 re f 0.5 0.5 0.5 SC 2 2 2 2 re B Q 3 3 3 3 re f Q 4 4 4 4 re f"
+    ));
+    let before = editor.objects().to_vec();
+    assert_eq!(free(&mut editor, &[1]), [1]);
+    assert_eq!(clip_counts(&editor), [1, 0, 1, 0, 0]);
+    for (old, new) in before.iter().zip(editor.objects()) {
+        let mut state = new.state.clone();
+        if new.index == 1 {
+            state.clips = old.state.clips.clone();
+        }
+        assert_eq!(state, old.state, "object {}", old.index);
+    }
+    assert_eq!(editor.end_state().clips.len(), 0);
+}
+
+#[test]
+fn objects_freed_together_keep_their_order_and_a_second_time_changes_nothing() {
+    let mut editor = open("q 0 0 20 20 re W n 5 5 2 2 re f 6 5 1 1 re f 5 6 1 1 re f Q");
+    assert_eq!(free(&mut editor, &[2, 0]), [2, 0]);
+    assert_eq!(clip_counts(&editor), [0, 1, 0]);
+    let body = text(&editor);
+    assert!(body.find("5 5 2 2 re") < body.find("6 5 1 1 re"), "{body}");
+    assert!(body.find("6 5 1 1 re") < body.find("5 6 1 1 re"), "{body}");
+    assert_eq!(free(&mut editor, &[2, 0]), [2, 0]);
+    assert_eq!(text(&editor), body);
+}
+
+#[test]
+fn a_clip_set_outside_every_q_lets_go_too() {
+    let mut editor = open("0 0 20 20 re W n 1 0 0 rg 5 5 2 2 re f 1 1 1 1 re f");
+    assert_eq!(free(&mut editor, &[0]), [0]);
+    assert_eq!(clip_counts(&editor), [0, 1]);
+    assert_eq!(editor.objects()[1].state.fill_color, b"1 0 0 rg");
+}
+
+#[test]
+fn an_object_that_cannot_be_freed_in_place_is_drawn_on_top() {
+    for content in [
+        // text that clips what follows it cannot be shown twice
+        "q 0 0 20 20 re W n BT /F1 9 Tf 7 Tr (a) Tj ET 5 5 2 2 re f Q 1 1 1 1 re f",
+        // a state opened inside the text object cannot be closed after it
+        "q 0 0 20 20 re W n BT q /F1 9 Tf (a) Tj (b) Tj Q ET Q 1 1 1 1 re f",
+        // a path drawn inside BT..ET
+        "q 0 0 20 20 re W n BT /F1 9 Tf (a) Tj 5 5 2 2 re f ET Q 1 1 1 1 re f",
+        // a matrix set between a path's segments
+        "q 0 0 20 20 re W n 1 1 1 1 re f 5 5 m 2 0 0 2 0 0 cm 7 7 l S Q 1 1 1 1 re f",
+    ] {
+        let mut editor = open(content);
+        assert_eq!(free(&mut editor, &[1]), [2], "{content}");
+        assert_eq!(editor.objects().len(), 3, "{content}");
+        assert_eq!(clip_counts(&editor)[2], 0, "{content}");
+    }
+    // a surplus Q would end a q put round the page: drawn on top, still under the clip
+    let mut editor = open("Q 0 0 20 20 re W n 5 5 2 2 re f 1 1 1 1 re f");
+    assert_eq!(free(&mut editor, &[0]), [1]);
 }
 
 #[test]

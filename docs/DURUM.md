@@ -80,6 +80,7 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
 | Penceresiz arayüz testleri iced için yeniden yazıldı (0.1.25, `e64bc8d`): `src/testwindow.rs` programın `update`/`view`'ını ve iced görevlerini (odak, ekran resmi) pencere açmadan yürütür; `live_mode` (canlı kip), `pictures` (ekran resimleri, `$PDFTOUCH_SHOTS`) | 2026-12-22 | `Derle.bat --qe --hizli` |
 | MCP `type_text` odaktaki Bul kutusuna (0.1.26), sayfa numarası ve özellik kutularına (0.1.27) da yazar; satır sonu o kutunun Enter'ıdır | 2026-12-22 | `testwindow/live_mode.rs` |
 | Fare hareketinde sayfa baştan okunmuyor (0.1.28): `Document::object_kinds` nesne türlerini dosya değişene kadar tutar; hover 3000 nesnede 42,5 ms → 0,01 ms | 2026-12-22 | `doc/tests/document.rs`, `ui/tests/shell.rs` |
+| Üst üste binme (0.1.29): kırpmadan çıkan nesne sırasını korur, boyutlandırma ve özellik paneli de kırpmadan kurtarır, çoklu sürüklemede önizleme bir kez çizilir | 2026-12-22 | `core/tests/clipboard.rs`, `pdfium/tests/viewer.rs`, `ui/tests/panels.rs`, `ui/tests/marks.rs` |
 
 ## Sıradaki adımlar
 
@@ -338,6 +339,10 @@ göstergedir. Ölçüm 2026-10-26, S7 sonrası (yalnızca Slint):
 20. **CMap kayıt sınırı** (`MAX_CMAP_CODES` = 1 Mi): `<00000000> <FFFFFFFF>` gibi `bfrange` Python'da
     dört milyar kayıt üretir (bellek biter), Rust `CMapError::TooManyCodes` döner (font yüklenmez).
     `/W` aralığı 0xFFFF'te kırpılır (iki baytlık kodun ötesi hiç sorulmaz): davranış aynı.
+21. **Kırpmadan çıkan nesne** (`free_from_clips`): taşınan, döndürülen ya da boyutlandırılan nesne kendisini
+    çerçeveleyen kırpmadan çıkarsa Rust o kırpmayı bırakır (`158d5fc`; Python'da nesne kırpmada kalır).
+    2026-12-22'den beri üst üste binme sırasındaki yerinde kalır (öneri; kullanıcı itiraz ederse eskisi: en üste).
+    İçerik orada güvenle bölünemiyorsa (`unclip.rs`) yine en üste çizilir.
 
 ## A5'ten sonra düzeltilecek (Python'la aynı bırakıldı; ikisinde birlikte düzeltilmeli)
 
