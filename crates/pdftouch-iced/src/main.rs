@@ -37,6 +37,7 @@ use pdftouch_ui::gesture::{Cursor, Gesture, PageFrame, PageInput, Pointer};
 use pdftouch_ui::keymap::{self, Pressed};
 use pdftouch_ui::marks::{self, Mark, MarkKind};
 use pdftouch_ui::menu::Submenu;
+use pdftouch_ui::shell::Fitted;
 use pdftouch_ui::store::{Store, WindowState};
 use pdftouch_ui::theme::ThemeKind;
 use pdftouch_ui::view::{self, Fit, Modifiers};
@@ -367,22 +368,30 @@ impl App {
         })
     }
 
-    /// A Fit command waits for the size of the page area.
+    /// Fit the page when a Fit command waits, when the document is shown for the first time, and
+    /// when the page area changed while a fit holds (Edit mode, a panel, the window's size).
     fn fit_page(&mut self) {
-        if let Some(open) = self.ctl.shell.current_mut()
-            && !std::mem::replace(&mut open.fitted, true)
-            && self.fit.is_none()
-        {
-            self.fit = Some(Fit::OPENING);
-        }
-        let Some(fit) = self.fit.take() else { return };
+        let room = self.pages.room();
+        let wanted = self.fit.take();
+        let Some(open) = self.ctl.shell.current() else {
+            return;
+        };
+        let zoom = self.ctl.shell.zoom();
+        let fit = match (wanted, open.fitted) {
+            (Some(fit), _) => fit,
+            (None, None) => Fit::OPENING,
+            (None, Some(last)) if last.holds(zoom) && last.room != room => last.fit,
+            (None, Some(_)) => return,
+        };
         let Some(facts) = self.ctl.shell.facts() else {
             return;
         };
-        let room = self.pages.room();
         if let Some(zoom) = view::zoom_fitting(facts.size, room, fit == Fit::Width) {
             self.ctl.shell.set_zoom(zoom);
-            self.ctl.fitted = Some((fit, self.ctl.shell.zoom()));
+            let zoom = self.ctl.shell.zoom();
+            if let Some(open) = self.ctl.shell.current_mut() {
+                open.fitted = Some(Fitted { fit, zoom, room });
+            }
             // the snapshot was taken before the zoom was known
             self.snapshot.zoom = self.ctl.zoom_label();
         }

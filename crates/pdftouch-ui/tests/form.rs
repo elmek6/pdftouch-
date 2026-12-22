@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 
 use pdftouch_core::pagerange::InfoField;
+use pdftouch_pdf::FormValue;
 use pdftouch_ui::shell::{Mode, Prop, Shell, Value};
 
 /// A one-page form: `name` (text, max 8 characters, required), `zuzug` (a check box of two
@@ -300,4 +301,66 @@ fn a_box_of_several_lines_keeps_its_lines_and_is_not_written_unchanged() {
     shell.form_type("one\r\ntwo\nthree".to_owned());
     shell.form_commit();
     assert_eq!(value(&shell, "notes"), "one\ntwo\nthree");
+}
+
+/// A page (turned by `/Rotate`) with a filled text box, a ticked box and a list.
+fn list_form(rotate: u16) -> Vec<u8> {
+    let page = format!(
+        "<< /Type /Page /Parent 2 0 R /Rotate {rotate} /MediaBox [0 0 300 200] /Annots [4 0 R 5 0 R 6 0 R] >>"
+    );
+    pdf_of(&[
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R 5 0 R 6 0 R] /NeedAppearances true /DA (/Helv 12 Tf 0 g) /DR << /Font << /Helv 8 0 R >> >> >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        &page,
+        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /F 4 /Rect [20 150 140 170] /P 3 0 R >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Btn /T (agree) /V /Yes /AS /Yes /F 4 /Rect [20 110 36 126] /AP << /N << /Yes 7 0 R >> >> /P 3 0 R >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Ch /T (city) /Ff 131072 /V (b) /Opt [[(b) (Berlin)] [(a) (Ankara)]] /F 4 /Rect [20 60 180 80] /P 3 0 R >>",
+        "<< /Type /XObject /Subtype /Form /BBox [0 0 16 16] /Length 15 >>\nstream\n3 3 10 10 re f \nendstream",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ])
+}
+
+#[test]
+fn a_list_goes_on_paper_without_its_arrow_button() {
+    for rotate in [0, 90] {
+        let (mut shell, _) = opened_with(&format!("paper-{rotate}"), list_form(rotate));
+        shell
+            .current_mut()
+            .expect("open")
+            .document
+            .fill_form(&[("name".to_owned(), FormValue::Text("Ada".to_owned()))])
+            .expect("filled");
+        // without pdfium.dll there is no picture at all
+        let Some(screen) = shell.render_page(0, 2.0, true) else {
+            return;
+        };
+        let paper = shell.render_for_paper(0, 2.0, true).expect("drawn");
+        assert_eq!((screen.width, screen.height), (paper.width, paper.height));
+        let dark = |bitmap: &pdftouch_pdfium::Bitmap, area: [usize; 4]| {
+            let [left, top, right, bottom] = area;
+            (top..bottom)
+                .flat_map(|y| (left..right).map(move |x| (x, y)))
+                .filter(|(x, y)| bitmap.data[y * bitmap.stride + x * 3 + 1] < 128)
+                .count()
+        };
+        // page points (bottom-left origin) to pixels, the page turned as `/Rotate` says
+        let place = |[l, b, r, t]: [usize; 4]| {
+            if rotate == 0 {
+                [l * 2, (200 - t) * 2, r * 2, (200 - b) * 2]
+            } else {
+                [b * 2, l * 2, t * 2, r * 2]
+            }
+        };
+        let arrow = place([165, 60, 181, 80]);
+        assert!(dark(&screen, arrow) > 0, "{rotate}: the screen shows it");
+        assert_eq!(dark(&paper, arrow), 0, "{rotate}: paper does not");
+        for field in [[20, 150, 140, 170], [20, 110, 36, 126], [20, 60, 164, 80]] {
+            let (on_screen, on_paper) = (dark(&screen, place(field)), dark(&paper, place(field)));
+            assert!(on_screen > 20, "{rotate} {field:?}: {on_screen}");
+            assert!(
+                on_screen.abs_diff(on_paper) * 10 <= on_screen,
+                "{rotate} {field:?}: {on_screen} on screen, {on_paper} on paper"
+            );
+        }
+    }
 }

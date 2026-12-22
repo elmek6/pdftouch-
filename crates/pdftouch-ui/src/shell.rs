@@ -21,7 +21,7 @@ use crate::render::Render;
 use crate::store::Store;
 use crate::sysclip::{SystemClipboard, WindowsClipboard};
 use crate::thumbs;
-use crate::view;
+use crate::view::{self, Fit};
 
 mod clip;
 mod find;
@@ -89,6 +89,24 @@ impl OpenError {
     }
 }
 
+/// A fit the window applied to a document.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fitted {
+    /// Which fit it was.
+    pub fit: Fit,
+    /// The zoom it gave: while the zoom is still that, the fit holds.
+    pub zoom: f64,
+    /// The room it was made for, in pixels: in another room the page is fitted again.
+    pub room: (f64, f64),
+}
+
+impl Fitted {
+    /// Whether the document is still shown at the zoom the fit gave.
+    pub fn holds(&self, zoom: f64) -> bool {
+        (self.zoom - zoom).abs() < 1e-9
+    }
+}
+
 /// One open document and where the reader is in it.
 pub struct OpenDoc {
     /// The document itself.
@@ -101,8 +119,8 @@ pub struct OpenDoc {
     selection: Vec<usize>,
     /// The picture file this document was made from, when it is one.
     pub image: Option<ImageSource>,
-    /// Whether the window has fitted it to its width yet (each document once, when first shown).
-    pub fitted: bool,
+    /// The fit the window last applied (each document gets one when first shown).
+    pub fitted: Option<Fitted>,
     /// The document's id for the MCP tools in live mode: increasing, never reused.
     pub key: u64,
     /// Whether this document may be changed: every document has its own mode.
@@ -127,7 +145,7 @@ impl OpenDoc {
             zoom: 1.0,
             selection: Vec::new(),
             image: None,
-            fitted: false,
+            fitted: None,
             key: next_key(),
             form: form::FormCache::default(),
             editing: None,

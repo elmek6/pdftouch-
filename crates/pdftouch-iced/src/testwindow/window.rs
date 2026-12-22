@@ -248,3 +248,29 @@ fn a_long_message_leaves_the_boxes_of_the_status_bar_in_place() {
     let long = boxes(format!("Saved: C:/{}/saved.pdf", "folder".repeat(60)));
     assert!(short == long, "the boxes moved");
 }
+
+#[test]
+fn a_fitted_page_stays_fitted_when_its_room_changes() {
+    let pdf = std::env::temp_dir().join("pdftouch-iced-fit.pdf");
+    std::fs::write(&pdf, super::form::form_pdf()).expect("the file is written");
+    let mut window = TestWindow::new(1000.0, 700.0);
+    window.with(|ctl| ctl.open_files(vec![pdf]));
+    let seen = |window: &TestWindow| {
+        let shell = &window.app.ctl.shell;
+        (shell.zoom(), window.app.snapshot.zoom.clone())
+    };
+    let (viewing, _) = seen(&window);
+    // Edit mode has a second row of buttons and the property list
+    window.with(|ctl| ctl.shell.set_mode(pdftouch_ui::shell::Mode::Edit));
+    let (editing, label) = seen(&window);
+    assert!(editing < viewing, "{editing} is not less than {viewing}");
+    assert_eq!(label, "Fit Page");
+    window.send(Message::Resized(Size::new(1400.0, 1000.0)));
+    let (larger, label) = seen(&window);
+    assert!(larger > editing, "{larger} is not more than {editing}");
+    assert_eq!(label, "Fit Page");
+    // a zoom the person chose is left alone
+    window.with(|ctl| ctl.zoom_percent(75));
+    window.send(Message::Resized(Size::new(1000.0, 700.0)));
+    assert_eq!(seen(&window), (0.75, "75%".to_owned()));
+}

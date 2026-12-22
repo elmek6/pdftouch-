@@ -88,6 +88,7 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
 | MCP okuma (0.1.34): `get_text` çok sütunlu sayfayı sütun sütun okur (`session/columns.rs`; kanıt yoksa eskisi gibi), satır içi resimde `encoded_bytes`, kırpılmış resimde `extract_image` yalnızca görünen kısmı verir; testler `vendor/pdfium.dll`'i yeni cargo klasör düzeninde bulamayıp sessizce atlanıyordu, düzeltildi | 2026-12-22 | `mcp/tests/read.rs`, `Derle.bat --qe --hizli` |
 | Klavyeyle form (0.1.35, kullanıcı isteği): Tab / Shift+Tab onay kutusu ve radyonun her kutusunda da durur, Space işaretler (tıklama da klavyeyi o kutuya verir); çok satırlı alan satırlı kutuyla açılır (Enter yeni satır, Ctrl+Enter / Tab / başka yere tık yazar, Esc bırakır); değişmeyen değer geri alma adımı üretmez | 2026-12-22 | `ui/tests/form.rs`, `testwindow/form.rs` (gerçek tuş olayları), `Derle.bat --qe --hizli` |
 | Gerçek pencerede deneme ve çıkan hatalar (0.1.36): parolalı dosya ilk değişikliğe kadar boş görünüyordu (PDFium'a parola verilmiyordu; Import önizlemesi de); yanlış paroladan sonra kutu klavyeyi kaybediyordu; uzun durum mesajı sağdaki kutuları eziyordu; açılışta zoom kutusu `Fit Page` yerine yüzde gösteriyordu | 2026-12-22 | `ui/tests/password.rs`, `testwindow/window.rs`, gerçek pencere, `Derle.bat --qe --hizli` |
+| Açılır listenin ok düğmesi kâğıda ve yazdırma önizlemesine çıkmaz (yazdırmaya özel bellek kopyasında liste düz yazı alanı olur, `PdfFile::paper_bytes`; form çizimini kapatmak bütün alanları siliyordu); `Fit Page` / `Fit Width` sayfa alanı değişince (Edit kipi, panel, pencere boyutu) yeniden uygulanır, sığdırma belge başına hatırlanır (0.1.37) | 2026-12-22 | `ui/tests/form.rs`, `testwindow/window.rs`, `Derle.bat --qe --hizli`; gerçek pencerede denenmedi |
 
 ## Sıradaki adımlar
 
@@ -140,9 +141,6 @@ Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
   **yüksek DPI** (S7'de: ekran %135 ve `SLINT_SCALE_FACTOR=2`; küçük resimler ekran yoğunluğunda keskin).
 - **Gözle denendi (iced, 2026-12-22):** form doldurma (klavye ve fare), Highlight / Reset form, Add Text,
   Edit Text, geri al / yinele, Import Page(s), parola penceresi, metin seçip kopyalama, Save As, Print to PDF.
-- **Açılır listenin ok düğmesi kâğıda da basılıyor** (2026-12-22): dosyada yok, PDFium form alanlarını çizerken
-  (`render_form_data`) ekliyor. Yazdırmada kapatmanın alanların kendisini de silip silmediği denenmeli.
-- **View → Edit geçişi sayfayı yeniden sığdırmıyor**, zoom kutusu yine `Fit Page` diyor (2026-12-22; incelenmedi).
 - **Gözle denenmedi (yalnızca davranış testi var):** renk ve sayfa pencereleri; resim nesnesinin gerçek Windows
   panosuna konması; PDF görüntüleyici kaydının gerçek kayıt defterinde; Print > Properties, gerçek
   kâğıt yazıcı; dikey sekme şeridinde ok tuşları.

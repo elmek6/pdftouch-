@@ -265,9 +265,6 @@ pub struct Controller {
     pub locked: Vec<PathBuf>,
     /// Whether the window may really close now.
     pub allow_close: bool,
-    /// The fit the window last applied and the zoom it gave; while the zoom is still that, the zoom box
-    /// names the fit (as Python's does) instead of a percentage.
-    pub fitted: Option<(Fit, f64)>,
     /// The title the window was last given.
     pub title: String,
     /// The look of the window.
@@ -336,7 +333,6 @@ impl Controller {
             dialog: None,
             locked: Vec::new(),
             allow_close: false,
-            fitted: None,
             title: WINDOW_TITLE.to_owned(),
             theme: kind.theme(),
             show_thumbs,
@@ -364,10 +360,10 @@ impl Controller {
     /// The zoom button's text.
     pub fn zoom_label(&self) -> String {
         let zoom = self.shell.zoom();
-        if let Some((fit, at)) = self.fitted
-            && (at - zoom).abs() < 1e-9
+        if let Some(fitted) = self.shell.current().and_then(|open| open.fitted)
+            && fitted.holds(zoom)
         {
-            return fit.label().to_owned();
+            return fitted.fit.label().to_owned();
         }
         format!("{:.0}%", zoom * 100.0)
     }

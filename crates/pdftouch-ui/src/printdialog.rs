@@ -365,7 +365,7 @@ impl PrintDialog {
             return None;
         }
         let scale = capped_scale(f64::from(made.pixels) / longest, (width, height));
-        let bitmap = shell.render_page(placement.page, scale, self.form.annotations)?;
+        let bitmap = shell.render_for_paper(placement.page, scale, self.form.annotations)?;
         Some(Raster::of(&bitmap).rotated(placement.rotation))
     }
 }

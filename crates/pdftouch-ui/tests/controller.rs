@@ -3,6 +3,7 @@
 
 use pdftouch_ui::action::Action;
 use pdftouch_ui::controller::{Answer, CloseTarget, Controller, Dialog, Effect};
+use pdftouch_ui::shell::Fitted;
 use pdftouch_ui::store::{Store, WindowState};
 use pdftouch_ui::theme::ThemeKind;
 use pdftouch_ui::view::Fit;
@@ -234,7 +235,11 @@ fn the_zoom_box_takes_a_percentage_or_a_fit_and_ignores_the_rest() {
     assert_eq!(ctl.submit_zoom_box("Fit width"), Some(Fit::Width));
     // after a fit the box names it, until the zoom moves away from what the fit gave
     let zoom = ctl.shell.zoom();
-    ctl.fitted = Some((Fit::Page, zoom));
+    ctl.shell.current_mut().expect("open").fitted = Some(Fitted {
+        fit: Fit::Page,
+        zoom,
+        room: (800.0, 600.0),
+    });
     assert_eq!(ctl.zoom_label(), "Fit Page");
     ctl.submit_zoom_box("150");
     assert_eq!(ctl.zoom_label(), "150%");
