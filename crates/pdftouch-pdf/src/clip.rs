@@ -18,7 +18,7 @@ use pdftouch_core::editor::ResourceCategory;
 use pdftouch_core::kinds::Kind;
 
 use crate::file::{FileError, MAX_STREAM, Result};
-use crate::workspace::{PdfWorkspace, ResourceHandle, copy_value_into};
+use crate::workspace::{ResourceHandle, copy_foreign};
 
 /// The catalog entry that marks the file as a clip.
 const CLIP_KEY: &[u8] = b"PDFTouchClip";
@@ -27,20 +27,18 @@ const CLIP_KEY: &[u8] = b"PDFTouchClip";
 const MAX_COUNT: i64 = 100_000;
 
 /// The clip as the bytes of a small PDF file. The clip itself is not changed.
-pub fn clip_to_bytes(workspace: &PdfWorkspace, clip: &Clip<ResourceHandle>) -> Result<Vec<u8>> {
+pub fn clip_to_bytes(clip: &Clip<ResourceHandle>) -> Result<Vec<u8>> {
     let mut out = Document::with_version("1.7");
-    let holder = workspace.holder();
-    let holder = holder.borrow();
 
     let mut buckets: BTreeMap<&'static str, Dictionary> = BTreeMap::new();
     for resource in &clip.resources {
-        let Some(source) = resource.source else {
+        let Some(source) = &resource.source else {
             continue;
         };
-        if source.document != workspace.holder_id() {
+        let Some(holder) = source.holder() else {
             continue; // not parked: there is nothing to carry
-        }
-        let value = copy_value_into(&holder, &Object::Reference(source.object), &mut out);
+        };
+        let value = Object::Reference(copy_foreign(holder, source.object, &mut out));
         buckets
             .entry(resource.category.key())
             .or_default()
@@ -82,9 +80,9 @@ pub fn clip_to_bytes(workspace: &PdfWorkspace, clip: &Clip<ResourceHandle>) -> R
     Ok(bytes)
 }
 
-/// Read a clip back from the bytes of [`clip_to_bytes`]; its resources are parked in the
-/// workspace's carrier file.
-pub fn clip_from_bytes(workspace: &PdfWorkspace, data: &[u8]) -> Result<Clip<ResourceHandle>> {
+/// Read a clip back from the bytes of [`clip_to_bytes`]; it holds copies of
+/// its resources.
+pub fn clip_from_bytes(data: &[u8]) -> Result<Clip<ResourceHandle>> {
     let options = lopdf::LoadOptions {
         strict: false,
         max_decompressed_size: Some(MAX_STREAM),
@@ -153,7 +151,7 @@ pub fn clip_from_bytes(workspace: &PdfWorkspace, data: &[u8]) -> Result<Clip<Res
         let source = buckets
             .and_then(|buckets| bucket(&file, buckets, category))
             .and_then(|bucket| bucket.get(name.as_bytes()).ok())
-            .map(|entry| park(workspace, &file, entry));
+            .map(|entry| ResourceHandle::park(&file, entry));
         resources.push(ClipResource {
             category,
             name,
@@ -180,20 +178,4 @@ fn bucket<'a>(
 ) -> Option<&'a Dictionary> {
     let entry = buckets.get(category.key().as_bytes()).ok()?;
     file.dereference(entry).ok()?.1.as_dict().ok()
-}
-
-/// Move one resource of the clip file into the carrier file.
-fn park(workspace: &PdfWorkspace, file: &Document, entry: &Object) -> ResourceHandle {
-    match entry {
-        Object::Reference(id) => workspace.park(file, *id),
-        direct => {
-            let holder = workspace.holder();
-            let copied = {
-                let mut target = holder.borrow_mut();
-                let value = copy_value_into(file, direct, &mut target);
-                target.add_object(value)
-            };
-            ResourceHandle::new(workspace.holder_id(), copied)
-        }
-    }
 }

@@ -244,7 +244,7 @@ fn an_added_resource_is_named_in_order_and_the_same_object_keeps_its_name() {
     let second = new_object(&file, "two");
     assert_eq!(
         surface
-            .add_resource(ResourceCategory::XObject, first)
+            .add_resource(ResourceCategory::XObject, first.clone())
             .as_str(),
         "Impe1"
     );

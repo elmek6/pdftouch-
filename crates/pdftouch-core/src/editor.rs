@@ -338,7 +338,7 @@ pub trait PageModel: Resources {
     ///
     /// The core never looks inside one; it hands the value straight back to
     /// [`PageModel::add_resource`]. `lopdf` will use its object id in stage B0.
-    type Resource: Copy;
+    type Resource: Clone;
 
     /// Name of a resource in the page's dictionary, putting it there under a new name
     /// (`Fpe1`, `Impe1`, ...) when it is not already one of them.

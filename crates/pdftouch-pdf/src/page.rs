@@ -11,6 +11,7 @@
 //! newly added font is editable straight away.
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use pdftouch_core::clipboard::{ClipResource, DocumentId, free_clip_name};
@@ -20,7 +21,9 @@ use pdftouch_core::interpreter::Resources;
 use pdftouch_core::lexer::{Dict, Name, Object};
 
 use crate::convert::{self, resolved, to_core_dict};
-use crate::workspace::{PdfWorkspace, ResourceHandle, SharedDocument};
+use crate::workspace::{
+    ResourceHandle, SharedDocument, copy_foreign, remove_unreachable, same_resource,
+};
 
 /// The name a page's own `/Resources` entry has.
 const RESOURCES: &[u8] = b"Resources";
@@ -37,11 +40,12 @@ const ALPHA_KEYS: [&str; 3] = ["Type", "ca", "CA"];
 /// a parent node and an added resource becomes a new object in the file.
 pub struct PageSurface {
     file: SharedDocument,
-    workspace: PdfWorkspace,
     document: DocumentId,
     page: lopdf::ObjectId,
     contents: Vec<lopdf::ObjectId>,
     cache: ResourceCache,
+    /// The bucket entries pastes have added since [`Self::take_pasted`] was last called.
+    pasted: Vec<(ResourceCategory, String)>,
 }
 
 /// The page's resource dictionaries, converted once into what the core reads.
@@ -66,20 +70,15 @@ impl PageSurface {
     ///
     /// `document` is the identity the file is known by, so a clip can tell whether it is
     /// being pasted back where it came from.
-    pub fn new(
-        file: SharedDocument,
-        workspace: PdfWorkspace,
-        document: DocumentId,
-        page: lopdf::ObjectId,
-    ) -> Self {
+    pub fn new(file: SharedDocument, document: DocumentId, page: lopdf::ObjectId) -> Self {
         let contents = file.borrow().get_page_contents(page);
         let mut surface = Self {
             file,
-            workspace,
             document,
             page,
             contents,
             cache: ResourceCache::default(),
+            pasted: Vec::new(),
         };
         surface.reload();
         surface
@@ -98,6 +97,11 @@ impl PageSurface {
     /// The file this page is in, for the document layer.
     pub fn file(&self) -> SharedDocument {
         Rc::clone(&self.file)
+    }
+
+    /// The page's content streams, in the order they are drawn.
+    pub fn contents(&self) -> &[lopdf::ObjectId] {
+        &self.contents
     }
 
     /// The page's content streams, joined with a newline between them.
@@ -193,34 +197,108 @@ impl PageSurface {
         id
     }
 
-    /// The object a handle stands for, copied into this page's file when it is not there
-    /// already.
+    /// The object a handle stands for, in this page's own file.
     ///
-    /// A resource this program just built is already in the page's own file and needs no
-    /// copy. One that came off the clipboard sits in the workspace's carrier file and is
-    /// copied in, which is pikepdf's `copy_foreign`.
-    fn local(&mut self, handle: ResourceHandle) -> Option<lopdf::ObjectId> {
-        if handle.document == self.document {
-            return self
-                .file
-                .borrow()
-                .has_object(handle.object)
-                .then_some(handle.object);
+    /// A resource this program just built is already there. A copied one waits in its
+    /// holder: when a page of this file has the very same content under the same category
+    /// that object is used again, otherwise it is copied in (pikepdf's `copy_foreign`).
+    fn local(
+        &self,
+        category: ResourceCategory,
+        handle: &ResourceHandle,
+    ) -> Option<lopdf::ObjectId> {
+        let Some(holder) = handle.holder() else {
+            return (handle.document == self.document
+                && self.file.borrow().has_object(handle.object))
+            .then_some(handle.object);
+        };
+        if let Some(object) = self.find_in_file(category, holder, handle.object) {
+            return Some(object);
         }
-        if handle.document != self.workspace.holder_id() {
-            return None;
-        }
-        let holder = self.workspace.holder();
-        let source = holder.borrow();
-        if !source.has_object(handle.object) {
-            return None;
-        }
-        let mut target = self.file.borrow_mut();
-        Some(crate::workspace::copy_foreign(
-            &source,
+        Some(copy_foreign(
+            holder,
             handle.object,
-            &mut target,
+            &mut self.file.borrow_mut(),
         ))
+    }
+
+    /// An indirect resource of any page of the file with the content of a copied one.
+    fn find_in_file(
+        &self,
+        category: ResourceCategory,
+        holder: &lopdf::Document,
+        object: lopdf::ObjectId,
+    ) -> Option<lopdf::ObjectId> {
+        let file = self.file.borrow();
+        let mut seen = BTreeSet::new();
+        file.get_pages().values().find_map(|page| {
+            let resources = inherited_resources(&file, *page)?;
+            bucket_of(&file, &resources, category)?
+                .iter()
+                .filter_map(|(_, entry)| entry.as_reference().ok())
+                .find(|id| {
+                    seen.insert(*id)
+                        && same_resource(holder, object, &file, &lopdf::Object::Reference(*id))
+                })
+        })
+    }
+
+    /// The name a copied resource already has in a bucket, by content; `wanted` is tried
+    /// first, so a paste back where it came from keeps its name.
+    fn name_of_same(
+        &self,
+        bucket: lopdf::ObjectId,
+        holder: &lopdf::Document,
+        object: lopdf::ObjectId,
+        wanted: &str,
+    ) -> Option<String> {
+        let file = self.file.borrow();
+        let dict = file.get_dictionary(bucket).ok()?;
+        let same = |entry: &lopdf::Object| same_resource(holder, object, &file, entry);
+        if dict.get(wanted.as_bytes()).is_ok_and(same) {
+            return Some(wanted.to_owned());
+        }
+        dict.iter()
+            .filter(|(_, entry)| same(entry))
+            // a name that is not text cannot be written back as it was
+            .find_map(|(key, _)| String::from_utf8(key.clone()).ok())
+    }
+
+    /// The bucket entries pastes have added since this was last asked.
+    pub fn take_pasted(&mut self) -> Vec<(ResourceCategory, String)> {
+        std::mem::take(&mut self.pasted)
+    }
+
+    /// Take an entry a paste added out of its bucket again, with every object only it used,
+    /// and hand back a copy to [`Self::put_back`].
+    pub fn remove_pasted(
+        &mut self,
+        category: ResourceCategory,
+        name: &str,
+    ) -> Option<ResourceHandle> {
+        let bucket = self.own_bucket(category);
+        let parked = {
+            let mut file = self.file.borrow_mut();
+            let entry = file
+                .get_dictionary_mut(bucket)
+                .ok()?
+                .remove(name.as_bytes())?;
+            let parked = ResourceHandle::park(&file, &entry);
+            if let lopdf::Object::Reference(id) = entry {
+                remove_unreachable(&mut file, id);
+            }
+            parked
+        };
+        self.reload();
+        Some(parked)
+    }
+
+    /// Put back an entry [`Self::remove_pasted`] took out, under the name it had.
+    pub fn put_back(&mut self, category: ResourceCategory, name: &str, resource: &ResourceHandle) {
+        if let Some(object) = self.local(category, resource) {
+            self.put(category, name, object);
+            self.reload();
+        }
     }
 
     /// The name an object already has in a bucket, by object identity.
@@ -276,7 +354,7 @@ impl PageModel for PageSurface {
     type Resource = ResourceHandle;
 
     fn add_resource(&mut self, category: ResourceCategory, resource: Self::Resource) -> Name {
-        let Some(object) = self.local(resource) else {
+        let Some(object) = self.local(category, &resource) else {
             // nothing to add: keep a name the content stream can still carry
             return Name::new(format!("{}1", category.prefix().unwrap_or("R")));
         };
@@ -295,50 +373,42 @@ impl PageModel for PageSurface {
         let resources = own_resources_id(&file, self.page)
             .map(|id| file.get_dictionary(id).ok().cloned())
             .unwrap_or_else(|| inherited_resources(&file, self.page))?;
-        let bucket = resources
-            .get(category.key().as_bytes())
-            .ok()
-            .and_then(|object| resolved(&*file, object))
-            .and_then(|object| object.as_dict().ok())?;
-        let entry = bucket.get(name.as_bytes()).ok()?;
-        match entry {
-            // an indirect resource is parked in the carrier file, so the clip outlives
-            // the document it came from
-            lopdf::Object::Reference(id) => Some(self.workspace.park(&file, *id)),
-            // a direct one is given its own object in the carrier file
-            direct => {
-                let holder = self.workspace.holder();
-                let copied = {
-                    let mut target = holder.borrow_mut();
-                    let value = crate::workspace::copy_value_into(&file, direct, &mut target);
-                    target.add_object(value)
-                };
-                Some(ResourceHandle::new(self.workspace.holder_id(), copied))
-            }
-        }
+        let entry = bucket_of(&file, &resources, category)?
+            .get(name.as_bytes())
+            .ok()?;
+        // a copy of its own, so the clip outlives the document it came from
+        Some(ResourceHandle::park(&file, entry))
     }
 
     fn add_clip_resource(&mut self, resource: &ClipResource<Self::Resource>) -> Name {
-        let Some(source) = resource.source else {
+        let Some(source) = &resource.source else {
             return Name::new(resource.name.clone());
         };
-        let Some(object) = self.local(source) else {
+        // what the page already has keeps its name, as in the Python original
+        if let Some(holder) = source.holder() {
+            let bucket = self.own_bucket(resource.category);
+            if let Some(name) = self.name_of_same(bucket, holder, source.object, &resource.name) {
+                // another page that shares the bucket may have put it there
+                self.reload();
+                return Name::new(name);
+            }
+        }
+        let Some(object) = self.local(resource.category, source) else {
             return Name::new(resource.name.clone());
         };
         let bucket = self.own_bucket(resource.category);
-        // the very same object already on the page keeps its name, as in the Python original
         if let Some(name) = self.name_of(bucket, object) {
             return Name::new(name);
         }
         let name = {
             let file = self.file.borrow();
-            let dict = file.get_dictionary(bucket).ok().cloned();
+            let dict = file.get_dictionary(bucket).ok();
             free_clip_name(&resource.name, |candidate| {
-                dict.as_ref()
-                    .is_some_and(|dict| dict.has(candidate.as_bytes()))
+                dict.is_some_and(|dict| dict.has(candidate.as_bytes()))
             })
         };
         self.put(resource.category, &name, object);
+        self.pasted.push((resource.category, name.clone()));
         self.reload();
         Name::new(name)
     }
@@ -463,6 +533,16 @@ pub(crate) fn inherited_resources(
         node = file.get_dictionary(parent).ok()?;
     }
     None
+}
+
+/// One bucket of a resource dictionary.
+fn bucket_of<'a>(
+    file: &'a lopdf::Document,
+    resources: &'a lopdf::Dictionary,
+    category: ResourceCategory,
+) -> Option<&'a lopdf::Dictionary> {
+    let entry = resources.get(category.key().as_bytes()).ok()?;
+    resolved(file, entry)?.as_dict().ok()
 }
 
 /// One resource bucket, as the core's dictionaries, keyed by resource name.

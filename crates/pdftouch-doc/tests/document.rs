@@ -761,7 +761,7 @@ fn a_document_without_a_viewer_still_counts_its_versions() {
 
 #[test]
 fn a_clip_survives_the_clipboard_and_the_document_it_came_from() {
-    let (workspace, mut source) = open(&file_of(1));
+    let (_workspace, mut source) = open(&file_of(1));
     source
         .edit(0, |editor| editor.set_opacity(0, 0.5))
         .expect("the line is made half transparent");
@@ -774,12 +774,12 @@ fn a_clip_survives_the_clipboard_and_the_document_it_came_from() {
             .any(|resource| resource.source.is_some()),
         "the opacity state is a resource the clip carries"
     );
-    let bytes = clip_to_bytes(&workspace, &clip).expect("the clip is written");
+    let bytes = clip_to_bytes(&clip).expect("the clip is written");
     drop(source);
 
     // another program run: a workspace of its own, no trace of the first document
-    let (other, mut target) = open(&file_of(1));
-    let mut back = clip_from_bytes(&other, &bytes).expect("the clip is read");
+    let (_other, mut target) = open(&file_of(1));
+    let mut back = clip_from_bytes(&bytes).expect("the clip is read");
     assert_eq!(back.kind, clip.kind);
     assert_eq!(back.body, clip.body);
     assert_eq!(back.count, clip.count);
@@ -806,21 +806,20 @@ fn a_clip_survives_the_clipboard_and_the_document_it_came_from() {
 
 #[test]
 fn bytes_that_are_not_a_clip_are_refused_and_never_crash() {
-    let workspace = PdfWorkspace::new();
     // a PDF that holds no clip, text that is no PDF at all, and damage of every length
     let plain = file_of(1);
-    assert!(clip_from_bytes(&workspace, &plain).is_err());
-    assert!(clip_from_bytes(&workspace, b"hello").is_err());
-    assert!(clip_from_bytes(&workspace, b"").is_err());
+    assert!(clip_from_bytes(&plain).is_err());
+    assert!(clip_from_bytes(b"hello").is_err());
+    assert!(clip_from_bytes(b"").is_err());
 
-    let (source_workspace, mut document) = open(&file_of(1));
+    let (_workspace, mut document) = open(&file_of(1));
     let clip = document
         .copy_objects(0, &[0], [0.0, 0.0, 10.0, 10.0])
         .expect("copied");
-    let good = clip_to_bytes(&source_workspace, &clip).expect("written");
-    assert!(clip_from_bytes(&workspace, &good).is_ok());
+    let good = clip_to_bytes(&clip).expect("written");
+    assert!(clip_from_bytes(&good).is_ok());
     for cut in (0..good.len()).step_by(7) {
-        let _ = clip_from_bytes(&workspace, &good[..cut]); // an error or a clip, not a panic
+        let _ = clip_from_bytes(&good[..cut]); // an error or a clip, not a panic
     }
 }
 
@@ -902,4 +901,442 @@ fn object_kinds_are_remembered_until_the_file_changes() {
     assert_eq!(document.object_kinds(0).len(), 2);
 
     assert!(document.object_kinds(99).is_empty(), "no such page");
+}
+
+// ------------------------------------------------------- pasted resources and file size
+
+/// What [`pictures`] draws on every page: an image (object 0) and a word (object 1).
+const PICTURE: &str = "q 50 0 0 50 10 10 cm /Im1 Do Q\nBT /F1 12 Tf 20 80 Td (A) Tj ET";
+
+/// The size of the image and of the font program in [`pictures`], in bytes.
+const HEAVY: usize = 3000;
+
+/// A file of `count` pages, each with resources of its own that name one shared image and
+/// one shared font. `seed` makes the content of both different from another file's.
+fn pictures(count: usize, seed: u8) -> Vec<u8> {
+    let name = |text: &str| lopdf::Object::Name(text.as_bytes().to_vec());
+    let noise = |salt: u8| -> Vec<u8> {
+        (0..HEAVY)
+            .map(|at| (at as u8).wrapping_mul(31) ^ (at / 256) as u8 ^ seed ^ salt)
+            .collect()
+    };
+    let (_, document) = open(&file_of(count));
+    let shared = document.file().shared();
+    let mut file = shared.borrow_mut();
+
+    let mut image = lopdf::Dictionary::new();
+    image.set("Type", name("XObject"));
+    image.set("Subtype", name("Image"));
+    image.set("Width", lopdf::Object::Integer(50));
+    image.set("Height", lopdf::Object::Integer(20));
+    image.set("ColorSpace", name("DeviceRGB"));
+    image.set("BitsPerComponent", lopdf::Object::Integer(8));
+    let image = file.add_object(lopdf::Stream::new(image, noise(0)));
+
+    let program = file.add_object(lopdf::Stream::new(lopdf::Dictionary::new(), noise(77)));
+    let mut descriptor = lopdf::Dictionary::new();
+    descriptor.set("Type", name("FontDescriptor"));
+    descriptor.set("FontFile2", lopdf::Object::Reference(program));
+    let descriptor = file.add_object(descriptor);
+    let mut font = lopdf::Dictionary::new();
+    font.set("Type", name("Font"));
+    font.set("Subtype", name("TrueType"));
+    font.set("BaseFont", name("Test"));
+    font.set("Encoding", name("WinAnsiEncoding"));
+    font.set("FirstChar", lopdf::Object::Integer(65));
+    font.set("Widths", vec![lopdf::Object::Integer(600)]);
+    font.set("FontDescriptor", lopdf::Object::Reference(descriptor));
+    let font = file.add_object(font);
+
+    let pages: Vec<lopdf::ObjectId> = file.get_pages().into_values().collect();
+    for page in pages {
+        let content = file.add_object(lopdf::Stream::new(
+            lopdf::Dictionary::new(),
+            PICTURE.as_bytes().to_vec(),
+        ));
+        let mut fonts = lopdf::Dictionary::new();
+        fonts.set("F1", lopdf::Object::Reference(font));
+        let mut images = lopdf::Dictionary::new();
+        images.set("Im1", lopdf::Object::Reference(image));
+        let mut resources = lopdf::Dictionary::new();
+        resources.set("Font", fonts);
+        resources.set("XObject", images);
+        let dict = file.get_dictionary_mut(page).expect("a page");
+        dict.set("Contents", lopdf::Object::Reference(content));
+        dict.set("Resources", resources);
+    }
+    file.prune_objects();
+    let mut out = Vec::new();
+    file.save_to(&mut out).expect("a built file saves");
+    out
+}
+
+/// Copy the image and the word of a page.
+fn copy_both(document: &mut Document, page: usize) -> Copied {
+    document
+        .copy_objects(page, &[0, 1], [10.0, 10.0, 60.0, 90.0])
+        .expect("the objects are copied")
+}
+
+type Copied = pdftouch_core::clipboard::Clip<pdftouch_pdf::ResourceHandle>;
+
+/// How many large streams (images and font programs) a saved copy of the document holds.
+fn heavy(document: &mut Document) -> usize {
+    let data = document.to_bytes().expect("the document saves");
+    let (_, saved) = open(&data);
+    let shared = saved.file().shared();
+    let file = shared.borrow();
+    file.objects
+        .values()
+        .filter_map(|object| object.as_stream().ok())
+        .filter(|stream| stream.content.len() == HEAVY)
+        .count()
+}
+
+/// How many objects of the page draw an image or a font the page really has, after a save.
+fn drawn(document: &mut Document, page: usize) -> usize {
+    use pdftouch_core::interpreter::Resources;
+    let data = document.to_bytes().expect("the document saves");
+    let (_, mut saved) = open(&data);
+    let editor = saved.editor(page).expect("the page opens");
+    let named = pdftouch_core::clipboard::references(editor.data()).expect("content");
+    for (category, name) in named {
+        let known = match category {
+            pdftouch_core::editor::ResourceCategory::Font => editor.model().font(&name).is_some(),
+            pdftouch_core::editor::ResourceCategory::ExtGState => {
+                editor.model().ext_gstate(&name).is_some()
+            }
+            _ => editor.model().xobject_dict(&name).is_some(),
+        };
+        assert!(known, "{name} is not on the page");
+    }
+    editor.objects().len()
+}
+
+/// The bytes of the image one name of a page stands for.
+fn image_bytes(document: &Document, page: usize, name: &str) -> Vec<u8> {
+    document
+        .file()
+        .xobject_bytes(page, name)
+        .expect("the image is there")
+}
+
+#[test]
+fn pasting_back_into_the_same_file_adds_no_image_and_no_font() {
+    let (_workspace, mut document) = open(&pictures(2, 1));
+    let objects = document.file().shared().borrow().objects.len();
+    let mut clip = copy_both(&mut document, 0);
+    for _ in 0..5 {
+        document.paste_objects(0, &mut clip).expect("same page");
+        document.paste_objects(1, &mut clip).expect("other page");
+    }
+    assert_eq!(drawn(&mut document, 0), 12);
+    assert_eq!(drawn(&mut document, 1), 12);
+    assert_eq!(heavy(&mut document), 2, "one image and one font program");
+    assert!(
+        !content(&mut document, 0).contains("_c1"),
+        "the names stay as they are"
+    );
+    // each page's two direct buckets and its resources became objects; nothing else did
+    let now = document.file().shared().borrow().objects.len();
+    assert_eq!(now, objects + 6);
+}
+
+#[test]
+fn a_clip_read_from_the_clipboard_is_recognised_in_its_own_file() {
+    let (_workspace, mut document) = open(&pictures(1, 1));
+    let bytes = clip_to_bytes(&copy_both(&mut document, 0)).expect("written");
+    let mut clip = clip_from_bytes(&bytes).expect("read");
+    document.paste_objects(0, &mut clip).expect("it pastes");
+    assert_eq!(heavy(&mut document), 2);
+    assert_eq!(drawn(&mut document, 0), 4);
+}
+
+#[test]
+fn another_file_gets_one_copy_however_often_and_wherever_it_is_pasted() {
+    let (workspace, mut source) = open(&pictures(1, 1));
+    let mut clip = copy_both(&mut source, 0);
+    let image = image_bytes(&source, 0, "Im1");
+    drop(source); // the clip outlives the document it came from
+
+    let mut target = Document::open(&workspace, &pictures(2, 2)).expect("it opens");
+    let own = image_bytes(&target, 0, "Im1");
+    for page in [0, 0, 1, 1] {
+        target.paste_objects(page, &mut clip).expect("it pastes");
+    }
+    assert_eq!(heavy(&mut target), 4, "its own two and one copy of each");
+    for page in 0..2 {
+        assert_eq!(drawn(&mut target, page), 6);
+        // the same name for other content: the page keeps its own, the paste gets a new one
+        assert_eq!(image_bytes(&target, page, "Im1"), own);
+        assert_eq!(image_bytes(&target, page, "Im1_c1"), image);
+    }
+}
+
+#[test]
+fn undoing_pastes_leaves_nothing_in_the_file_and_redo_draws_them_again() {
+    let (workspace, mut source) = open(&pictures(1, 1));
+    let mut clip = copy_both(&mut source, 0);
+    let image = image_bytes(&source, 0, "Im1");
+    let mut target = Document::open(&workspace, &pictures(2, 2)).expect("it opens");
+    for page in [0, 0, 1] {
+        target.paste_objects(page, &mut clip).expect("it pastes");
+    }
+    // the copy stays for as long as one page still uses it
+    target.undo().expect("undo");
+    target.undo().expect("undo");
+    assert_eq!(heavy(&mut target), 4);
+    assert_eq!(drawn(&mut target, 0), 4);
+    target.undo().expect("undo");
+    assert_eq!(heavy(&mut target), 2, "only what the file had");
+    assert_eq!(content(&mut target, 0), PICTURE);
+
+    drop(clip); // redo needs neither the clip nor the source
+    drop(source);
+    for _ in 0..3 {
+        target.redo().expect("redo");
+    }
+    assert_eq!(heavy(&mut target), 4);
+    assert_eq!(drawn(&mut target, 0), 6);
+    assert_eq!(drawn(&mut target, 1), 4);
+    assert_eq!(image_bytes(&target, 0, "Im1_c1"), image);
+    assert_eq!(image_bytes(&target, 1, "Im1_c1"), image);
+}
+
+#[test]
+fn a_paste_is_redone_after_the_file_was_reloaded_in_between() {
+    let (workspace, mut source) = open(&pictures(1, 1));
+    let mut clip = copy_both(&mut source, 0);
+    let mut target = Document::open(&workspace, &pictures(2, 2)).expect("it opens");
+    target.rotate_pages(&[0], 90).expect("a page operation");
+    target.paste_objects(0, &mut clip).expect("it pastes");
+    target.rotate_pages(&[1], 90).expect("a page operation");
+    for _ in 0..3 {
+        target.undo().expect("undo");
+    }
+    assert_eq!(heavy(&mut target), 2);
+    for _ in 0..3 {
+        target.redo().expect("redo");
+    }
+    assert_eq!(heavy(&mut target), 4);
+    assert_eq!(drawn(&mut target, 0), 4);
+    // and back down again, through the reloaded file
+    for _ in 0..3 {
+        target.undo().expect("undo");
+    }
+    assert_eq!(heavy(&mut target), 2);
+}
+
+#[test]
+fn a_batch_of_pastes_is_undone_and_redone_with_its_resources() {
+    let (workspace, mut source) = open(&pictures(1, 1));
+    let mut clip = copy_both(&mut source, 0);
+    let mut target = Document::open(&workspace, &pictures(1, 2)).expect("it opens");
+    let trial = target.begin_trial().expect("a trial");
+    target.paste_objects(0, &mut clip).expect("it pastes");
+    target.paste_objects(0, &mut clip).expect("it pastes");
+    assert!(target.keep_trial(trial).expect("kept"));
+    target.undo().expect("undo");
+    assert_eq!(heavy(&mut target), 2);
+    target.redo().expect("redo");
+    assert_eq!(heavy(&mut target), 4);
+    assert_eq!(drawn(&mut target, 0), 6);
+}
+
+#[test]
+fn a_paste_that_fails_leaves_no_resource_behind() {
+    let (workspace, mut source) = open(&pictures(1, 1));
+    let mut clip = copy_both(&mut source, 0);
+    clip.body = b"/Im1 gs".to_vec(); // names nothing it draws
+    let mut target = Document::open(&workspace, &pictures(1, 2)).expect("it opens");
+    assert!(target.paste_objects(0, &mut clip).is_err());
+    assert_eq!(heavy(&mut target), 2);
+    assert_eq!(content(&mut target, 0), PICTURE);
+}
+
+#[test]
+fn a_source_that_changed_since_the_copy_is_not_mistaken_for_it() {
+    let (_workspace, mut document) = open(&pictures(2, 1));
+    let mut clip = copy_both(&mut document, 0);
+    let copied = image_bytes(&document, 0, "Im1");
+    // one byte of the original, under the same object number and the same name
+    let changed = {
+        let shared = document.file().shared();
+        let mut file = shared.borrow_mut();
+        let stream = file
+            .objects
+            .values_mut()
+            .filter_map(|object| object.as_stream_mut().ok())
+            .find(|stream| stream.content == copied)
+            .expect("the image");
+        stream.content[HEAVY - 1] ^= 1;
+        stream.content.clone()
+    };
+    document.paste_objects(0, &mut clip).expect("it pastes");
+    assert_eq!(image_bytes(&document, 0, "Im1"), changed);
+    assert_eq!(image_bytes(&document, 0, "Im1_c1"), copied);
+    assert_eq!(heavy(&mut document), 3, "the font is still the same one");
+}
+
+#[test]
+fn a_font_that_differs_only_in_its_program_is_another_font() {
+    let (_workspace, mut document) = open(&pictures(1, 1));
+    let mut clip = copy_both(&mut document, 0);
+    {
+        // deep behind the font dictionary: /FontDescriptor, then /FontFile2
+        let image = image_bytes(&document, 0, "Im1");
+        let shared = document.file().shared();
+        let mut file = shared.borrow_mut();
+        file.objects
+            .values_mut()
+            .filter_map(|object| object.as_stream_mut().ok())
+            .find(|stream| stream.content.len() == HEAVY && stream.content != image)
+            .expect("the font program")
+            .content[0] ^= 1;
+    }
+    document.paste_objects(0, &mut clip).expect("it pastes");
+    assert!(content(&mut document, 0).contains("/F1_c1"));
+    assert_eq!(heavy(&mut document), 3);
+}
+
+#[test]
+fn the_source_page_may_be_deleted_and_brought_back_before_the_paste() {
+    // only page 1 uses the first file's image and font, so deleting it drops both
+    let (workspace, mut document) = open(&pictures(1, 2));
+    let other = PdfFile::open(&workspace, &pictures(1, 1)).expect("it opens");
+    document.insert_pages_from(1, &other, &[0]).expect("pages");
+    let mut clip = copy_both(&mut document, 1);
+    let image = image_bytes(&document, 1, "Im1");
+
+    document.delete_pages(&[1]).expect("deleted");
+    assert_eq!(heavy(&mut document), 2);
+    document.paste_objects(0, &mut clip).expect("it pastes");
+    assert_eq!(image_bytes(&document, 0, "Im1_c1"), image);
+    assert_eq!(heavy(&mut document), 4);
+
+    // the page back again: the paste finds the original on it
+    document.undo().expect("undo the paste");
+    document.undo().expect("undo the deletion");
+    document.paste_objects(0, &mut clip).expect("it pastes");
+    assert_eq!(image_bytes(&document, 0, "Im1_c1"), image);
+    assert_eq!(heavy(&mut document), 4);
+    assert_eq!(drawn(&mut document, 0), 4);
+}
+
+#[test]
+fn editing_one_paste_leaves_the_original_and_the_other_paste_alone() {
+    let (_workspace, mut document) = open(&pictures(1, 1));
+    let mut clip = copy_both(&mut document, 0);
+    let image = image_bytes(&document, 0, "Im1");
+    document.paste_objects(0, &mut clip).expect("it pastes");
+    document.paste_objects(0, &mut clip).expect("it pastes");
+    let before = document.editor(0).expect("the page").objects().to_vec();
+    document
+        .edit(0, |editor| {
+            editor.set_opacity(2, 0.5)?;
+            editor.delete_object(3)
+        })
+        .expect("one paste is edited");
+    let after = document.editor(0).expect("the page").objects().to_vec();
+    assert_eq!(after.len(), 5);
+    for (was, now) in [(0, 0), (1, 1), (4, 3), (5, 4)] {
+        assert_eq!(before[was].kind(), after[now].kind());
+        assert_eq!(before[was].state.ctm, after[now].state.ctm);
+    }
+    assert_eq!(image_bytes(&document, 0, "Im1"), image);
+    assert_eq!(drawn(&mut document, 0), 5);
+}
+
+#[test]
+fn a_page_that_shares_its_resources_sees_what_was_pasted_on_the_other() {
+    let (workspace, mut source) = open(&pictures(1, 1));
+    let mut clip = copy_both(&mut source, 0);
+    let mut target = Document::open(&workspace, &file_of(2)).expect("it opens");
+    {
+        let ids = [0, 1].map(|page| target.file().page_id(page).expect("a page"));
+        let shared = target.file().shared();
+        let mut file = shared.borrow_mut();
+        let resources = file.add_object(lopdf::Dictionary::new());
+        for id in ids {
+            let page = file.get_dictionary_mut(id).expect("a page");
+            page.set("Resources", lopdf::Object::Reference(resources));
+        }
+    }
+    target.editor(1).expect("an editor from before the paste");
+    target.paste_objects(0, &mut clip).expect("it pastes");
+    target.paste_objects(1, &mut clip).expect("it pastes");
+    assert_eq!(target.editor(1).expect("the page").objects().len(), 3);
+    assert_eq!(heavy(&mut target), 2);
+    // the entry belongs to the first paste, so undoing the second keeps it
+    target.undo().expect("undo");
+    assert_eq!(drawn(&mut target, 0), 3);
+    target.undo().expect("undo");
+    assert_eq!(heavy(&mut target), 0);
+}
+
+#[test]
+fn a_copied_resource_is_freed_with_the_last_clip_that_holds_it() {
+    let (_workspace, mut document) = open(&pictures(1, 1));
+    let clip = copy_both(&mut document, 0);
+    let holders: Vec<_> = clip
+        .resources
+        .iter()
+        .filter_map(|resource| resource.source.as_ref()?.holder())
+        .map(Rc::downgrade)
+        .collect();
+    assert_eq!(holders.len(), 2);
+    let second = clip.clone();
+    drop(clip);
+    assert!(holders.iter().all(|holder| holder.strong_count() == 1));
+    drop(second);
+    assert!(holders.iter().all(|holder| holder.strong_count() == 0));
+
+    // pasting keeps no hold on it either
+    let mut clip = copy_both(&mut document, 0);
+    document.paste_objects(0, &mut clip).expect("it pastes");
+    for resource in &clip.resources {
+        let holder = resource.source.as_ref().and_then(|source| source.holder());
+        assert_eq!(holder.map(Rc::strong_count), Some(1));
+    }
+}
+
+// ------------------------------------------------------------- one stream on two pages
+
+#[test]
+fn pages_that_share_a_content_stream_do_not_undo_each_other_s_edits() {
+    let (_workspace, mut document) = open(&file_of(2));
+    {
+        let ids = [0, 1].map(|page| document.file().page_id(page).expect("a page"));
+        let shared = document.file().shared();
+        let mut file = shared.borrow_mut();
+        let contents = file
+            .get_dictionary(ids[0])
+            .and_then(|page| page.get(b"Contents"))
+            .cloned()
+            .expect("contents");
+        let page = file.get_dictionary_mut(ids[1]).expect("a page");
+        page.set("Contents", contents);
+    }
+    document.editor(1).expect("page 2 is read before the edit");
+    let start = content(&mut document, 0);
+    for (page, drawn) in [(0, b"1 1 5 5 re f"), (1, b"2 2 5 5 re f")] {
+        document
+            .edit(page, |editor| editor.append(drawn))
+            .expect("the edit runs");
+    }
+    for page in 0..2 {
+        let now = content(&mut document, page);
+        assert!(now.contains("1 1 5 5 re"), "page 1's edit is lost: {now}");
+        assert!(now.contains("2 2 5 5 re"), "{now}");
+    }
+    let end = content(&mut document, 0);
+    document.undo().expect("undo");
+    assert!(content(&mut document, 0).contains("1 1 5 5 re"));
+    document.undo().expect("undo");
+    assert_eq!(content(&mut document, 0), start);
+    assert_eq!(content(&mut document, 1), start);
+    document.redo().expect("redo");
+    document.redo().expect("redo");
+    assert_eq!(content(&mut document, 0), end);
+    assert_eq!(content(&mut document, 1), end);
 }

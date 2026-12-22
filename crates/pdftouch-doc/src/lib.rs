@@ -23,7 +23,7 @@ use std::rc::Rc;
 use pdftouch_core::clipboard::{
     Clip, ClipSource, DocumentId, PasteTarget, copy_object, copy_objects, paste, paste_all,
 };
-use pdftouch_core::editor::{EditError, PageEditor};
+use pdftouch_core::editor::{EditError, PageEditor, ResourceCategory};
 use pdftouch_core::kinds::Kind;
 use pdftouch_core::pagerange::{InfoField, PageSize};
 use pdftouch_pdf::pages::{BlankPage, PageBoxes, PageSetup};
@@ -122,7 +122,18 @@ impl Note {
 struct Step {
     before: Snapshot,
     after: Snapshot,
+    /// The resources the step's pastes put on its page (none for a whole-file step).
+    pasted: Vec<Pasted>,
     note: Note,
+}
+
+/// One resource a paste put on a page, so that undo can take it out of the file again.
+#[derive(Debug, Clone, PartialEq)]
+struct Pasted {
+    category: ResourceCategory,
+    name: String,
+    /// The resource itself while the step is undone and the file does not hold it.
+    resource: Option<ResourceHandle>,
 }
 
 /// The counters a render cache keys an entry by.
@@ -369,8 +380,20 @@ impl<V: Viewer> Document<V> {
         if self.editors.values().any(PageEditor::modified) {
             self.kinds.clear();
         }
-        for editor in self.editors.values_mut() {
-            editor.commit();
+        let mut written = Vec::new();
+        for (page, editor) in &mut self.editors {
+            if editor.modified() {
+                editor.commit();
+                written.push((*page, editor.model().contents().to_vec()));
+            }
+        }
+        // pages may share a content stream: the editor of another page that shows one just
+        // written is out of date, and an edit through it would take this change back
+        for (page, streams) in written {
+            self.editors.retain(|other, editor| {
+                let contents = editor.model().contents();
+                *other == page || !contents.iter().any(|id| streams.contains(id))
+            });
         }
     }
 
@@ -391,21 +414,37 @@ impl<V: Viewer> Document<V> {
         F: FnOnce(&mut PageEditor<PageSurface>) -> std::result::Result<T, EditError>,
     {
         let before = self.snapshot(page)?;
-        let value = match change(self.editor(page)?) {
+        let editor = self.editor(page)?;
+        editor.model_mut().take_pasted();
+        let changed = change(editor);
+        let mut pasted: Vec<Pasted> = editor
+            .model_mut()
+            .take_pasted()
+            .into_iter()
+            .map(|(category, name)| Pasted {
+                category,
+                name,
+                resource: None,
+            })
+            .collect();
+        let value = match changed {
             Ok(value) => value,
             Err(error) => {
+                self.take_out(page, &mut pasted)?;
                 self.restore(&before)?;
                 return Err(FileError::Content(error));
             }
         };
         let after = self.snapshot(page)?;
         if after == before {
+            self.take_out(page, &mut pasted)?;
             return Ok((value, false));
         }
         let note = Note::new(self.author, format!("edit page {}", page.saturating_add(1)));
         self.undo.push(Step {
             before,
             after,
+            pasted,
             note,
         });
         self.redo.clear();
@@ -582,6 +621,7 @@ impl<V: Viewer> Document<V> {
             Some(_) => Step {
                 before: first.before.clone(),
                 after: last.after.clone(),
+                pasted: steps.iter().flat_map(|step| step.pasted.clone()).collect(),
                 note,
             },
             None => Step {
@@ -593,6 +633,7 @@ impl<V: Viewer> Document<V> {
                     page: last.after.page(),
                     data: self.to_bytes()?,
                 },
+                pasted: Vec::new(),
                 note,
             },
         };
@@ -606,9 +647,10 @@ impl<V: Viewer> Document<V> {
 
     /// Undo the last change and say which page to show.
     pub fn undo(&mut self) -> Result<Option<usize>> {
-        let Some(step) = self.undo.pop() else {
+        let Some(mut step) = self.undo.pop() else {
             return Ok(None);
         };
+        self.take_out(step.before.page(), &mut step.pasted)?;
         self.restore(&step.before)?;
         let page = step.before.page();
         let only = step.before.only_page();
@@ -619,15 +661,37 @@ impl<V: Viewer> Document<V> {
 
     /// Do the last undone change again and say which page to show.
     pub fn redo(&mut self) -> Result<Option<usize>> {
-        let Some(step) = self.redo.pop() else {
+        let Some(mut step) = self.redo.pop() else {
             return Ok(None);
         };
+        self.put_back(step.after.page(), &mut step.pasted)?;
         self.restore(&step.after)?;
         let page = step.after.page();
         let only = step.after.only_page();
         self.undo.push(step);
         self.changed(only)?;
         Ok(Some(page))
+    }
+
+    /// Take the resources a step pasted out of its page, and out of the file when nothing
+    /// else uses them. The step keeps a copy of each for [`Self::put_back`].
+    fn take_out(&mut self, page: usize, pasted: &mut [Pasted]) -> Result<()> {
+        for item in pasted {
+            let surface = self.editor(page)?.model_mut();
+            item.resource = surface.remove_pasted(item.category, &item.name);
+        }
+        Ok(())
+    }
+
+    /// Put the resources of an undone step back on its page.
+    fn put_back(&mut self, page: usize, pasted: &mut [Pasted]) -> Result<()> {
+        for item in pasted {
+            if let Some(resource) = item.resource.take() {
+                let surface = self.editor(page)?.model_mut();
+                surface.put_back(item.category, &item.name, &resource);
+            }
+        }
+        Ok(())
     }
 
     /// The state of one page: its content stream bytes and its own page boxes.
@@ -705,6 +769,7 @@ impl<V: Viewer> Document<V> {
         self.undo.push(Step {
             before,
             after,
+            pasted: Vec::new(),
             note,
         });
         self.redo.clear();

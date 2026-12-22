@@ -81,6 +81,7 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
 | MCP `type_text` odaktaki Bul kutusuna (0.1.26), sayfa numarası ve özellik kutularına (0.1.27) da yazar; satır sonu o kutunun Enter'ıdır | 2026-12-22 | `testwindow/live_mode.rs` |
 | Fare hareketinde sayfa baştan okunmuyor (0.1.28): `Document::object_kinds` nesne türlerini dosya değişene kadar tutar; hover 3000 nesnede 42,5 ms → 0,01 ms | 2026-12-22 | `doc/tests/document.rs`, `ui/tests/shell.rs` |
 | Üst üste binme (0.1.29): kırpmadan çıkan nesne sırasını korur, boyutlandırma ve özellik paneli de kırpmadan kurtarır, çoklu sürüklemede önizleme bir kez çizilir | 2026-12-22 | `core/tests/clipboard.rs`, `pdfium/tests/viewer.rs`, `ui/tests/panels.rs`, `ui/tests/marks.rs` |
+| Büyüyen kopyalar (0.1.30): yapıştırma aynı içerikli görüntü/fontu yeniden kullanır, geri alınca dosyadan çıkar (586 KB dosya, 10 yapıştırma: 6442 → 586 KB); kopyalanan kaynak son pano bırakınca bellekten silinir; içerik akışını paylaşan iki sayfada birinin düzenlemesi ötekini silmiyor | 2026-12-22 | `doc/tests/document.rs` |
 
 ## Sıradaki adımlar
 
@@ -159,6 +160,9 @@ Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
 - **Sınırlar:** yazdırılan sayfa en çok 64 milyon piksel (`MAX_PIXELS`), kopyaları program dizer;
   resim belgesi BMP/GIF(ilk kare)/TIFF(ilk sayfa)/WebP/PNG/JPEG açar, PNG ya da JPEG kaydeder;
   pano bitmap'i yalnızca 24/32 bit; kaplama sınırı `MAX_OVERLAYS = 40`.
+
+- **İçerik akışını paylaşan sayfalar (denenmedi):** biri düzenlenince ötekinin `page_version`'ı artmıyor, ekrandaki resmi eski kalabilir.
+- **Add Image / Add Text geri alınınca** eklenen nesne dosyada kalır (yapıştırmada düzeltildi, burada değil).
 
 ## Riskler (hâlâ geçerli)
 
@@ -343,6 +347,9 @@ göstergedir. Ölçüm 2026-10-26, S7 sonrası (yalnızca Slint):
     çerçeveleyen kırpmadan çıkarsa Rust o kırpmayı bırakır (`158d5fc`; Python'da nesne kırpmada kalır).
     2026-12-22'den beri üst üste binme sırasındaki yerinde kalır (öneri; kullanıcı itiraz ederse eskisi: en üste).
     İçerik orada güvenle bölünemiyorsa (`unclip.rs`) yine en üste çizilir.
+22. **Yapıştırılan kaynağın adı** (`add_clip_resource`): dosyada içeriği birebir aynı görüntü/font varsa Rust onu
+    kullanır; sayfada zaten varsa adı da kalır (`Im1`, eskiden `Im1_c1`). Yapıştırma geri alınınca eklediği kaynak
+    dosyadan çıkar, adı boşalır. Python'la yeniden karşılaştırılmadı (2026-12-22; `karsilastir_clipboard.py` koşulmadı).
 
 ## A5'ten sonra düzeltilecek (Python'la aynı bırakıldı; ikisinde birlikte düzeltilmeli)
 

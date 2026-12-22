@@ -571,7 +571,7 @@ impl Session {
                         };
                         last = insert::add_text_as(
                             editor,
-                            handle,
+                            handle.clone(),
                             text,
                             line.size,
                             Rgb::new(0.0, 0.0, 0.0),
