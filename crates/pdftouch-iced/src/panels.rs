@@ -349,11 +349,16 @@ impl Panels {
                     )
                     .into()
                 };
+                // the label of a row that cannot be changed is grey
+                let label = text(line.label.clone()).size(TEXT).wrapping(Wrapping::None);
+                let label = if line.kind == LineKind::Info {
+                    label.color(weak)
+                } else {
+                    label
+                };
                 row![
                     // a long label is cut at its column, not drawn over the value
-                    container(text(line.label.clone()).size(TEXT).wrapping(Wrapping::None))
-                        .width(Length::FillPortion(2))
-                        .clip(true),
+                    container(label).width(Length::FillPortion(2)).clip(true),
                     container(value).width(Length::FillPortion(3)).clip(true),
                 ]
                 .padding(iced::Padding::default().left(16))
