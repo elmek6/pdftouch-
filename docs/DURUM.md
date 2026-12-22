@@ -126,6 +126,13 @@ Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
 
 - **Sayfa alanı dışında bırakılan sürükleme (0.1.19) pencerede denenmedi:** kod ve test bitti
   (`iced/src/page_view.rs`).
+- **Pencere dondu (2026-12-22, kullanıcı gözlemi, debug exe ~0.1.23):** tepki yok, soru penceresi yok,
+  kapatma düğmesi çalışmadı; konsol kapatılınca süreç bitti. Nedeni bilinmiyor; TODO: yeniden olunca ne
+  yapıldığını not et.
+- **`Portable\`de `pdfium.dll` yok (2026-12-22):** `Derle.bat`in kopyalama satırı (`%%~dpdpdfium.dll`)
+  çalışmıyor; program `vendor/`dan yüklüyor, klasör başka yere taşınırsa sayfa gösteremez.
+- **PDFium 160.0.8179 (0.1.24):** Rust testleri geçti; Python karşılaştırma betikleri koşulmadı
+  (`pikepdf` kurulu değil). Eskisi `vendor/yedek-7881/`.
 - **Gözle denendi (Slint, 2026-10-25/26):** sürükle-bırak, önizlemede sürükleme, Print to PDF'e
   gerçek yazdırma, snap/Win+ok, bul çubuğu, koyu tema, özellik grupları, Ctrl+Tab, dikey sekme,
   yatay sekmede ok tuşları, About/Shortcuts/Settings, Edit kipi + seçme + sürükleyerek taşıma;
