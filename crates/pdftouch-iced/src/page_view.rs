@@ -88,6 +88,8 @@ pub struct PageCanvas<'a> {
 pub struct MouseState {
     pressed: bool,
     inside: bool,
+    /// Where the pointer was last seen, for a release the window no longer places.
+    last_at: Point,
     last_press: Option<(Instant, Point)>,
 }
 
@@ -104,9 +106,15 @@ impl canvas::Program<PageMessage> for PageCanvas<'_> {
         let Event::Mouse(event) = event else {
             return None;
         };
+        // outside the page area the scroll widget lets the cursor "levitate": its place is still
+        // known and a drag needs it
         let local = cursor
+            .land()
             .position()
             .map(|at| at - Vector::new(bounds.x, bounds.y));
+        if let Some(at) = local {
+            state.last_at = at;
+        }
         let inside = cursor.position_in(bounds).is_some();
         let say = |event: PageEvent, at: Point| {
             canvas::Action::publish(PageMessage {
@@ -142,7 +150,8 @@ impl canvas::Program<PageMessage> for PageCanvas<'_> {
             }
             mouse::Event::ButtonReleased(mouse::Button::Left) if state.pressed => {
                 state.pressed = false;
-                Some(say(PageEvent::Release, local?).and_capture())
+                // a release always ends the drag, also with no cursor at all (off the window)
+                Some(say(PageEvent::Release, local.unwrap_or(state.last_at)).and_capture())
             }
             mouse::Event::WheelScrolled { delta } if inside && self.ctrl => {
                 let notches = match delta {
@@ -359,6 +368,30 @@ mod tests {
         assert_eq!(got.event, PageEvent::Release);
         // without a button the pointer outside the page says nothing
         assert!(say(&program, &mut state, moved, Point::new(300.0, 300.0)).is_none());
+    }
+
+    #[test]
+    fn a_drag_that_ends_outside_the_page_area_is_still_released() {
+        let program = canvas(false);
+        let bounds = Rectangle::new(Point::new(10.0, 20.0), Size::new(100.0, 100.0));
+        for cursor in [
+            mouse::Cursor::Levitating(Point::new(300.0, 300.0)),
+            mouse::Cursor::Unavailable,
+        ] {
+            let mut state = MouseState::default();
+            let press = mouse::Event::ButtonPressed(mouse::Button::Left);
+            say(&program, &mut state, press, Point::new(30.0, 50.0)).unwrap();
+            let up = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+            let action = program.update(&mut state, &up, bounds, cursor).unwrap();
+            let got = action.into_inner().0.unwrap();
+            assert_eq!(got.event, PageEvent::Release);
+            let expected = if cursor == mouse::Cursor::Unavailable {
+                (20.0, 30.0)
+            } else {
+                (290.0, 280.0)
+            };
+            assert_eq!((got.at.x, got.at.y), expected);
+        }
     }
 
     #[test]
