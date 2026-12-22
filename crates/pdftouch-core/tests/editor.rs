@@ -492,6 +492,212 @@ fn a_clipping_path_may_not_be_restyled_or_moved() {
     assert!(!editor.modified());
 }
 
+// ------------------------------------------------------------------ the same object again
+
+/// A rectangle, an image, a text alone and a text with followers, by object index.
+const FOUR_KINDS: &str = concat!(
+    "0.5 g 10 10 20 20 re f q 300 0 0 200 40 50 cm /Im0 Do Q ",
+    "BT /F1 12 Tf 5 300 Td (alone) Tj ET ",
+    "BT /F1 12 Tf 5 400 Td (led) Tj ( by) Tj 0 -14 Td (more) Tj ET",
+);
+
+/// The content after the moves of one object when each adds a wrapper, which is what an
+/// editor does that has not touched the object yet.
+fn nested(content: &str, index: usize, moves: &[Matrix]) -> PageEditor<TestModel> {
+    moves.iter().fold(open(content), |editor, step| {
+        let mut editor = open(&text(&editor));
+        editor.transform_object(index, *step).expect("edit");
+        editor
+    })
+}
+
+/// Every object of `one` is where it is in `other`, give or take `slack` points.
+fn assert_same_places(one: &PageEditor<TestModel>, other: &PageEditor<TestModel>, slack: f64) {
+    assert_eq!(one.objects().len(), other.objects().len());
+    for (a, b) in one.objects().iter().zip(other.objects()) {
+        assert_eq!(a.kind(), b.kind());
+        // an image is a unit square, the others are about 30 units big
+        let side = if a.kind() == Kind::Image { 1.0 } else { 30.0 };
+        for (x, y) in [(0.0, 0.0), (side, 0.0), (0.0, side), (side, side)] {
+            let (p, q) = (a.page_matrix().apply(x, y), b.page_matrix().apply(x, y));
+            assert!(
+                (p.0 - q.0).abs() < slack && (p.1 - q.1).abs() < slack,
+                "object {}: {p:?} {q:?}",
+                a.index
+            );
+        }
+    }
+}
+
+#[test]
+fn a_hundred_nudges_do_not_grow_the_page_and_add_up_to_one_move() {
+    let nudge = Matrix::translate(0.1, -0.7);
+    for index in 0..5 {
+        let mut editor = open(FOUR_KINDS);
+        editor.transform_object(index, nudge).expect("edit");
+        assert_eq!(text(&editor), text(&nested(FOUR_KINDS, index, &[nudge])));
+        let first = editor.data().len();
+        for _ in 1..100 {
+            editor.transform_object(index, nudge).expect("edit");
+        }
+        let body = text(&editor);
+        assert!(body.len() < first + 30, "object {index}: {body}");
+        let once = nested(FOUR_KINDS, index, &[Matrix::translate(10.0, -70.0)]);
+        assert_same_places(&editor, &once, 0.001);
+    }
+}
+
+#[test]
+fn moves_rotations_and_scales_of_one_object_multiply() {
+    let steps = [
+        Matrix::translate(30.0, 5.0),
+        Matrix::rotate(30.0),
+        Matrix::scale(1.5, 0.5),
+        Matrix::translate(-7.25, 90.0),
+        Matrix::rotate(-75.0),
+    ];
+    let product = steps
+        .iter()
+        .fold(Matrix::default(), |all, step| all.then(*step));
+    for index in 0..5 {
+        let mut editor = open(FOUR_KINDS);
+        for step in steps {
+            editor.transform_object(index, step).expect("edit");
+        }
+        assert_same_places(&editor, &nested(FOUR_KINDS, index, &steps), 0.01);
+        assert_same_places(&editor, &nested(FOUR_KINDS, index, &[product]), 0.01);
+        let body = text(&editor);
+        assert!(body.matches(" cm").count() <= 2, "{body}");
+    }
+}
+
+#[test]
+fn an_object_shrunk_to_almost_nothing_comes_back_at_its_size() {
+    let mut editor = open("0 0 30 30 re f");
+    for scale in [Matrix::scale(0.25, 0.25), Matrix::scale(4.0, 4.0)] {
+        for _ in 0..8 {
+            editor.transform_object(0, scale).expect("edit");
+        }
+    }
+    assert_same_places(&editor, &open("0 0 30 30 re f"), 0.001);
+}
+
+#[test]
+fn what_stands_around_an_object_is_never_changed_by_moving_it() {
+    let step = Matrix::translate(4.0, 0.0);
+    for content in [
+        // a wrapper the file came with, just like the one this editor writes
+        "q 2 0 0 2 0 0 cm 0 0 9 9 re f Q",
+        "BT /F1 9 Tf 1 0 0 1 5 5 Tm (a) Tj ET",
+        // wrappers that hold something else too
+        "q 1 0 0 1 4 0 cm 1 g 0 0 9 9 re f Q",
+        "q 1 0 0 1 4 0 cm 0 0 50 50 re W n 0 0 9 9 re f Q",
+        "q 1 g 1 0 0 1 4 0 cm 0 0 9 9 re f Q",
+        "q 2 0 0 2 0 0 cm 1 0 0 1 4 0 cm 0 0 9 9 re f Q",
+        "q 1 0 0 1 4 0 cm 0 0 9 9 re f 1 1 5 5 re f Q",
+        "q 1 0 0 1 4 0 cm /P BMC 0 0 9 9 re f EMC Q",
+        "q 1 0 0 1 4 0 cm 0 0 9 9 re f",
+        "1 0 0 1 4 0 cm 0 0 9 9 re f Q",
+    ] {
+        let mut editor = open(content);
+        editor.transform_object(0, step).expect("edit");
+        assert_eq!(text(&editor), text(&nested(content, 0, &[step])));
+        // the second move changes the new wrapper only
+        editor.transform_object(0, step).expect("edit");
+        let once = nested(content, 0, &[Matrix::translate(8.0, 0.0)]);
+        assert_eq!(text(&editor), text(&once));
+    }
+    // a path that changes the matrix or the state stack itself is wrapped every time
+    for content in ["q 5 5 m 2 0 0 2 0 0 cm 7 7 l S Q", "q q 5 5 m Q 7 7 l S Q"] {
+        let mut editor = open(content);
+        for _ in 0..2 {
+            editor.transform_object(0, step).expect("edit");
+        }
+        assert_eq!(text(&editor), text(&nested(content, 0, &[step, step])));
+    }
+}
+
+#[test]
+fn a_move_after_a_style_change_is_a_new_wrapper() {
+    let mut editor = open("0 0 9 9 re f");
+    let step = Matrix::translate(4.0, 0.0);
+    editor.transform_object(0, step).expect("edit");
+    editor.set_opacity(0, 0.4).expect("edit");
+    editor.transform_object(0, step).expect("edit");
+    editor.transform_object(0, step).expect("edit");
+    assert_eq!(
+        text(&editor),
+        "q 1 0 0 1 4 0 cm q /GSa1 gs q 1 0 0 1 8 0 cm 0 0 9 9 re f Q Q Q"
+    );
+}
+
+#[test]
+fn several_objects_moved_in_one_batch_each_keep_one_wrapper() {
+    let mut editor = open(FOUR_KINDS);
+    let step = Matrix::translate(3.0, 4.0);
+    let mut sizes = Vec::new();
+    for _ in 0..10 {
+        editor
+            .batch(|editor| (0..5).try_for_each(|index| editor.transform_object(index, step)))
+            .expect("edit");
+        sizes.push(editor.data().len());
+    }
+    assert!(sizes[9] < sizes[0] + 40, "{sizes:?}");
+    let mut once = open(FOUR_KINDS);
+    for index in 0..5 {
+        once.transform_object(index, Matrix::translate(30.0, 40.0))
+            .expect("edit");
+    }
+    assert_same_places(&editor, &once, 0.001);
+}
+
+#[test]
+fn a_batch_keeps_glued_neighbours_apart() {
+    let mut editor = open("BT /F1 9 Tf[(a)]TJ[(b)]TJ(c)Tj ET");
+    editor
+        .batch(|editor| {
+            editor.edit_text(2, &TextEdit::new().with_text("z"))?;
+            editor.delete_object(1)?;
+            editor.edit_text(0, &TextEdit::new().with_text("x"))
+        })
+        .expect("edit");
+    let mut single = open("BT /F1 9 Tf[(a)]TJ[(b)]TJ(c)Tj ET");
+    single
+        .edit_text(2, &TextEdit::new().with_text("z"))
+        .expect("edit");
+    single.delete_object(1).expect("edit");
+    single
+        .edit_text(0, &TextEdit::new().with_text("x"))
+        .expect("edit");
+    assert_eq!(text(&editor), text(&single));
+    assert_eq!(editor.history(), single.history());
+}
+
+#[test]
+fn a_second_style_change_replaces_the_first() {
+    let mut editor = open("q 1 0 0 rg 0 0 9 9 re B Q");
+    let fill = |value: f64| PathStyle {
+        fill_rgb: Some(Rgb::new(value, 0.0, 0.0)),
+        ..PathStyle::default()
+    };
+    let width = PathStyle {
+        line_width: Some(3.0),
+        ..PathStyle::default()
+    };
+    editor.set_path_style(0, &fill(0.5)).expect("edit");
+    assert_eq!(
+        text(&editor),
+        "q 1 0 0 rg q 0.5 0 0 rg 0 0 9 9 re B Q Q",
+        "the colour the file came with stays"
+    );
+    editor.set_path_style(0, &width).expect("edit");
+    editor.set_path_style(0, &fill(0.25)).expect("edit");
+    assert_eq!(
+        text(&editor),
+        "q 1 0 0 rg q 3 w 0.25 0 0 rg 0 0 9 9 re B Q Q"
+    );
+}
+
 // ------------------------------------------------------------------ opacity
 
 #[test]

@@ -15,6 +15,7 @@ use pdftouch_core::fonts::FontInfo;
 use pdftouch_core::interpreter::Resources;
 use pdftouch_core::kinds::Kind;
 use pdftouch_core::lexer::{Dict, Name, Object};
+use pdftouch_core::matrix::Matrix;
 
 /// A page that keeps its resources as name -> object id, in the six buckets.
 #[derive(Default)]
@@ -24,6 +25,8 @@ struct TestModel {
     xobject_dicts: BTreeMap<usize, Dict>,
     /// The `/GSaN` names this page has handed out.
     alphas: Vec<String>,
+    /// The one font every name stands for, when a test edits text.
+    font: Option<FontInfo>,
 }
 
 impl TestModel {
@@ -52,7 +55,7 @@ impl Resources for TestModel {
     }
 
     fn font(&self, _name: &str) -> Option<&FontInfo> {
-        None
+        self.font.as_ref()
     }
 }
 
@@ -537,6 +540,35 @@ fn an_object_that_cannot_be_freed_in_place_is_drawn_on_top() {
     // a surplus Q would end a q put round the page: drawn on top, still under the clip
     let mut editor = open("Q 0 0 20 20 re W n 5 5 2 2 re f 1 1 1 1 re f");
     assert_eq!(free(&mut editor, &[0]), [1]);
+}
+
+#[test]
+fn an_object_that_left_its_clip_moves_on_without_growing_the_page() {
+    for content in [
+        "q 0 0 20 20 re W n 2 0 0 2 0 0 cm 2 2 2 2 re f Q 0 0 1 1 re f",
+        "q 0 0 20 20 re W n BT /F1 9 Tf 1 0 0 1 5 5 Tm (a) Tj ET Q 0 0 1 1 re f",
+    ] {
+        let model = TestModel {
+            font: Some(FontInfo::default()),
+            ..TestModel::default()
+        };
+        let mut editor =
+            PageEditor::new(model, content.as_bytes().to_vec()).expect("it must tokenize");
+        let step = Matrix::translate(3.0, 0.0);
+        let start = editor.objects()[0].page_matrix();
+        editor.transform_object(0, step).expect("moved");
+        assert_eq!(free(&mut editor, &[0]), [0]);
+        editor.transform_object(0, step).expect("moved");
+        let size = editor.data().len();
+        for _ in 0..50 {
+            editor.transform_object(0, step).expect("moved");
+            assert_eq!(free(&mut editor, &[0]), [0]);
+        }
+        assert!(editor.data().len() < size + 10, "{}", text(&editor));
+        assert_eq!(clip_counts(&editor), [0, 0]);
+        let wanted = start.then(Matrix::translate(156.0, 0.0));
+        assert!(editor.objects()[0].page_matrix().almost(wanted));
+    }
 }
 
 #[test]

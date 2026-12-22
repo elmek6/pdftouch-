@@ -83,6 +83,7 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
 | Üst üste binme (0.1.29): kırpmadan çıkan nesne sırasını korur, boyutlandırma ve özellik paneli de kırpmadan kurtarır, çoklu sürüklemede önizleme bir kez çizilir | 2026-12-22 | `core/tests/clipboard.rs`, `pdfium/tests/viewer.rs`, `ui/tests/panels.rs`, `ui/tests/marks.rs` |
 | Büyüyen kopyalar (0.1.30): yapıştırma aynı içerikli görüntü/fontu yeniden kullanır, geri alınca dosyadan çıkar (586 KB dosya, 10 yapıştırma: 6442 → 586 KB); kopyalanan kaynak son pano bırakınca bellekten silinir; içerik akışını paylaşan iki sayfada birinin düzenlemesi ötekini silmiyor | 2026-12-22 | `doc/tests/document.rs` |
 | Çalışmayanlar (0.1.31): form doldurmayı geri alınca alanın sayfasında kalır; pencereye bırakılan resim Edit kipinde sayfaya konur (View kipinde belge olarak açılır); pencere boyutu ve büyütülmüş hali hatırlanır; küçük resimler ekran yoğunluğunda çizilir | 2026-12-22 | `ui/tests/form.rs`, `testwindow/window.rs`, `Derle.bat --qe --hizli` |
+| Taşıdıkça yavaşlama (0.1.32): aynı nesneyi yeniden taşımak içeriği büyütmüyor (3000 nesne, 20 taşıma sonrası bir taşıma: 896 → 29 ms); toplu düzenleme içeriği tek geçişte yazar; uzun `BT…ET` yorumlaması artık karesel değil | 2026-12-22 | `core/tests/editor.rs`, `pdfium/tests/viewer.rs` |
 
 ## Sıradaki adımlar
 
@@ -352,6 +353,10 @@ göstergedir. Ölçüm 2026-10-26, S7 sonrası (yalnızca Slint):
 22. **Yapıştırılan kaynağın adı** (`add_clip_resource`): dosyada içeriği birebir aynı görüntü/font varsa Rust onu
     kullanır; sayfada zaten varsa adı da kalır (`Im1`, eskiden `Im1_c1`). Yapıştırma geri alınınca eklediği kaynak
     dosyadan çıkar, adı boşalır. Python'la yeniden karşılaştırılmadı (2026-12-22; `karsilastir_clipboard.py` koşulmadı).
+23. **Aynı nesnenin yeniden düzenlenmesi** (`PageEditor`): Python her taşımada, stilde ve opaklıkta yeni bir `q … Q`
+    (metinde `Tm`, `gs`) ekler; Rust yalnızca ilkinde ekler, sonrakileri kendi yazdığına işler (matrisler çarpılır,
+    en çok 10 ondalık). Geri al/yinele, nesne sayısının değişmesi ya da dosyanın yeniden açılması sonrası ilk düzenleme
+    yine sarar. Python'la karşılaştırılmadı (2026-12-22; `karsilastir_editor.py` koşulmadı).
 
 ## A5'ten sonra düzeltilecek (Python'la aynı bırakıldı; ikisinde birlikte düzeltilmeli)
 

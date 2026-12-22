@@ -10,17 +10,24 @@
 //! the old advance is replayed with an empty `TJ` spacer, so the following words do not
 //! move. Other edits are wrapped in `q ... Q` so nothing leaks into the following content.
 //!
+//! Repeating an edit on the same object changes the instruction the last one wrote instead of
+//! wrapping the object once more, so nudging an object does not make the page grow.
+//!
 //! What this module does **not** do is touch the PDF object model: reading the page's
 //! content streams, adding an `/ExtGState`, setting the page boxes and writing the bytes
 //! back all go through [`PageModel`], which `lopdf` implements in stage B0.
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 use crate::fonts::{CodeBytes, FontInfo, MissingGlyphs, REPLACEMENT};
-use crate::interpreter::{GState, Interpreter, ObjectData, PageObject, Resources, TextObject};
+use crate::interpreter::{
+    GState, Interpreter, ObjectData, Operator, PageObject, Resources, TextObject,
+};
 use crate::kinds::Kind;
 use crate::lexer::{
-    ContentError, DELIMITERS, Instruction, Name, Object, PdfString, WHITESPACE, op, tokenize,
+    ContentError, DELIMITERS, Instruction, Name, Object, PdfString, WHITESPACE, fmt_decimals, op,
+    tokenize,
 };
 use crate::matrix::{IDENTITY, Matrix};
 use crate::objinfo;
@@ -405,8 +412,14 @@ pub struct PageEditor<M: PageModel> {
     end_state: GState,
     history: Vec<Splice>,
     /// Inside [`Self::batch`]: the replacements waiting, as instruction runs and new bytes.
-    pending: Option<Vec<(usize, usize, Vec<u8>)>>,
+    pending: Option<Vec<Replacement>>,
+    /// Objects this editor has wrapped since their indices last changed: what stands right
+    /// around them is the editor's own, not the wrapper the file came with.
+    wrapped: BTreeSet<usize>,
 }
+
+/// First and last instruction of a run, and the bytes that take its place.
+type Replacement = (usize, usize, Vec<u8>);
 
 impl<M: PageModel> PageEditor<M> {
     /// Start editing a page's content.
@@ -421,6 +434,7 @@ impl<M: PageModel> PageEditor<M> {
             end_state: GState::default(),
             history: Vec::new(),
             pending: None,
+            wrapped: BTreeSet::new(),
         };
         editor.reindex()?;
         Ok(editor)
@@ -494,6 +508,9 @@ impl<M: PageModel> PageEditor<M> {
     fn reindex(&mut self) -> Result<()> {
         self.instructions = tokenize(&self.data)?;
         let page = Interpreter::new(&self.data, &self.instructions, &self.model).run();
+        if page.objects.len() != self.objects.len() {
+            self.wrapped.clear();
+        }
         self.objects = page.objects;
         self.end_state = page.end_state;
         Ok(())
@@ -524,16 +541,7 @@ impl<M: PageModel> PageEditor<M> {
             return Ok(());
         }
         waiting.sort_by_key(|a| std::cmp::Reverse(a.0));
-        // last first: a run must end before the one after it (already applied) begins
-        if waiting.windows(2).any(|pair| match pair {
-            [later, earlier] => earlier.1 >= later.0,
-            _ => false,
-        }) {
-            return Err(EditError::BatchOverlap);
-        }
-        for (first, last, new) in waiting {
-            self.splice_bytes(first, last, &new)?;
-        }
+        self.replace(waiting)?;
         self.reindex()
     }
 
@@ -553,43 +561,54 @@ impl<M: PageModel> PageEditor<M> {
             waiting.push((first, last, new.to_vec()));
             return Ok(());
         }
-        self.splice_bytes(first, last, new)?;
+        self.replace(vec![(first, last, new.to_vec())])?;
         self.reindex()
     }
 
-    /// [`Self::splice`] without reading the page again.
-    fn splice_bytes(&mut self, first: usize, last: usize, new: &[u8]) -> Result<()> {
-        let (Some(first), Some(last)) = (self.instructions.get(first), self.instructions.get(last))
-        else {
-            return Err(EditError::NoSuchObject(first));
-        };
-        let (start, end) = (first.start, last.end);
-        if start > end || end > self.data.len() {
-            return Err(EditError::BatchOverlap);
+    /// Put the replacements, last first, into the content in one pass, without reading the
+    /// page again. Nothing changes when one of them cannot be made.
+    fn replace(&mut self, replacements: Vec<Replacement>) -> Result<()> {
+        // the new content from its end to its start
+        let mut pieces: Vec<&[u8]> = Vec::new();
+        let mut splices: Vec<Splice> = Vec::with_capacity(replacements.len());
+        let mut kept_from = self.data.len();
+        let mut following: Option<u8> = None;
+        for (first, last, mut new) in replacements {
+            let (Some(first), Some(last)) =
+                (self.instructions.get(first), self.instructions.get(last))
+            else {
+                return Err(EditError::NoSuchObject(first));
+            };
+            let (start, end) = (first.start, last.end);
+            // a run must end before the one after it, already placed, begins
+            let (true, Some(kept)) = (start <= end, self.data.get(end..kept_from)) else {
+                return Err(EditError::BatchOverlap);
+            };
+            following = kept.first().copied().or(following);
+            // streams may omit spaces next to delimiters ("TD[(a)]TJ"): keep the new tokens apart
+            if let Some(&byte) = new.first()
+                && let Some(&before) = start.checked_sub(1).and_then(|i| self.data.get(i))
+                && glues(before, byte)
+            {
+                new.insert(0, b' ');
+            }
+            if let Some(&byte) = new.last()
+                && following.is_some_and(|after| glues(byte, after))
+            {
+                new.push(b' ');
+            }
+            following = new.first().copied().or(following);
+            pieces.push(kept);
+            kept_from = start;
+            splices.push(Splice { start, end, new });
         }
-        let mut new = new.to_vec();
-        // streams may omit spaces next to delimiters ("TD[(a)]TJ"): keep the new tokens apart
-        if let Some(&byte) = new.first()
-            && let Some(&before) = start.checked_sub(1).and_then(|i| self.data.get(i))
-            && glues(before, byte)
-        {
-            new.insert(0, b' ');
+        let mut data = self.data.get(..kept_from).unwrap_or_default().to_vec();
+        for (kept, splice) in pieces.iter().zip(&splices).rev() {
+            data.extend_from_slice(&splice.new);
+            data.extend_from_slice(kept);
         }
-        if let Some(&byte) = new.last()
-            && let Some(&after) = self.data.get(end)
-            && glues(byte, after)
-        {
-            new.push(b' ');
-        }
-        let (Some(head), Some(tail)) = (self.data.get(..start), self.data.get(end..)) else {
-            return Err(EditError::BatchOverlap);
-        };
-        let mut data = Vec::with_capacity(self.data.len() + new.len());
-        data.extend_from_slice(head);
-        data.extend_from_slice(&new);
-        data.extend_from_slice(tail);
         self.data = data;
-        self.history.push(Splice { start, end, new });
+        self.history.append(&mut splices);
         Ok(())
     }
 
@@ -658,6 +677,8 @@ impl<M: PageModel> PageEditor<M> {
     /// Replace the working content with an earlier snapshot (undo/redo).
     pub fn restore(&mut self, data: impl Into<Vec<u8>>) -> Result<()> {
         self.data = data.into();
+        // the wrappers may be gone again
+        self.wrapped.clear();
         self.reindex()
     }
 
@@ -688,7 +709,6 @@ impl<M: PageModel> PageEditor<M> {
                 new_font = self
                     .model
                     .font(requested)
-                    .cloned()
                     .ok_or_else(|| EditError::FontNotLoaded(requested.to_owned()))?;
                 if new_font.vertical {
                     return Err(EditError::VerticalText);
@@ -759,11 +779,18 @@ impl<M: PageModel> PageEditor<M> {
             lead.push(b"T*".to_vec());
         }
 
+        let mut first = object.first;
         if let Some(move_by) = edit.move_by {
             let ctm = state.ctm;
             let inverse = ctm.inverse().ok_or(EditError::SingularMatrix)?;
             let new_tm = text_object.tm.then(ctm).then(move_by).then(inverse);
-            pre.push(matrix_op(new_tm, "Tm"));
+            // `Tm` replaces the matrix whole, so one right before the new one does nothing
+            if self.is_wrapped_in(&object, &["Tm"]) && new_tm.is_finite() {
+                first = object.first.saturating_sub(1);
+                pre.push(fine_matrix_op(new_tm, "Tm"));
+            } else {
+                pre.push(matrix_op(new_tm, "Tm"));
+            }
         }
 
         let show = match &new_raw {
@@ -791,16 +818,19 @@ impl<M: PageModel> PageEditor<M> {
         parts.extend(pre);
         parts.push(show);
         parts.extend(post);
-        self.splice(object.first, object.last, &parts.join(&b' '))
+        self.splice(first, object.last, &parts.join(&b' '))?;
+        if edit.move_by.is_some() {
+            self.wrapped.insert(index);
+        }
+        Ok(())
     }
 
-    /// The object's font, cloned so the edit can borrow the editor mutably.
-    fn font_of(&self, state: &GState) -> Result<FontInfo> {
+    /// The object's font.
+    fn font_of(&self, state: &GState) -> Result<&FontInfo> {
         state
             .font
             .as_deref()
             .and_then(|name| self.model.font(name))
-            .cloned()
             .ok_or_else(|| {
                 EditError::FontNotLoaded(state.font.clone().unwrap_or_else(|| "None".to_owned()))
             })
@@ -808,7 +838,67 @@ impl<M: PageModel> PageEditor<M> {
 
     // ------------------------------------------------------------------ all objects
 
+    /// The instruction `offset` places before (negative) or after the object.
+    fn beside(&self, object: &PageObject, offset: isize) -> Option<&Instruction> {
+        let from = if offset < 0 {
+            object.first
+        } else {
+            object.last
+        };
+        self.instructions.get(from.checked_add_signed(offset)?)
+    }
+
+    /// Whether this editor has wrapped the object before and exactly the instructions `lead`
+    /// stand right before it.
+    fn is_wrapped_in(&self, object: &PageObject, lead: &[&str]) -> bool {
+        self.wrapped.contains(&object.index)
+            && lead
+                .iter()
+                .rev()
+                .zip(1isize..)
+                .all(|(name, back)| self.beside(object, -back).is_some_and(|i| i.op == *name))
+    }
+
+    /// Whether the object's own instructions leave the graphics state stack and the CTM alone:
+    /// a path may hold other instructions between its segments.
+    fn is_plain(&self, object: &PageObject) -> bool {
+        object.first == object.last
+            || self
+                .instructions
+                .get(object.first..=object.last)
+                .is_some_and(|run| {
+                    run.iter().all(|i| {
+                        Operator::parse(&i.op).is_some_and(|operator| {
+                            operator.constructs_path() || matches!(operator, Operator::PaintPath(_))
+                        })
+                    })
+                })
+    }
+
+    /// The matrix of the `cm` when `q <matrix> cm object Q` is all there is to the object's
+    /// wrapper and this editor made it.
+    fn own_matrix(&self, object: &PageObject) -> Option<Matrix> {
+        if !self.is_wrapped_in(object, &["q", "cm"])
+            || self.beside(object, 1)?.op != "Q"
+            || !self.is_plain(object)
+        {
+            return None;
+        }
+        let operands = &self.beside(object, -1)?.operands;
+        let mut values = [0.0; 6];
+        if operands.len() != values.len() {
+            return None;
+        }
+        for (slot, operand) in values.iter_mut().zip(operands) {
+            *slot = operand.as_f64()?;
+        }
+        Some(Matrix::from_values(values))
+    }
+
     /// Apply a page-space matrix to an image, form, shading or path object.
+    ///
+    /// The first time the object is wrapped in `q <matrix> cm ... Q`; after that the new
+    /// matrix is multiplied into that `cm`, which is what one more wrapper inside would do.
     pub fn transform_object(&mut self, index: usize, move_by: Matrix) -> Result<()> {
         let object = self.object(index)?.clone();
         if object.kind() == Kind::Text {
@@ -820,12 +910,23 @@ impl<M: PageModel> PageEditor<M> {
         let ctm = object.state.ctm;
         let inverse = ctm.inverse().ok_or(EditError::SingularMatrix)?;
         let wrapped = ctm.then(move_by).then(inverse);
+        if let Some(own) = self.own_matrix(&object) {
+            let folded = wrapped.then(own);
+            // a matrix that shrinks to almost nothing would lose digits when written
+            let scale = (folded.a * folded.d - folded.b * folded.c).abs();
+            if folded.is_finite() && scale >= MIN_FOLDED_SCALE {
+                let at = object.first.saturating_sub(1);
+                return self.splice(at, at, &fine_matrix_op(folded, "cm"));
+            }
+        }
         let mut new = b"q ".to_vec();
         new.extend_from_slice(&matrix_op(wrapped, "cm"));
         new.push(b' ');
         new.extend_from_slice(&self.bytes(object.first, object.last));
         new.extend_from_slice(b" Q");
-        self.splice(object.first, object.last, &new)
+        self.splice(object.first, object.last, &new)?;
+        self.wrapped.insert(index);
+        Ok(())
     }
 
     /// Change a path's colours and line width.
@@ -840,7 +941,7 @@ impl<M: PageModel> PageEditor<M> {
         if object.has_clip() {
             return Err(EditError::ClippingPath { index });
         }
-        let mut parts: Vec<Vec<u8>> = Vec::new();
+        let (first, mut parts) = self.own_style(&object, style);
         if let Some(rgb) = style.fill_rgb {
             parts.push(op("rg", &rgb.operands()));
         }
@@ -851,10 +952,47 @@ impl<M: PageModel> PageEditor<M> {
             parts.push(op("w", &[Object::Real(width)]));
         }
         parts.push(self.bytes(object.first, object.last));
-        let mut new = b"q ".to_vec();
-        new.extend_from_slice(&parts.join(&b' '));
-        new.extend_from_slice(b" Q");
-        self.splice(object.first, object.last, &new)
+        let mut new = parts.join(&b' ');
+        if first == object.first {
+            new.splice(0..0, *b"q ");
+            new.extend_from_slice(b" Q");
+        }
+        self.splice(first, object.last, &new)?;
+        self.wrapped.insert(index);
+        Ok(())
+    }
+
+    /// When the object's wrapper is this editor's own and holds only colours and a line width:
+    /// where they start, and the ones `style` does not set again. Otherwise the object itself.
+    fn own_style(&self, object: &PageObject, style: &PathStyle) -> (usize, Vec<Vec<u8>>) {
+        let outside = (object.first, Vec::new());
+        if !self.wrapped.contains(&object.index)
+            || !self.is_plain(object)
+            || self.beside(object, 1).is_none_or(|i| i.op != "Q")
+        {
+            return outside;
+        }
+        let mut first = object.first;
+        let mut kept = Vec::new();
+        while let Some(at) = first.checked_sub(1)
+            && let Some(before) = self.instructions.get(at)
+        {
+            let set_again = match before.op.as_str() {
+                "q" => {
+                    kept.reverse();
+                    return (first, kept);
+                }
+                "rg" => style.fill_rgb.is_some(),
+                "RG" => style.stroke_rgb.is_some(),
+                "w" => style.line_width.is_some(),
+                _ => return outside,
+            };
+            if !set_again {
+                kept.push(self.bytes(at, at));
+            }
+            first = at;
+        }
+        outside
     }
 
     /// Fill and stroke opacity (0..1) via a new `/ExtGState`.
@@ -867,6 +1005,11 @@ impl<M: PageModel> PageEditor<M> {
             return Err(EditError::ClippingPath { index });
         }
         let alpha = alpha.clamp(0.0, 1.0);
+        if self.has_own_opacity(&object) {
+            let set_new = op("gs", &[Object::Name(self.model.alpha_state(alpha, alpha))]);
+            let at = object.first.saturating_sub(1);
+            return self.splice(at, at, &set_new);
+        }
         let body = self.bytes(object.first, object.last);
         let new = if object.kind() == Kind::Text {
             let (old_fill, old_stroke) = self.model.opacity(&object);
@@ -883,7 +1026,45 @@ impl<M: PageModel> PageEditor<M> {
             new.extend_from_slice(b" Q");
             new
         };
-        self.splice(object.first, object.last, &new)
+        self.splice(object.first, object.last, &new)?;
+        self.wrapped.insert(index);
+        Ok(())
+    }
+
+    /// Whether the `gs` right before the object is this editor's own and sets nothing but
+    /// opacity, for this object alone: a `Q`, or for text a `gs` with both alphas, follows.
+    fn has_own_opacity(&self, object: &PageObject) -> bool {
+        let state = |offset| {
+            let name = self.beside(object, offset)?.operands.first()?.as_name()?;
+            self.model.ext_gstate(name)
+        };
+        let only_alpha = || {
+            state(-1).is_some_and(|dict| {
+                dict.iter()
+                    .all(|(key, _)| matches!(key.as_str(), "Type" | "ca" | "CA"))
+            })
+        };
+        let Some(after) = self.beside(object, 1) else {
+            return false;
+        };
+        if object.kind() == Kind::Text {
+            let restores_both = || {
+                state(1).is_some_and(|dict| {
+                    ["ca", "CA"]
+                        .iter()
+                        .all(|key| dict.get(key).and_then(Object::as_f64).is_some())
+                })
+            };
+            self.is_wrapped_in(object, &["gs"])
+                && after.op == "gs"
+                && only_alpha()
+                && restores_both()
+        } else {
+            self.is_wrapped_in(object, &["q", "gs"])
+                && after.op == "Q"
+                && self.is_plain(object)
+                && only_alpha()
+        }
     }
 
     /// Remove one object, keeping everything else where it is.
@@ -967,6 +1148,21 @@ fn glues(a: u8, b: u8) -> bool {
 pub(crate) fn matrix_op(m: Matrix, name: &str) -> Vec<u8> {
     let operands = m.values().map(Object::Real);
     op(name, &operands)
+}
+
+/// Below this change of area a matrix is not multiplied into the one already there.
+const MIN_FOLDED_SCALE: f64 = 1e-6;
+
+/// [`matrix_op`] with more decimals, for a matrix that is read back and changed again and
+/// again: rounded to six, hundreds of nudges of a large image would add up to a visible drift.
+fn fine_matrix_op(m: Matrix, name: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    for value in m.values() {
+        out.extend_from_slice(&fmt_decimals(value, 10));
+        out.push(b' ');
+    }
+    out.extend_from_slice(name.as_bytes());
+    out
 }
 
 /// `Tf` with a resource name that the caller has already checked.

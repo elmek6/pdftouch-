@@ -789,7 +789,7 @@ impl<'a, R: Resources + ?Sized> Interpreter<'a, R> {
                     tlm = Matrix::translate(tx, ty).then(tlm);
                     tm = tlm;
                     h0 = Some(0.0);
-                    mark_followers(&mut objects, &text_objs);
+                    mark_followers(&mut objects, &mut text_objs);
                 }
                 Operator::SetTextMatrix => {
                     let Some(m) = matrix_operands(a) else {
@@ -805,7 +805,7 @@ impl<'a, R: Resources + ?Sized> Interpreter<'a, R> {
                     tlm = Matrix::translate(0.0, -gs.leading).then(tlm);
                     tm = tlm;
                     h0 = Some(0.0);
-                    mark_followers(&mut objects, &text_objs);
+                    mark_followers(&mut objects, &mut text_objs);
                 }
                 Operator::Show
                 | Operator::ShowArray
@@ -850,7 +850,7 @@ impl<'a, R: Resources + ?Sized> Interpreter<'a, R> {
                     let advance = text_advance(items, &gs, font);
                     if !raw.is_empty() {
                         // PDFium creates no object for shows without glyphs, e.g. "()Tj"
-                        mark_followers(&mut objects, &text_objs);
+                        mark_followers(&mut objects, &mut text_objs);
                         text_objs.push(objects.len());
                         objects.push(PageObject {
                             index: objects.len(),
@@ -966,9 +966,10 @@ impl<'a, R: Resources + ?Sized> Interpreter<'a, R> {
     }
 }
 
-/// Mark every text object collected so far as having dependants.
-fn mark_followers(objects: &mut [PageObject], text_objs: &[usize]) {
-    for &index in text_objs {
+/// Mark every text object collected so far as having dependants. A mark stays, so the list
+/// starts over: a long BT..ET would otherwise mark the same objects at every word.
+fn mark_followers(objects: &mut [PageObject], text_objs: &mut Vec<usize>) {
+    for index in text_objs.drain(..) {
         if let Some(ObjectData::Text(text)) = objects.get_mut(index).map(|o| &mut o.data) {
             text.followers = true;
         }
