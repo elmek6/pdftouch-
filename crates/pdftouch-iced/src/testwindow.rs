@@ -4,6 +4,7 @@
 
 mod live_mode;
 mod pictures;
+mod window;
 
 use std::collections::VecDeque;
 
@@ -29,12 +30,25 @@ struct TestWindow {
     /// Widget state (focus, scroll places), kept between drawings as iced keeps it.
     cache: Cache,
     id: iced::window::Id,
+    /// What the pretend window says of itself, and what the program did to it.
+    screen: Option<Size>,
+    maximized: bool,
+    resized: Vec<Size>,
+    exited: bool,
 }
 
 impl TestWindow {
     /// A window of this size over a controller that remembers nothing between runs.
     fn new(width: f32, height: f32) -> Self {
-        let mut ctl = Controller::new(Store::in_memory());
+        let mut window = Self::over(Store::in_memory(), None);
+        window.send(Message::Resized(Size::new(width, height)));
+        window
+    }
+
+    /// The window as it starts with these settings, on a screen of this size.
+    fn over(store: Store, screen: Option<Size>) -> Self {
+        let maximized = store.window().is_some_and(|saved| saved.maximized);
+        let mut ctl = Controller::new(store);
         // no real HTTP gate in a test
         ctl.ai_access = false;
         let (app, task) = App::with(ctl);
@@ -44,9 +58,12 @@ impl TestWindow {
             renderer: iced_renderer::fallback::Renderer::Secondary(tiny),
             cache: Cache::new(),
             id: iced::window::Id::unique(),
+            screen,
+            maximized,
+            resized: Vec::new(),
+            exited: false,
         };
         window.run(task);
-        window.send(Message::Resized(Size::new(width, height)));
         window
     }
 
@@ -81,6 +98,7 @@ impl TestWindow {
                     }
                     Action::Widget(operation) => self.operate(operation),
                     Action::Window(action) => self.window_action(action),
+                    Action::Exit => self.exited = true,
                     _ => {}
                 }
             }
@@ -109,6 +127,17 @@ impl TestWindow {
             WindowAction::GetMinimized(_, reply) => {
                 let _ = reply.send(Some(false));
             }
+            WindowAction::GetSize(_, reply) => {
+                let _ = reply.send(self.app.window);
+            }
+            WindowAction::GetMaximized(_, reply) => {
+                let _ = reply.send(self.maximized);
+            }
+            WindowAction::GetMonitorSize(_, reply) => {
+                let _ = reply.send(self.screen);
+            }
+            WindowAction::Resize(_, size) => self.resized.push(size),
+            WindowAction::Maximize(_, maximized) => self.maximized = maximized,
             WindowAction::GetScaleFactor(_, reply) => {
                 let _ = reply.send(1.0);
             }

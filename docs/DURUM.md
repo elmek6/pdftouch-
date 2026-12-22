@@ -82,6 +82,7 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
 | Fare hareketinde sayfa baştan okunmuyor (0.1.28): `Document::object_kinds` nesne türlerini dosya değişene kadar tutar; hover 3000 nesnede 42,5 ms → 0,01 ms | 2026-12-22 | `doc/tests/document.rs`, `ui/tests/shell.rs` |
 | Üst üste binme (0.1.29): kırpmadan çıkan nesne sırasını korur, boyutlandırma ve özellik paneli de kırpmadan kurtarır, çoklu sürüklemede önizleme bir kez çizilir | 2026-12-22 | `core/tests/clipboard.rs`, `pdfium/tests/viewer.rs`, `ui/tests/panels.rs`, `ui/tests/marks.rs` |
 | Büyüyen kopyalar (0.1.30): yapıştırma aynı içerikli görüntü/fontu yeniden kullanır, geri alınca dosyadan çıkar (586 KB dosya, 10 yapıştırma: 6442 → 586 KB); kopyalanan kaynak son pano bırakınca bellekten silinir; içerik akışını paylaşan iki sayfada birinin düzenlemesi ötekini silmiyor | 2026-12-22 | `doc/tests/document.rs` |
+| Çalışmayanlar (0.1.31): form doldurmayı geri alınca alanın sayfasında kalır; pencereye bırakılan resim Edit kipinde sayfaya konur (View kipinde belge olarak açılır); pencere boyutu ve büyütülmüş hali hatırlanır; küçük resimler ekran yoğunluğunda çizilir | 2026-12-22 | `ui/tests/form.rs`, `testwindow/window.rs`, `Derle.bat --qe --hizli` |
 
 ## Sıradaki adımlar
 
@@ -161,6 +162,7 @@ Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
   resim belgesi BMP/GIF(ilk kare)/TIFF(ilk sayfa)/WebP/PNG/JPEG açar, PNG ya da JPEG kaydeder;
   pano bitmap'i yalnızca 24/32 bit; kaplama sınırı `MAX_OVERLAYS = 40`.
 
+- **Yarım yazılmış özellik değeri başka belgeye geçebilir (kod okuması):** `PropertyState::begin` sekme sırasına bakıyor, belge kimliğine değil; sekme kapanınca aynı sıraya gelen belgede yazı kalabilir.
 - **İçerik akışını paylaşan sayfalar (denenmedi):** biri düzenlenince ötekinin `page_version`'ı artmıyor, ekrandaki resmi eski kalabilir.
 - **Add Image / Add Text geri alınınca** eklenen nesne dosyada kalır (yapıştırmada düzeltildi, burada değil).
 

@@ -911,8 +911,10 @@ impl Shell {
     pub fn undo(&mut self) -> Outcome {
         let (_, open) = self.require_mut()?;
         open.selection.clear();
+        let stays = open.document.undo_keeps_page();
         match open.document.undo().map_err(said)? {
             Some(page) => {
+                let page = if stays { open.page } else { page };
                 open.page = page.min(open.document.page_count().saturating_sub(1));
                 Ok("Undone.".to_owned())
             }
@@ -924,8 +926,10 @@ impl Shell {
     pub fn redo(&mut self) -> Outcome {
         let (_, open) = self.require_mut()?;
         open.selection.clear();
+        let stays = open.document.redo_keeps_page();
         match open.document.redo().map_err(said)? {
             Some(page) => {
+                let page = if stays { open.page } else { page };
                 open.page = page.min(open.document.page_count().saturating_sub(1));
                 Ok("Redone.".to_owned())
             }

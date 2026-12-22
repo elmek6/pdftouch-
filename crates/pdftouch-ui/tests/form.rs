@@ -4,7 +4,8 @@
 
 use std::path::PathBuf;
 
-use pdftouch_ui::shell::{Mode, Shell};
+use pdftouch_core::pagerange::InfoField;
+use pdftouch_ui::shell::{Mode, Prop, Shell, Value};
 
 /// A one-page form: `name` (text, max 8 characters, required), `zuzug` (a check box of two
 /// widgets "nein" and "ja", default "nein") and `city` (text).
@@ -20,6 +21,11 @@ fn form_pdf() -> Vec<u8> {
         "<< /Type /Annot /Subtype /Widget /FT /Tx /T (city) /Rect [50 500 200 520] /P 3 0 R >>",
         "<< /Length 5 >>\nstream\n0 0 m\nendstream",
     ];
+    pdf_of(&objects)
+}
+
+/// The bytes of a file of these objects, the first one the catalog.
+fn pdf_of(objects: &[&str]) -> Vec<u8> {
     let mut out = b"%PDF-1.7\n".to_vec();
     let mut offsets = Vec::new();
     for (index, body) in objects.iter().enumerate() {
@@ -41,12 +47,31 @@ fn form_pdf() -> Vec<u8> {
     out
 }
 
+/// Two pages: `first` on page 1, `second` on page 2 and `both`, shown on each of them.
+fn two_page_form() -> Vec<u8> {
+    pdf_of(&[
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 6 0 R 7 0 R] >> >>",
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [5 0 R 8 0 R] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [6 0 R 9 0 R] >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (first) /Rect [50 700 200 720] /P 3 0 R >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (second) /Rect [50 700 200 720] /P 4 0 R >>",
+        "<< /FT /Tx /T (both) /Kids [8 0 R 9 0 R] >>",
+        "<< /Type /Annot /Subtype /Widget /Parent 7 0 R /Rect [50 500 200 520] /P 3 0 R >>",
+        "<< /Type /Annot /Subtype /Widget /Parent 7 0 R /Rect [50 500 200 520] /P 4 0 R >>",
+    ])
+}
+
 /// A shell with the form open in View mode, from a file in the scratch folder of the test.
 fn opened(name: &str) -> (Shell, PathBuf) {
+    opened_with(name, form_pdf())
+}
+
+fn opened_with(name: &str, data: Vec<u8>) -> (Shell, PathBuf) {
     let folder = std::env::temp_dir().join("pdftouch-form-tests");
     std::fs::create_dir_all(&folder).expect("folder");
     let path = folder.join(format!("{name}.pdf"));
-    std::fs::write(&path, form_pdf()).expect("written");
+    std::fs::write(&path, data).expect("written");
     let mut shell = Shell::new();
     shell.open_with_password(&path, "").expect("opens");
     shell.set_mode(Mode::View);
@@ -147,4 +172,57 @@ fn reset_form_gives_the_first_values_back_as_one_step() {
     let _ = shell.undo();
     assert_eq!(value(&shell, "city"), "Köln");
     assert_eq!(value(&shell, "zuzug"), "ja");
+}
+
+fn page(shell: &Shell) -> usize {
+    shell.current().expect("open").page
+}
+
+/// Fill the text box at this height of the page shown.
+fn type_at(shell: &mut Shell, y: f64, text: &str) {
+    assert!(shell.form_click(100.0, y));
+    shell.form_type(text.to_owned());
+    shell.form_commit();
+}
+
+#[test]
+fn undo_and_redo_of_a_fill_show_the_page_of_the_field() {
+    let (mut shell, _path) = opened_with("undo-page", two_page_form());
+    shell.go_page(1);
+    type_at(&mut shell, 710.0, "Ada");
+    shell.go_page(0);
+    let _ = shell.undo();
+    assert_eq!((page(&shell), value(&shell, "second")), (1, String::new()));
+    shell.go_page(0);
+    let _ = shell.redo();
+    assert_eq!((page(&shell), value(&shell, "second").as_str()), (1, "Ada"));
+    // a field that is on both pages: the page it was filled in on
+    type_at(&mut shell, 510.0, "Berlin");
+    shell.go_page(0);
+    let _ = shell.undo();
+    assert_eq!(page(&shell), 1);
+}
+
+#[test]
+fn undo_of_a_form_reset_or_of_document_information_stays_on_the_page() {
+    let (mut shell, _path) = opened_with("undo-stays", two_page_form());
+    type_at(&mut shell, 710.0, "Ada");
+    shell.reset_form().expect("reset");
+    shell.go_page(1);
+    let _ = shell.undo();
+    assert_eq!((page(&shell), value(&shell, "first").as_str()), (1, "Ada"));
+    let _ = shell.redo();
+    assert_eq!((page(&shell), value(&shell, "first").as_str()), (1, ""));
+
+    shell.set_mode(Mode::Edit);
+    shell
+        .set_property(
+            Prop::Info(InfoField::Title),
+            Value::Text("Title".to_owned()),
+        )
+        .expect("set");
+    let _ = shell.undo();
+    assert_eq!(page(&shell), 1);
+    let _ = shell.redo();
+    assert_eq!(page(&shell), 1);
 }

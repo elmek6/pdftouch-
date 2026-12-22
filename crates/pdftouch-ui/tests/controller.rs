@@ -151,15 +151,15 @@ fn a_stored_window_is_cut_to_the_screen_it_opens_on() {
         maximized: false,
     };
     assert_eq!(small.fit_into((1920.0, 1040.0)), small);
-    // the first window (nothing stored) is Python's size and is cut the same way: on a 1920 x
-    // 1027 work area at 150 % it is 1280 x 685 points, not 1280 x 860 hanging off the screen
+    // the first window (nothing stored) is cut the same way: on a 1920 x 1027 work area at
+    // 150 % it is 685 points high, not 800 hanging off the screen
     let first = WindowState::FIRST.fit_into((1280.0, 684.67));
-    assert_eq!((first.width, first.height), (1280.0, 684.67));
+    assert_eq!((first.width, first.height), (1100.0, 684.67));
     assert!(!first.maximized);
 }
 
 #[test]
-fn the_window_size_is_kept_and_a_maximized_window_keeps_the_old_size() {
+fn the_window_size_and_the_maximized_state_are_kept() {
     let mut ctl = controller();
     ctl.keep_window((900.0, 600.0), false);
     let window = ctl.shell.store().window().expect("it was written");
@@ -167,12 +167,16 @@ fn the_window_size_is_kept_and_a_maximized_window_keeps_the_old_size() {
         (window.width, window.height, window.maximized),
         (900.0, 600.0, false)
     );
-    ctl.keep_window((1920.0, 1080.0), true);
+    ctl.keep_window((800.0, 500.0), true);
     let window = ctl.shell.store().window().expect("it was written");
     assert_eq!(
         (window.width, window.height, window.maximized),
-        (900.0, 600.0, true)
+        (800.0, 500.0, true)
     );
+    // smaller than what is believed on reading is kept as the smallest
+    ctl.keep_window((100.0, 100.0), false);
+    let window = ctl.shell.store().window().expect("it can be read back");
+    assert_eq!((window.width, window.height), WindowState::MIN);
 }
 
 #[test]

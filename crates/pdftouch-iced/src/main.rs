@@ -36,7 +36,7 @@ use pdftouch_ui::gesture::{Cursor, Gesture, PageFrame, PageInput, Pointer};
 use pdftouch_ui::keymap::{self, Pressed};
 use pdftouch_ui::marks::{self, Mark, MarkKind};
 use pdftouch_ui::menu::Submenu;
-use pdftouch_ui::store::Store;
+use pdftouch_ui::store::{Store, WindowState};
 use pdftouch_ui::theme::ThemeKind;
 use pdftouch_ui::view::{self, Fit, Modifiers};
 
@@ -119,9 +119,15 @@ enum Message {
     Tick,
     /// Something was done in a dialog.
     Dialog(DialogMessage),
-    /// Live mode: the pipe queued an event.
     /// A file was dragged onto the window.
     Dropped(PathBuf),
+    /// The files of one drop have all arrived.
+    DropEnd,
+    /// The window has this size, and is maximized or not.
+    Sized(Size, bool),
+    /// The size of the monitor the window opened on.
+    Screen(Option<Size>),
+    /// Live mode: the pipe queued an event.
     LiveWake,
     /// The window's close button (or `taskkill`, `WM_CLOSE`): ask about unsaved work, then end.
     CloseRequested,
@@ -159,6 +165,11 @@ struct App {
     icons: Icons,
     /// The window's size.
     window: Size,
+    /// The size it last had while neither maximized nor full screen: kept for the next run.
+    normal: Size,
+    maximized: bool,
+    /// Files of a drop, waiting for the rest of them.
+    dropped: Vec<PathBuf>,
     /// The page strip: layout, pictures.
     pages: Pages,
     panels: Panels,
@@ -191,8 +202,8 @@ struct App {
     bridge: live::Bridge,
 }
 
-/// The first size of the window.
-const WINDOW: Size = Size::new(1100.0, 800.0);
+/// How long the files of one drop, which arrive one event each, are waited for.
+const DROP_WAIT: Duration = Duration::from_millis(50);
 
 /// The program's typeface: the one the Slint window used (and Windows' own), not iced's default.
 pub const FONT: iced::Font = iced::Font::with_name("Segoe UI");
@@ -211,8 +222,8 @@ fn last_cursor() -> (f32, f32) {
 }
 
 impl App {
-    fn new(files: Vec<PathBuf>) -> (Self, Task<Message>) {
-        let mut ctl = Controller::new(Store::open());
+    fn new(files: Vec<PathBuf>, store: Store) -> (Self, Task<Message>) {
+        let mut ctl = Controller::new(store);
         ctl.open_files(files);
         Self::with(ctl)
     }
@@ -220,14 +231,19 @@ impl App {
     /// The window over a controller that is set up already.
     fn with(mut ctl: Controller) -> (Self, Task<Message>) {
         let snapshot = Snapshot::take(&mut ctl, false);
+        let saved = saved_window(ctl.shell.store());
+        let size = Size::new(saved.width, saved.height);
         let mut app = Self {
             ctl,
             menu: MenuState::default(),
             snapshot,
             icons: Icons::default(),
-            window: WINDOW,
-            pages: Pages::new(WINDOW),
-            panels: Panels::new(WINDOW.height),
+            window: size,
+            normal: size,
+            maximized: saved.maximized,
+            dropped: Vec::new(),
+            pages: Pages::new(size),
+            panels: Panels::new(size.height),
             pointer: Pointer::new(),
             modifiers: Modifiers::default(),
             cursor: None,
@@ -247,7 +263,14 @@ impl App {
         let scale = iced::window::latest()
             .and_then(iced::window::scale_factor)
             .map(Message::Rescaled);
-        let task = Task::batch([app.sync(), scale]);
+        // the size the window really got (maximized: not the one asked for), and the screen
+        let size = iced::window::latest()
+            .and_then(iced::window::size)
+            .map(Message::Resized);
+        let screen = iced::window::latest()
+            .and_then(iced::window::monitor_size)
+            .map(Message::Screen);
+        let task = Task::batch([app.sync(), scale, screen, size]);
         (app, task)
     }
 
@@ -288,7 +311,7 @@ impl App {
             match effect {
                 Effect::Fit(fit) => self.fit = Some(fit),
                 Effect::CancelPointer => self.pointer.cancel(),
-                Effect::CloseWindow => tasks.push(iced::exit()),
+                Effect::CloseWindow => tasks.push(self.leave()),
                 Effect::ToggleFullScreen => {
                     self.full_screen = !self.full_screen;
                     let mode = if self.full_screen {
@@ -304,6 +327,36 @@ impl App {
             }
         }
         tasks
+    }
+
+    /// Every way the program ends itself: the window is remembered first.
+    fn leave(&mut self) -> Task<Message> {
+        let size = (self.normal.width, self.normal.height);
+        self.ctl.keep_window(size, self.maximized);
+        iced::exit()
+    }
+
+    /// A window remembered from a larger screen is cut to this one.
+    fn fit_screen(&mut self, screen: Size) -> Task<Message> {
+        let normal = WindowState {
+            width: self.normal.width,
+            height: self.normal.height,
+            maximized: self.maximized,
+        };
+        let fitted = normal.fit_into((screen.width, screen.height));
+        if fitted == normal {
+            return Task::none();
+        }
+        self.normal = Size::new(fitted.width, fitted.height);
+        let (size, maximized) = (self.normal, self.maximized);
+        iced::window::latest().and_then(move |id| {
+            let resize = iced::window::resize(id, size);
+            if maximized {
+                resize.chain(iced::window::maximize(id, true))
+            } else {
+                resize
+            }
+        })
     }
 
     /// A Fit command waits for the size of the page area.
@@ -627,6 +680,7 @@ impl App {
                 let factor = f64::from(factor);
                 if factor.is_finite() && factor > 0.0 && factor != self.pages.scale {
                     self.pages.scale = factor.clamp(0.5, 4.0);
+                    self.panels.set_density(self.pages.scale);
                     return self.sync();
                 }
             }
@@ -668,7 +722,24 @@ impl App {
             }
             Message::Resized(size) => {
                 self.window = size;
-                return self.sync();
+                let ask = iced::window::latest()
+                    .and_then(iced::window::is_maximized)
+                    .map(move |maximized| Message::Sized(size, maximized));
+                return Task::batch([self.sync(), ask]);
+            }
+            Message::Sized(size, maximized) => {
+                // a minimized window reports no size; a full screen one is not the user's
+                if size.width >= 1.0 && size.height >= 1.0 && !self.full_screen {
+                    self.maximized = maximized;
+                    if !maximized {
+                        self.normal = size;
+                    }
+                }
+            }
+            Message::Screen(screen) => {
+                if let Some(screen) = screen {
+                    return self.fit_screen(screen);
+                }
             }
             Message::Modifiers(keys) => {
                 self.modifiers = Modifiers {
@@ -846,11 +917,20 @@ impl App {
                 if self.ctl.close_requested() {
                     return self.sync(); // the Unsaved question is shown; its answer ends it
                 }
-                return iced::exit();
+                return self.leave();
             }
             Message::Dropped(path) => {
-                // files dragged onto the window open like File > Open (one event per file)
-                self.ctl.open_files(vec![path]);
+                // one event per file: wait a moment so that they are taken together
+                self.dropped.push(path);
+                if self.dropped.len() == 1 {
+                    return Task::perform(async { std::thread::sleep(DROP_WAIT) }, |()| {
+                        Message::DropEnd
+                    });
+                }
+            }
+            Message::DropEnd => {
+                let files = std::mem::take(&mut self.dropped);
+                self.ctl.drop_files(files);
                 return self.sync();
             }
             Message::LiveWake => {
@@ -1107,22 +1187,35 @@ fn pressed(key: keyboard::Key<&str>, modifiers: keyboard::Modifiers) -> Option<P
     })
 }
 
+/// The window as it was last closed, or the first one.
+fn saved_window(store: &Store) -> WindowState {
+    store.window().unwrap_or(WindowState::FIRST)
+}
+
+/// How the window is opened.
+fn window_settings(saved: WindowState) -> iced::window::Settings {
+    iced::window::Settings {
+        size: Size::new(saved.width, saved.height),
+        maximized: saved.maximized,
+        icon: appicon::window_icon(),
+        // closing is the program's own decision (unsaved work), see Message::CloseRequested
+        exit_on_close_request: false,
+        ..iced::window::Settings::default()
+    }
+}
+
 fn main() -> iced::Result {
     pdftouch_ui::filedialog::install(&filedialog::Native);
     // a path on the command line opens that file
     let files: Vec<PathBuf> = std::env::args_os().skip(1).map(Into::into).collect();
-    let result = iced::application(move || App::new(files.clone()), App::update, App::view)
+    let saved = saved_window(&Store::open());
+    let start = move || App::new(files.clone(), Store::open());
+    let result = iced::application(start, App::update, App::view)
         .title(App::title)
         .theme(App::theme)
         .subscription(App::subscription)
         .default_font(FONT)
-        .window(iced::window::Settings {
-            size: WINDOW,
-            icon: appicon::window_icon(),
-            // closing is the program's own decision (unsaved work), see Message::CloseRequested
-            exit_on_close_request: false,
-            ..iced::window::Settings::default()
-        })
+        .window(window_settings(saved))
         .run();
     // the window is gone: end the process now, whatever thread (the live pipe's listener
     // waiting for a bridge, a file dialog) is still about, so no windowless process stays

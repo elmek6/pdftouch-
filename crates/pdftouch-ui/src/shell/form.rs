@@ -425,7 +425,13 @@ impl Shell {
         }
         let count = values.len();
         match open.document.fill_form(&values) {
-            Ok(_) => Ok(format!("Reset {count} form field(s).")),
+            Ok(changed) => {
+                // the fields are all over the document: undo stays where the user is
+                if changed {
+                    open.document.set_last_step_page(None);
+                }
+                Ok(format!("Reset {count} form field(s)."))
+            }
             Err(error) => Err(super::said(error)),
         }
     }
@@ -435,8 +441,19 @@ impl Shell {
         let Some(open) = self.current_mut() else {
             return Err("No document is open.".to_owned());
         };
+        // a field may be repeated on several pages: undo shows the one being looked at
+        let page = open.page;
+        let here = open
+            .fields()
+            .iter()
+            .any(|field| field.name == name && field.widgets.iter().any(|w| w.page == Some(page)));
         match open.document.fill_form(&[(name.to_owned(), value)]) {
-            Ok(_) => Ok(format!("{name} filled in.")),
+            Ok(changed) => {
+                if changed && here {
+                    open.document.set_last_step_page(Some(page));
+                }
+                Ok(format!("{name} filled in."))
+            }
             Err(error) => Err(super::said(error)),
         }
     }

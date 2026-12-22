@@ -69,6 +69,21 @@ impl Panels {
         self.props.editing.is_some()
     }
 
+    /// The screen's scale: thumbnails are drawn with that many pixels to each of theirs.
+    pub fn set_density(&mut self, density: f64) {
+        self.strip.set_density(density);
+    }
+
+    /// The size a thumbnail is shown at and its picture's pixels, for the window tests.
+    #[cfg(test)]
+    pub fn thumb(&self, page: usize) -> Option<((usize, usize), (u32, u32))> {
+        let thumb = self.strip.get(page)?;
+        match &thumb.image {
+            image::Handle::Rgba { width, height, .. } => Some((thumb.size, (*width, *height))),
+            _ => None,
+        }
+    }
+
     /// The thumbnail view's height, as far as the window says.
     pub fn set_height(&mut self, height: f32) {
         self.height = height.max(1.0);

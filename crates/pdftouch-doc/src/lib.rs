@@ -124,6 +124,8 @@ struct Step {
     after: Snapshot,
     /// The resources the step's pastes put on its page (none for a whole-file step).
     pasted: Vec<Pasted>,
+    /// Undo and redo of this step leave the shown page alone (it belongs to no page).
+    stays: bool,
     note: Note,
 }
 
@@ -445,6 +447,7 @@ impl<V: Viewer> Document<V> {
             before,
             after,
             pasted,
+            stays: false,
             note,
         });
         self.redo.clear();
@@ -617,23 +620,30 @@ impl<V: Viewer> Document<V> {
                 .all(|step| step.before.only_page() == Some(*page))
         });
         let note = Note::new(self.author, format!("batch: {} steps", steps.len()));
+        // the pages to show come from the steps that have one
+        let stays = steps.iter().all(|step| step.stays);
+        let shown = |step: &&Step| !step.stays;
+        let undo_page = steps.iter().find(shown).unwrap_or(first).before.page();
+        let redo_page = steps.iter().rev().find(shown).unwrap_or(last).after.page();
         let merged = match one_page {
             Some(_) => Step {
                 before: first.before.clone(),
                 after: last.after.clone(),
                 pasted: steps.iter().flat_map(|step| step.pasted.clone()).collect(),
+                stays,
                 note,
             },
             None => Step {
                 before: Snapshot::File {
-                    page: first.before.page(),
+                    page: undo_page,
                     data: trial.data,
                 },
                 after: Snapshot::File {
-                    page: last.after.page(),
+                    page: redo_page,
                     data: self.to_bytes()?,
                 },
                 pasted: Vec::new(),
+                stays,
                 note,
             },
         };
@@ -643,6 +653,33 @@ impl<V: Viewer> Document<V> {
             self.changed(None)?;
         }
         Ok(true)
+    }
+
+    /// Say which page undo and redo of the newest step show; `None` for a change that
+    /// belongs to no page, so that the page being looked at stays.
+    pub fn set_last_step_page(&mut self, shown: Option<usize>) {
+        let Some(step) = self.undo.last_mut() else {
+            return;
+        };
+        step.stays = shown.is_none();
+        if let Some(shown) = shown {
+            // only a whole-file step: a page step's number says which page it restores
+            for snapshot in [&mut step.before, &mut step.after] {
+                if let Snapshot::File { page, .. } = snapshot {
+                    *page = shown;
+                }
+            }
+        }
+    }
+
+    /// Whether the next undo leaves the shown page alone.
+    pub fn undo_keeps_page(&self) -> bool {
+        self.undo.last().is_some_and(|step| step.stays)
+    }
+
+    /// Whether the next redo leaves the shown page alone.
+    pub fn redo_keeps_page(&self) -> bool {
+        self.redo.last().is_some_and(|step| step.stays)
     }
 
     /// Undo the last change and say which page to show.
@@ -770,6 +807,7 @@ impl<V: Viewer> Document<V> {
             before,
             after,
             pasted: Vec::new(),
+            stays: false,
             note,
         });
         self.redo.clear();
@@ -900,7 +938,11 @@ impl<V: Viewer> Document<V> {
             file.set_info(&chosen)?;
             Ok(0)
         })?;
-        Ok(self.version != before)
+        let changed = self.version != before;
+        if changed {
+            self.set_last_step_page(None);
+        }
+        Ok(changed)
     }
 
     /// Every form field of the document (empty without a form).
@@ -908,7 +950,8 @@ impl<V: Viewer> Document<V> {
         self.file.form_fields()
     }
 
-    /// Fill in form fields by name, as one undo step; all or none.
+    /// Fill in form fields by name, as one undo step; all or none. Undo and redo show the
+    /// page of the first of these fields.
     pub fn fill_form(&mut self, values: &[(String, pdftouch_pdf::FormValue)]) -> Result<bool> {
         let chosen = values.to_vec();
         let before = self.version;
@@ -916,7 +959,16 @@ impl<V: Viewer> Document<V> {
             file.fill_form(&chosen)?;
             Ok(0)
         })?;
-        Ok(self.version != before)
+        let changed = self.version != before;
+        if changed {
+            let fields = self.form_fields();
+            let page = values.iter().find_map(|(name, _)| {
+                let field = fields.iter().find(|field| field.name == *name)?;
+                field.widgets.iter().find_map(|widget| widget.page)
+            });
+            self.set_last_step_page(page);
+        }
+        Ok(changed)
     }
 
     /// Write the given pages to a new file. The open document is not changed.
