@@ -62,6 +62,8 @@ pub struct Facts<'a> {
     pub minimized: bool,
     /// The text box that has the keyboard.
     pub focused: Option<FocusedField>,
+    /// What that box holds.
+    pub held: &'a str,
     /// The page under a window point (pixels), with the point in that page's view pixels;
     /// `Some(page)` answers for that page wherever the point is (the end of a drag).
     pub locate: &'a dyn Fn(f64, f64, Option<usize>) -> Option<(usize, view::Point)>,
@@ -352,7 +354,24 @@ pub fn window_work(ctl: &mut Controller, call: &WindowCall, facts: &Facts) -> Wo
         WindowCall::TypeText(args) => gate(ctl)
             .and_then(|()| pdftouch_ui::live::check_text(&args.text))
             .map(|()| match facts.focused {
-                Some(FocusedField::FindBox) => typed_into_find(&ctl.find_text, &args.text),
+                Some(FocusedField::FindBox) => typed_into_box(
+                    facts.held,
+                    &args.text,
+                    Message::FindText,
+                    &Message::FindSubmit,
+                ),
+                Some(FocusedField::PageBox) => typed_into_box(
+                    facts.held,
+                    &args.text,
+                    Message::PageBox,
+                    &Message::PageSubmit,
+                ),
+                Some(FocusedField::PropertyEdit) => typed_into_box(
+                    facts.held,
+                    &args.text,
+                    Message::PropText,
+                    &Message::PropFinished,
+                ),
                 _ => typed(&args.text),
             }),
     };
@@ -412,17 +431,23 @@ fn typed(text: &str) -> Vec<Message> {
     out
 }
 
-/// Text typed into the find box goes to the end of what it holds; Enter (a new line) searches.
-fn typed_into_find(held: &str, text: &str) -> Vec<Message> {
+/// Text typed into a box of the window (find, page, property) goes to the end of what it holds;
+/// a new line is the box's Enter.
+fn typed_into_box(
+    held: &str,
+    text: &str,
+    change: fn(String) -> Message,
+    enter: &Message,
+) -> Vec<Message> {
     let mut held = held.to_owned();
     let mut out = Vec::new();
     for (at, line) in text.split('\n').enumerate() {
         if at > 0 {
-            out.push(Message::FindSubmit);
+            out.push(enter.clone());
         }
         if !line.is_empty() {
             held.push_str(line);
-            out.push(Message::FindText(held.clone()));
+            out.push(change(held.clone()));
         }
     }
     out
@@ -693,6 +718,7 @@ mod tests {
         let window = Facts {
             minimized: false,
             focused: None,
+            held: "",
             locate: &nowhere,
         };
         let hidden = Facts {

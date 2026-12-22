@@ -155,6 +155,33 @@ fn the_assistant_sees_and_uses_the_window() {
     let typed = ai.ask("type_text", r#"{"text":"lo"}"#);
     assert!(!is_error(&typed), "{typed}");
     assert_eq!(ai.window.app.ctl.find_text, "Hello");
+
+    // the page box: digits go to the end, a new line goes to that page
+    ai.window.with(|ctl| {
+        let _ = ctl.shell.new_sized(595.0, 842.0);
+    });
+    ai.window.send(Message::Perform(Action::GoToPage));
+    let held = ai.window.app.snapshot.page_box.clone();
+    let typed = ai.ask("type_text", r#"{"text":"9"}"#);
+    assert!(!is_error(&typed), "{typed}");
+    assert_eq!(ai.window.app.snapshot.page_box, format!("{held}9"));
+    let entered = ai.ask("type_text", r#"{"text":"\n"}"#);
+    assert!(!is_error(&entered), "{entered}");
+    assert!(!ai.window.app.page_typing);
+
+    // the property panel: the title of the document, typed and entered
+    ai.window.with(|ctl| ctl.shell.set_mode(Mode::Edit));
+    let title = ai
+        .window
+        .app
+        .panels
+        .line_named("Title")
+        .expect("the title row");
+    ai.window.send(Message::PropClicked(title));
+    let typed = ai.ask("type_text", r#"{"text":"Report\n"}"#);
+    assert!(!is_error(&typed), "{typed}");
+    assert!(!ai.window.app.panels.editing());
+    assert!(ai.window.app.panels.value_of("Title") == Some("Report"));
     let long = format!(r#"{{"text":"{}"}}"#, "a".repeat(1001));
     let refused = ai.ask("type_text", &long);
     assert!(refused.contains("invalid_argument"), "{refused}");

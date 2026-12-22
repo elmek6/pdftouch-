@@ -178,6 +178,19 @@ impl Panels {
 
     // ------------------------------------------------------------------ properties
 
+    /// The line of the property `label`, for the window tests.
+    #[cfg(test)]
+    pub fn line_named(&self, label: &str) -> Option<usize> {
+        self.lines.iter().position(|line| line.label == label)
+    }
+
+    /// What the line of `label` shows, for the window tests.
+    #[cfg(test)]
+    pub fn value_of(&self, label: &str) -> Option<&str> {
+        let line = self.lines.iter().find(|line| line.label == label)?;
+        Some(&line.shown)
+    }
+
     /// Write the property list again from what the controller says now.
     pub fn properties(&mut self, ctl: &mut Controller) {
         let on = ctl.show_props && ctl.shell.current().is_some() && ctl.shell.mode() == Mode::Edit;

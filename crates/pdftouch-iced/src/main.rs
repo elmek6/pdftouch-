@@ -532,9 +532,17 @@ impl App {
         let locate = |x: f64, y: f64, only: Option<usize>| {
             pages.locate(x - f64::from(left), y - f64::from(top), only)
         };
+        // what the focused box holds: typed text goes to its end
+        let held = match focused {
+            Some(pdftouch_mcp::FocusedField::FindBox) => self.ctl.find_text.clone(),
+            Some(pdftouch_mcp::FocusedField::PageBox) => self.snapshot.page_box.clone(),
+            Some(pdftouch_mcp::FocusedField::PropertyEdit) => self.panels.edit_text.clone(),
+            _ => String::new(),
+        };
         let facts = live::Facts {
             minimized,
             focused,
+            held: &held,
             locate: &locate,
         };
         match live::window_work(&mut self.ctl, &request.call, &facts) {
