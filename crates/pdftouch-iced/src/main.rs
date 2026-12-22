@@ -27,6 +27,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use iced::widget::text_editor;
 use iced::widget::{column, container, row, scrollable, stack};
 use iced::{Element, Length, Size, Subscription, Task, Theme, event, keyboard, mouse, widget};
 use pdftouch_ui::action::{Action, Key};
@@ -149,6 +150,10 @@ enum Message {
     Rescaled(f32),
     /// Something was typed in the form field being filled in.
     FormType(String),
+    /// Something was done in the form field of several lines being filled in.
+    FormEdit(text_editor::Action),
+    /// Space: fills the check box or radio button that has the keyboard.
+    FormToggle,
     /// Enter in the form field being filled in.
     FormSubmit,
     /// A choice of the form list being filled in.
@@ -190,6 +195,8 @@ struct App {
     field: Option<FieldBox>,
     /// Which field the text box was last opened for (to give it the keyboard once).
     field_open: Option<(String, usize)>,
+    /// The text of a form field of several lines while it is open.
+    field_lines: Option<text_editor::Content>,
     /// The page box is being typed in.
     page_typing: bool,
     /// A Tick is on its way.
@@ -253,6 +260,7 @@ impl App {
             other_marks: HashMap::new(),
             field: None,
             field_open: None,
+            field_lines: None,
             page_typing: false,
             tick_waiting: false,
             full_screen: false,
@@ -399,8 +407,14 @@ impl App {
             .ctl
             .shell
             .form_edit()
+            .filter(|edit| !edit.is_button())
             .map(|edit| (edit.name.clone(), edit.page));
         if open_now != self.field_open {
+            self.field_lines = self
+                .field
+                .as_ref()
+                .filter(|field| field.multiline)
+                .map(|field| lines_of(&field.draft));
             if open_now.is_some() && self.field.as_ref().is_some_and(|field| !field.choice) {
                 tasks.push(widget::operation::focus(pages::FIELD_ID));
             }
@@ -504,7 +518,8 @@ impl App {
             };
             self.other_marks.insert(page, marks::marks(&overlay, size));
         }
-        let edit = shell.form_edit().cloned();
+        // a check box or radio button is only marked, nothing lies over it
+        let edit = shell.form_edit().filter(|edit| !edit.is_button()).cloned();
         self.field = edit.map(|edit| {
             let matrix = if edit.page == current {
                 Some(current_view)
@@ -525,6 +540,8 @@ impl App {
                     |matrix| view::object_rect(matrix, edit.rect),
                 ),
                 choice: !edit.is_text(),
+                multiline: edit.is_text() && edit.multiline,
+                zoom: zoom as f32,
                 draft: edit.draft.clone(),
                 options: edit.options.clone(),
             }
@@ -647,7 +664,9 @@ impl App {
                     };
                     return self.update(Message::Dialog(cancel));
                 }
-                Message::Key(_) | Message::Arrow(..) | Message::Page(_) => return Task::none(),
+                Message::Key(_) | Message::Arrow(..) | Message::Page(_) | Message::FormToggle => {
+                    return Task::none();
+                }
                 _ => {}
             }
         }
@@ -823,6 +842,28 @@ impl App {
                 if let (Some(field), Some(edit)) = (self.field.as_mut(), self.ctl.shell.form_edit())
                 {
                     field.draft = edit.draft.clone();
+                }
+            }
+            Message::FormEdit(action) => {
+                if let Some(lines) = self.field_lines.as_mut() {
+                    let typed = action.is_edit();
+                    lines.perform(action);
+                    if typed {
+                        let text = lines.text();
+                        self.ctl.shell.form_type(text.clone());
+                        // cut to the most characters the field takes
+                        if let Some(edit) = self.ctl.shell.form_edit()
+                            && edit.draft.chars().count()
+                                < text.replace("\r\n", "\n").chars().count()
+                        {
+                            *lines = lines_of(&edit.draft);
+                        }
+                    }
+                }
+            }
+            Message::FormToggle => {
+                if self.ctl.shell.form_toggle() {
+                    return self.sync();
                 }
             }
             Message::FormSubmit => {
@@ -1038,6 +1079,9 @@ impl App {
             marks: &self.marks,
             others: &self.other_marks,
             field: self.field.as_ref(),
+            lines: self.field_lines.as_ref(),
+            on_edit: Message::FormEdit,
+            on_escape: Message::Escape,
             on_type: Message::FormType,
             on_submit: Message::FormSubmit,
             on_choose: Message::FormChoose,
@@ -1133,6 +1177,13 @@ impl App {
     }
 }
 
+/// The text of a form field of several lines, with the cursor at its end.
+fn lines_of(text: &str) -> text_editor::Content {
+    let mut lines = text_editor::Content::with_text(text);
+    lines.perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
+    lines
+}
+
 /// The message a key press stands for (real presses and live mode's virtual ones alike).
 fn key_message(key: keyboard::Key<&str>, modifiers: keyboard::Modifiers) -> Option<Message> {
     use keyboard::key::Named;
@@ -1140,6 +1191,7 @@ fn key_message(key: keyboard::Key<&str>, modifiers: keyboard::Modifiers) -> Opti
     let plain = !modifiers.control() && !modifiers.alt();
     match key.clone() {
         keyboard::Key::Named(Named::Escape) => Some(Message::Escape),
+        keyboard::Key::Named(Named::Space) if plain && !shift => Some(Message::FormToggle),
         keyboard::Key::Named(Named::ArrowLeft) if plain => Some(Message::Arrow(-1.0, 0.0, shift)),
         keyboard::Key::Named(Named::ArrowRight) if plain => Some(Message::Arrow(1.0, 0.0, shift)),
         keyboard::Key::Named(Named::ArrowUp) if plain => Some(Message::Arrow(0.0, -1.0, shift)),

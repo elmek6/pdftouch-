@@ -1,9 +1,10 @@
 //! View mode's own work on the page: filling in a form and selecting text to copy.
 //!
 //! A fillable form is noticed once per document version (the field list is cached and read
-//! again only after a change). A click on a check box or radio button fills it at once; a
-//! click on a text box or a list opens it for typing or choosing ([`FieldEdit`]), and the
-//! answer is written when it is committed (Enter, Tab, a click elsewhere). Every write goes
+//! again only after a change). A click on a check box or radio button fills it at once and
+//! leaves it with the keyboard (Space fills it again); a click on a text box or a list opens it
+//! for typing or choosing ([`FieldEdit`]), and the answer is written when it is committed
+//! (Enter, or Ctrl+Enter in a box of several lines, Tab, a click elsewhere). Every write goes
 //! through `Document::fill_form`, so it is one undo step.
 //!
 //! Text selection reads the page's characters from PDFium (cached per page and version) and
@@ -21,11 +22,14 @@ pub(super) struct FormCache {
     fields: Vec<FormField>,
 }
 
-/// A text box or list open for typing or choosing.
+/// The field that has the keyboard: a text box or list open for typing or choosing, or a check
+/// box or radio button that Space fills.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FieldEdit {
     /// The field's index in the document's field list.
     pub field: usize,
+    /// Which of its boxes.
+    pub widget: usize,
     /// Its name.
     pub name: String,
     /// What it is.
@@ -49,6 +53,20 @@ impl FieldEdit {
     pub fn is_text(&self) -> bool {
         self.kind == FormFieldKind::Text
     }
+
+    /// Whether it is a check box or radio button: nothing is typed or chosen in it.
+    pub fn is_button(&self) -> bool {
+        is_button(self.kind)
+    }
+}
+
+fn is_button(kind: FormFieldKind) -> bool {
+    matches!(kind, FormFieldKind::CheckBox | FormFieldKind::RadioButton)
+}
+
+/// Line ends as `\n` alone; a file may hold `\r` or `\r\n`.
+fn plain_lines(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
 /// A widget to paint: where it is, and how.
@@ -236,18 +254,20 @@ impl Shell {
         let already = self
             .current()
             .and_then(|open| open.editing.as_ref())
-            .is_some_and(|edit| edit.field == index);
+            .is_some_and(|edit| edit.field == index && !edit.is_button());
         if already {
             return true;
         }
         self.form_commit();
-        self.open_field(index, Some(at));
+        self.open_field(index, at);
+        // a button is filled by the click itself
+        self.form_toggle();
         true
     }
 
-    /// Fill a button at once, or open a text box or list for typing. `widget` is the box
-    /// clicked; `None` (Tab) takes the field's first box.
-    fn open_field(&mut self, index: usize, widget: Option<usize>) {
+    /// Give one box of a field the keyboard: a text box or list opens for typing, a button
+    /// waits for Space ([`Self::form_toggle`]).
+    fn open_field(&mut self, index: usize, at: usize) {
         let Some(open) = self.current_mut() else {
             return;
         };
@@ -259,60 +279,76 @@ impl Shell {
             self.say(format!("{} is read-only.", field.name));
             return;
         }
-        let chosen = widget.and_then(|at| field.widgets.get(at)).or_else(|| {
-            field
-                .widgets
-                .iter()
-                .find(|w| w.page.is_some() && w.rect.is_some())
-        });
-        match field.kind {
-            FormFieldKind::CheckBox | FormFieldKind::RadioButton => {
-                let state = chosen.and_then(|widget| widget.on_state.clone());
-                let value = match (field.kind, state) {
-                    // a radio button stays on when clicked again
-                    (FormFieldKind::RadioButton, Some(state)) => FormValue::Text(state),
-                    (_, Some(state)) if field.value == state => FormValue::Text(String::new()),
-                    (_, Some(state)) => FormValue::Text(state),
-                    (_, None) => FormValue::Checked(field.value.is_empty()),
-                };
-                let outcome = self.fill(&field.name, value);
-                self.report(outcome);
-            }
-            FormFieldKind::Text | FormFieldKind::ComboBox | FormFieldKind::ListBox => {
-                let (Some(page), Some(rect)) =
-                    (chosen.and_then(|w| w.page), chosen.and_then(|w| w.rect))
-                else {
-                    return;
-                };
-                if page != current_page {
-                    self.go_page(page);
-                }
-                if let Some(open) = self.current_mut() {
-                    open.editing = Some(FieldEdit {
-                        field: index,
-                        name: field.name.clone(),
-                        kind: field.kind,
-                        page,
-                        rect,
-                        draft: field.value.clone(),
-                        options: field.options.clone(),
-                        max_len: field.max_len,
-                        multiline: field.multiline,
-                    });
-                }
-                self.say(format!("Filling in {}.", field.name));
-            }
-            FormFieldKind::PushButton | FormFieldKind::Signature => {}
+        if !fillable_kind(field.kind) {
+            return;
         }
+        let Some((page, rect)) = field.widgets.get(at).and_then(|w| w.page.zip(w.rect)) else {
+            return;
+        };
+        if page != current_page {
+            self.go_page(page);
+        }
+        if let Some(open) = self.current_mut() {
+            open.editing = Some(FieldEdit {
+                field: index,
+                widget: at,
+                name: field.name.clone(),
+                kind: field.kind,
+                page,
+                rect,
+                draft: plain_lines(&field.value),
+                options: field.options.clone(),
+                max_len: field.max_len,
+                multiline: field.multiline,
+            });
+        }
+        self.say(if is_button(field.kind) {
+            format!("{}: Space ticks it.", field.name)
+        } else if field.multiline {
+            format!("Filling in {}: Ctrl+Enter or Tab writes it.", field.name)
+        } else {
+            format!("Filling in {}.", field.name)
+        });
     }
 
-    /// The text box or list open for typing, if any.
+    /// Space (or a click): fill the check box or radio button that has the keyboard, which it
+    /// keeps. Returns whether there is one.
+    pub fn form_toggle(&mut self) -> bool {
+        let Some(open) = self.current_mut() else {
+            return false;
+        };
+        let Some((index, at)) = open
+            .editing
+            .as_ref()
+            .filter(|edit| edit.is_button())
+            .map(|edit| (edit.field, edit.widget))
+        else {
+            return false;
+        };
+        let Some(field) = open.fields().get(index).cloned() else {
+            return false;
+        };
+        let state = field.widgets.get(at).and_then(|w| w.on_state.clone());
+        let value = match (field.kind, state) {
+            // a radio button stays on when clicked again
+            (FormFieldKind::RadioButton, Some(state)) => FormValue::Text(state),
+            (_, Some(state)) if field.value == state => FormValue::Text(String::new()),
+            (_, Some(state)) => FormValue::Text(state),
+            (_, None) => FormValue::Checked(field.value.is_empty()),
+        };
+        let outcome = self.fill(&field.name, value);
+        self.report(outcome);
+        true
+    }
+
+    /// The field that has the keyboard, if any.
     pub fn form_edit(&self) -> Option<&FieldEdit> {
         self.current().and_then(|open| open.editing.as_ref())
     }
 
-    /// What is typed into the open text box (cut to its most characters).
+    /// What is typed into the open text box (cut to its most characters; line ends as `\n`).
     pub fn form_type(&mut self, text: String) {
+        let text = plain_lines(&text);
         if let Some(edit) = self.current_mut().and_then(|open| open.editing.as_mut()) {
             edit.draft = match edit.max_len {
                 Some(max) => text.chars().take(max).collect(),
@@ -335,9 +371,16 @@ impl Shell {
         let Some(edit) = self.current_mut().and_then(|open| open.editing.take()) else {
             return;
         };
+        if edit.is_button() {
+            return;
+        }
         let unchanged = self
             .current_mut()
-            .and_then(|open| open.fields().get(edit.field).map(|f| f.value == edit.draft))
+            .and_then(|open| {
+                open.fields()
+                    .get(edit.field)
+                    .map(|f| plain_lines(&f.value) == edit.draft)
+            })
             .unwrap_or(false);
         if unchanged {
             return;
@@ -353,44 +396,47 @@ impl Shell {
             .is_some()
     }
 
-    /// Tab: write the open field and open the next text box or list (Shift+Tab: the one
-    /// before), going round. Buttons are filled by clicking.
+    /// Tab: write the open field and go to the next one (Shift+Tab: the one before), round
+    /// and round. Every box of a check box or radio button is a stop of its own, as each may
+    /// be the answer.
     pub fn form_step(&mut self, back: bool) {
-        let from = self.form_edit().map(|edit| edit.field);
+        let from = self.form_edit().map(|edit| (edit.field, edit.widget));
         self.form_commit();
         let Some(open) = self.current_mut() else {
             return;
         };
-        let wanted: Vec<usize> = open
-            .fields()
-            .iter()
-            .enumerate()
-            .filter(|(_, field)| {
-                !field.read_only
-                    && matches!(
-                        field.kind,
-                        FormFieldKind::Text | FormFieldKind::ComboBox | FormFieldKind::ListBox
-                    )
-                    && field
-                        .widgets
-                        .iter()
-                        .any(|w| w.page.is_some() && w.rect.is_some())
-            })
-            .map(|(index, _)| index)
-            .collect();
-        if wanted.is_empty() {
-            return;
+        let mut stops: Vec<(usize, usize)> = Vec::new();
+        for (index, field) in open.fields().iter().enumerate() {
+            if field.read_only || !fillable_kind(field.kind) {
+                continue;
+            }
+            let shown = field
+                .widgets
+                .iter()
+                .enumerate()
+                .filter(|(_, widget)| widget.page.is_some() && widget.rect.is_some())
+                .map(|(at, _)| (index, at));
+            let most = if is_button(field.kind) { usize::MAX } else { 1 };
+            stops.extend(shown.take(most));
         }
-        let next = match from.and_then(|from| wanted.iter().position(|&i| i == from)) {
-            Some(at) if back => wanted
-                .get(at.checked_sub(1).unwrap_or(wanted.len() - 1))
-                .copied(),
-            Some(at) => wanted.get((at + 1) % wanted.len()).copied(),
-            None if back => wanted.last().copied(),
-            None => wanted.first().copied(),
+        // a text box may be open at another of its boxes than the first
+        let here = from.and_then(|(field, widget)| {
+            stops
+                .iter()
+                .position(|stop| *stop == (field, widget))
+                .or_else(|| stops.iter().position(|stop| stop.0 == field))
+        });
+        let next = match here {
+            Some(at) if back => at
+                .checked_sub(1)
+                .and_then(|at| stops.get(at))
+                .or(stops.last()),
+            Some(at) => stops.get(at + 1).or(stops.first()),
+            None if back => stops.last(),
+            None => stops.first(),
         };
-        if let Some(next) = next {
-            self.open_field(next, None);
+        if let Some((field, widget)) = next.copied() {
+            self.open_field(field, widget);
         }
     }
 

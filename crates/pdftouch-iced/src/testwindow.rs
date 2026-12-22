@@ -2,6 +2,7 @@
 //! would carry out (focus, scrolling, the window's picture) carried out here on iced's software
 //! renderer. No window opens, and neither the screen nor the real mouse is touched.
 
+mod form;
 mod live_mode;
 mod pictures;
 mod window;

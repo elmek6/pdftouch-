@@ -86,6 +86,7 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
 | Taşıdıkça yavaşlama (0.1.32): aynı nesneyi yeniden taşımak içeriği büyütmüyor (3000 nesne, 20 taşıma sonrası bir taşıma: 896 → 29 ms); toplu düzenleme içeriği tek geçişte yazar; uzun `BT…ET` yorumlaması artık karesel değil | 2026-12-22 | `core/tests/editor.rs`, `pdfium/tests/viewer.rs` |
 | Açık kalemler (0.1.33): Add Text / Add Image / OCR geri alınınca font ve görüntü dosyadan çıkar; içerik akışını paylaşan sayfaların hepsinin sürümü artar; yarım yazılmış özellik değeri ve açık seçenek listesi sekme kapanınca öteki belgeye geçmez; MCP `move_object` da nesneyi kırpmadan kurtarır (`transform_out_of_clips` çekirdekte, pencereyle ortak) | 2026-12-22 | `doc/tests/document.rs`, `ui/tests/panelstate.rs`, `mcp/tests/edit.rs`; clippy + bütün testler |
 | MCP okuma (0.1.34): `get_text` çok sütunlu sayfayı sütun sütun okur (`session/columns.rs`; kanıt yoksa eskisi gibi), satır içi resimde `encoded_bytes`, kırpılmış resimde `extract_image` yalnızca görünen kısmı verir; testler `vendor/pdfium.dll`'i yeni cargo klasör düzeninde bulamayıp sessizce atlanıyordu, düzeltildi | 2026-12-22 | `mcp/tests/read.rs`, `Derle.bat --qe --hizli` |
+| Klavyeyle form (0.1.35, kullanıcı isteği): Tab / Shift+Tab onay kutusu ve radyonun her kutusunda da durur, Space işaretler (tıklama da klavyeyi o kutuya verir); çok satırlı alan satırlı kutuyla açılır (Enter yeni satır, Ctrl+Enter / Tab / başka yere tık yazar, Esc bırakır); değişmeyen değer geri alma adımı üretmez | 2026-12-22 | `ui/tests/form.rs`, `testwindow/form.rs` (gerçek tuş olayları), `Derle.bat --qe --hizli` |
 
 ## Sıradaki adımlar
 
@@ -125,10 +126,9 @@ Eskiden kalan, bekleyen:
 
 Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
 
-- **Form doldurma, pencerede (2026-12-22) — bilinçli bırakılanlar:** çok satırlı metin kutusu tek
-  satırlık kutuyla doldurulur (Enter yazar); çok seçimli liste kutusu pencerede tek seçim alır (MCP
-  dizi alır); Tab yalnızca metin kutusu ve listeler arasında gezer, onay kutusu/radyo tıklamayla
-  (Space ile işaretleme yok); Reset Form onay sormaz (Undo geri alır); hesaplanan alanlar,
+- **Form doldurma, pencerede (2026-12-22) — bilinçli bırakılanlar:** çok seçimli liste kutusu pencerede tek seçim alır (MCP
+  dizi alır); açılır listede seçim fareyle yapılır (Tab durur, ok tuşları
+  seçmez); Reset Form onay sormaz (Undo geri alır); hesaplanan alanlar,
   JavaScript, imza alanı, Flatten, FDF/XFDF yok. Vurgu ayarı kalıcı değil (her açılışta açık).
 - ~~**MCP BUG 2** (`ui_state` sonrası HTTP kapısı cevapsız)~~ bitti 2026-12-22 (0.1.18): iced'in `is_focused`'u
   ekranda olmayan kutu için hiç cevap üretmiyordu; `iced/src/live.rs` `FindFocus` her zaman cevaplar. Canlı pencerede denendi.

@@ -140,6 +140,9 @@ fn a_text_box_opens_takes_typing_and_is_written_on_enter_then_tab_goes_on() {
     );
     shell.form_step(false);
     assert_eq!(value(&shell, "name"), "Ada Love");
+    // the two boxes of "zuzug" come before "city"
+    shell.form_step(false);
+    shell.form_step(false);
     assert_eq!(
         shell.form_edit().map(|edit| edit.name.as_str()),
         Some("city")
@@ -225,4 +228,76 @@ fn undo_of_a_form_reset_or_of_document_information_stays_on_the_page() {
     assert_eq!(page(&shell), 1);
     let _ = shell.redo();
     assert_eq!(page(&shell), 1);
+}
+
+/// The field and box that have the keyboard.
+fn focus(shell: &Shell) -> Option<(String, usize)> {
+    shell
+        .form_edit()
+        .map(|edit| (edit.name.clone(), edit.widget))
+}
+
+#[test]
+fn tab_stops_at_every_check_box_and_space_ticks_it() {
+    let (mut shell, _path) = opened("space");
+    let stop = |name: &str, at: usize| Some((name.to_owned(), at));
+    assert!(!shell.form_toggle(), "nothing has the keyboard");
+    for wanted in [
+        stop("name", 0),
+        stop("zuzug", 0),
+        stop("zuzug", 1),
+        stop("city", 0),
+        stop("name", 0),
+    ] {
+        shell.form_step(false);
+        assert_eq!(focus(&shell), wanted);
+    }
+    assert!(!shell.form_toggle(), "Space is a letter in a text box");
+    shell.form_step(true);
+    shell.form_step(true);
+    assert_eq!(focus(&shell), stop("zuzug", 1));
+    assert_eq!(value(&shell, "zuzug"), "", "passing by fills nothing");
+    assert!(shell.form_toggle());
+    assert_eq!(value(&shell, "zuzug"), "ja");
+    assert_eq!(focus(&shell), stop("zuzug", 1), "it keeps the keyboard");
+    let spots = shell.form_spots(0);
+    assert_eq!(spots.iter().filter(|spot| spot.focused).count(), 1);
+    assert!(shell.form_toggle());
+    assert_eq!(value(&shell, "zuzug"), "", "ticked off again");
+    shell.form_step(true);
+    assert!(shell.form_toggle());
+    assert_eq!(value(&shell, "zuzug"), "nein");
+    // one undo step for each time, none for passing by
+    let _ = shell.undo();
+    assert_eq!(value(&shell, "zuzug"), "");
+    // Tab goes on from a box that was clicked, and Escape lets go of it
+    shell.form_click(107.0, 607.0);
+    assert_eq!(value(&shell, "zuzug"), "ja");
+    shell.form_step(false);
+    assert_eq!(focus(&shell), stop("city", 0));
+    shell.form_step(true);
+    assert!(shell.form_cancel());
+    assert_eq!(value(&shell, "zuzug"), "ja");
+}
+
+#[test]
+fn a_box_of_several_lines_keeps_its_lines_and_is_not_written_unchanged() {
+    let data = pdf_of(&[
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R] >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (notes) /Ff 4096 /V (one\\rtwo) /Rect [50 600 300 700] /P 3 0 R >>",
+    ]);
+    let (mut shell, _path) = opened_with("lines", data);
+    shell.form_click(100.0, 650.0);
+    let edit = shell.form_edit().expect("open");
+    assert!(edit.multiline);
+    assert_eq!(edit.draft, "one\ntwo");
+    shell.form_commit();
+    let document = &shell.current().expect("open").document;
+    assert!(!document.can_undo(), "looking at it changes nothing");
+    shell.form_click(100.0, 650.0);
+    shell.form_type("one\r\ntwo\nthree".to_owned());
+    shell.form_commit();
+    assert_eq!(value(&shell, "notes"), "one\ntwo\nthree");
 }
