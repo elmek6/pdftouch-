@@ -91,7 +91,7 @@ struct Ask {
 
 /// The questions about callers are numbered from here, so that they never meet the number of
 /// a job of the server (whose answers go the other way).
-const ASK_BASE: u64 = 1 << 62;
+pub(crate) const ASK_BASE: u64 = 1 << 62;
 
 impl Bridge {
     /// A bridge whose gate is off; [`Self::sync_gate`] starts it when the switch is on.

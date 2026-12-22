@@ -28,23 +28,39 @@ fn zoom_choices() -> Vec<String> {
         .collect()
 }
 
-/// The AI switch: grey while off, green while the gate listens, red while an assistant is
-/// talking. Its tip says where the gate is and where the token is (or why it cannot start).
+/// The MCP switch: `MCP:Off` while off; grey while the gate listens, green while an assistant is
+/// connected, red while its write waits for an answer. Its tip says where the gate is (or why it
+/// cannot start).
 fn ai_switch<'a>(snapshot: &'a Snapshot, p: Palette) -> Element<'a, Message> {
-    let (ground, tip) = if snapshot.ai_connected {
+    let grey = look::color(p.separator);
+    let dark = look::color(p.text);
+    let (label, ground, text_color, tip) = if snapshot.ai_write {
         (
+            "MCP",
             Color::from_rgb8(200, 40, 40),
+            Color::WHITE,
+            "An assistant asks to write a file.",
+        )
+    } else if snapshot.ai_connected {
+        (
+            "MCP",
+            Color::from_rgb8(40, 150, 60),
+            Color::WHITE,
             "An assistant is connected. Click to stop letting assistants in.",
         )
     } else if snapshot.ai_access {
         (
-            Color::from_rgb8(40, 150, 60),
+            "MCP",
+            grey,
+            dark,
             "Assistants may ask to connect. Click to stop.",
         )
     } else {
         (
-            look::color(p.separator),
-            "AI access is off. Click to let assistants ask to connect.",
+            "MCP:Off",
+            grey,
+            dark,
+            "MCP is off. Click to let assistants ask to connect.",
         )
     };
     let tip = if snapshot.ai_gate.is_empty() {
@@ -52,13 +68,8 @@ fn ai_switch<'a>(snapshot: &'a Snapshot, p: Palette) -> Element<'a, Message> {
     } else {
         format!("{tip}\n{}", snapshot.ai_gate)
     };
-    let text_color = if snapshot.ai_access {
-        Color::WHITE
-    } else {
-        look::color(p.text)
-    };
     tooltip(
-        button(text("AI").size(TEXT))
+        button(text(label).size(TEXT))
             .padding([1, 8])
             .style(look::tinted(ground, text_color))
             .on_press(Message::Perform(Action::AiAccess)),

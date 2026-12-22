@@ -6,9 +6,11 @@
 use std::collections::HashMap;
 
 use pdftouch_ui::action::Action;
-use pdftouch_ui::controller::Controller;
+use pdftouch_ui::controller::{Controller, Dialog};
 use pdftouch_ui::menu::{CONTEXT_MENU, EDIT_BAR, Entry, FORM_BAR, Menu, STANDARD_BAR, VIEW_BAR};
 use pdftouch_ui::shell::Mode;
+
+use crate::live::ASK_BASE;
 
 /// What one command looks like now.
 #[derive(Debug, Clone)]
@@ -72,6 +74,8 @@ pub struct Snapshot {
     /// The AI gate: switched on, an assistant is talking, and what it says (port, token, error).
     pub ai_access: bool,
     pub ai_connected: bool,
+    /// An assistant's write waits for Allow or Deny.
+    pub ai_write: bool,
     pub ai_gate: String,
     /// The thumbnail panel is on.
     pub thumbs: bool,
@@ -174,6 +178,8 @@ impl Snapshot {
             continuous: ctl.continuous,
             ai_access: ctl.ai_access,
             ai_connected: ctl.ai_connected,
+            // the question about a new caller is not a write
+            ai_write: matches!(&ctl.dialog, Some(Dialog::Approve(ask)) if ask.job < ASK_BASE),
             ai_gate: ctl.ai_gate.clone(),
             thumbs: ctl.show_thumbs,
             props: ctl.show_props,
