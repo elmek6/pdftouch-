@@ -85,12 +85,12 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
 | Çalışmayanlar (0.1.31): form doldurmayı geri alınca alanın sayfasında kalır; pencereye bırakılan resim Edit kipinde sayfaya konur (View kipinde belge olarak açılır); pencere boyutu ve büyütülmüş hali hatırlanır; küçük resimler ekran yoğunluğunda çizilir | 2026-12-22 | `ui/tests/form.rs`, `testwindow/window.rs`, `Derle.bat --qe --hizli` |
 | Taşıdıkça yavaşlama (0.1.32): aynı nesneyi yeniden taşımak içeriği büyütmüyor (3000 nesne, 20 taşıma sonrası bir taşıma: 896 → 29 ms); toplu düzenleme içeriği tek geçişte yazar; uzun `BT…ET` yorumlaması artık karesel değil | 2026-12-22 | `core/tests/editor.rs`, `pdfium/tests/viewer.rs` |
 | Açık kalemler (0.1.33): Add Text / Add Image / OCR geri alınınca font ve görüntü dosyadan çıkar; içerik akışını paylaşan sayfaların hepsinin sürümü artar; yarım yazılmış özellik değeri ve açık seçenek listesi sekme kapanınca öteki belgeye geçmez; MCP `move_object` da nesneyi kırpmadan kurtarır (`transform_out_of_clips` çekirdekte, pencereyle ortak) | 2026-12-22 | `doc/tests/document.rs`, `ui/tests/panelstate.rs`, `mcp/tests/edit.rs`; clippy + bütün testler |
+| MCP okuma (0.1.34): `get_text` çok sütunlu sayfayı sütun sütun okur (`session/columns.rs`; kanıt yoksa eskisi gibi), satır içi resimde `encoded_bytes`, kırpılmış resimde `extract_image` yalnızca görünen kısmı verir; testler `vendor/pdfium.dll`'i yeni cargo klasör düzeninde bulamayıp sessizce atlanıyordu, düzeltildi | 2026-12-22 | `mcp/tests/read.rs`, `Derle.bat --qe --hizli` |
 
 ## Sıradaki adımlar
 
 **Büyük plan (ileride, kullanıcı kararı 2026-12-20):** (çok istemcili pencere bitti: boru silindi, pencere kendi HTTP kapısını taşıyor, 0.1.13)
-- **`get_text` çok sütun:** satırlar aynı taban çizgisindeki parçalardan kurulur; çok sütunlu sayfada sütunlar karışabilir. Sütun algılama (boşluk analizi) yapılacak; önce sentetik çok sütunlu PDF'le test.
-- **`extract_image` kutusu:** kırpılmış görüntüde kutu biraz geniş; satır içi görüntülerde `encoded_bytes` yok.
+- `get_text` çok sütun ve `extract_image` kutusu bitti (0.1.34).
 
 **iced geçişi (2026-12-18):** I1–I8 bitti; I8 `cf38daf` Slint'i sildi (`pdftouch.exe` artık iced). Sıradaki: kullanıcı turu (iced penceresi elle).
 
@@ -166,6 +166,8 @@ Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
 
 - **Python karşılaştırması (0.1.29–0.1.33 sonrası) koşulmadı:** Python sürümü ve `pikepdf` bu bilgisayarda yok
   (2026-12-22). Betikler Rust klasörünü artık kendi yerlerinden bulur; Python klasörü (`PY_SRC`) hâlâ sabit yol.
+- **`get_text` sütun sınırları:** iki yanı da uzun yazılı tablo sütun sanılır; 5 satırdan kısa sütun ve 0,8 em'den
+  dar oluk bölünmez; döndürülmüş metin aramaya girmez. `extract_image` `original` saklı JPEG'i kırpmadan verir.
 
 ## Riskler (hâlâ geçerli)
 

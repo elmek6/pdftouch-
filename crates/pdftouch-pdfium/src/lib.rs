@@ -131,8 +131,9 @@ pub fn load_library() -> Result<Pdfium, RenderError> {
     {
         // beside the program, and in a `vendor/` of it or of a folder above it: a program
         // built in `target/release/` finds the repository's `vendor/`, and so do the tests
+        // in `target/debug/build/<crate>/<hash>/out/`
         tried.push(folder.to_path_buf());
-        for above in folder.ancestors().take(5) {
+        for above in folder.ancestors().take(7) {
             tried.push(above.join("vendor"));
         }
     }

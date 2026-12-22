@@ -6,6 +6,7 @@
 //! the program's own (invariants 1 and 4).
 
 mod batch;
+mod columns;
 mod edit;
 mod files;
 pub use files::{DEFAULT_PDF_BYTES, MAX_PDF_BYTES};
@@ -1072,6 +1073,16 @@ impl Session {
 
     /// `render_object`: the object alone on a see-through ground, cut to its box.
     pub fn render_object(&mut self, args: RenderObjectArgs) -> Result<ToolOutput, ToolError> {
+        self.render_object_within(args, None)
+    }
+
+    /// [`Self::render_object`], cut further to `clip` (a page-space box) where that cuts the
+    /// object. A `clip` that leaves nothing of the object is not looked at.
+    fn render_object_within(
+        &mut self,
+        args: RenderObjectArgs,
+        clip: Option<[f64; 4]>,
+    ) -> Result<ToolOutput, ToolError> {
         let look = Look::check(
             args.scale,
             args.dpi,
@@ -1113,19 +1124,37 @@ impl Session {
                 )
             })?;
         // the box of the object on the device, at this scale, a little wider than the object
-        let corners = [
-            (bounds[0], bounds[1]),
-            (bounds[2], bounds[1]),
-            (bounds[0], bounds[3]),
-            (bounds[2], bounds[3]),
-        ]
-        .map(|(x, y)| layout.to_device.apply(x, y));
-        let low = |pick: fn(&(f64, f64)) -> f64| {
-            corners.iter().map(pick).fold(f64::INFINITY, f64::min) * scale
+        let device = |area: [f64; 4]| {
+            let corners = [
+                (area[0], area[1]),
+                (area[2], area[1]),
+                (area[0], area[3]),
+                (area[2], area[3]),
+            ]
+            .map(|(x, y)| layout.to_device.apply(x, y));
+            let xs = corners.map(|p| p.0 * scale);
+            let ys = corners.map(|p| p.1 * scale);
+            [
+                xs.into_iter().fold(f64::INFINITY, f64::min),
+                ys.into_iter().fold(f64::INFINITY, f64::min),
+                xs.into_iter().fold(f64::NEG_INFINITY, f64::max),
+                ys.into_iter().fold(f64::NEG_INFINITY, f64::max),
+            ]
         };
-        let high = |pick: fn(&(f64, f64)) -> f64| {
-            corners.iter().map(pick).fold(f64::NEG_INFINITY, f64::max) * scale
-        };
+        // what of the box shows, when the clip cuts into it (by more than half a point)
+        let shown = clip.and_then(|clip| {
+            let [l, b, r, t] = bounds;
+            let part = [
+                l.max(clip[0]),
+                b.max(clip[1]),
+                r.min(clip[2]),
+                t.min(clip[3]),
+            ];
+            let cuts =
+                part[0] > l + 0.5 || part[1] > b + 0.5 || part[2] < r - 0.5 || part[3] < t - 0.5;
+            (cuts && part[2] > part[0] && part[3] > part[1]).then_some(part)
+        });
+        let whole = device(bounds);
         let edge = |value: f64, limit: usize| {
             if value.is_finite() {
                 (value.round().max(0.0) as usize).min(limit)
@@ -1134,13 +1163,20 @@ impl Session {
             }
         };
         let (mut left, mut right) = (
-            edge(low(|p| p.0) - 2.0, pixels.width),
-            edge(high(|p| p.0) + 2.0, pixels.width),
+            edge(whole[0] - 2.0, pixels.width),
+            edge(whole[2] + 2.0, pixels.width),
         );
         let (mut top, mut bottom) = (
-            edge(low(|p| p.1) - 2.0, pixels.height),
-            edge(high(|p| p.1) + 2.0, pixels.height),
+            edge(whole[1] - 2.0, pixels.height),
+            edge(whole[3] + 2.0, pixels.height),
         );
+        if let Some(part) = shown.map(device) {
+            // whole pixels around the part, but for the error of the arithmetic
+            left = left.max(edge((part[0] + 1e-3).floor(), pixels.width));
+            right = right.min(edge((part[2] - 1e-3).ceil(), pixels.width));
+            top = top.max(edge((part[1] + 1e-3).floor(), pixels.height));
+            bottom = bottom.min(edge((part[3] - 1e-3).ceil(), pixels.height));
+        }
         if right <= left || bottom <= top {
             (left, right, top, bottom) = (0, pixels.width, 0, pixels.height);
         }
@@ -1167,7 +1203,7 @@ impl Session {
                 height_px: height,
                 scale,
                 page_version,
-                region: Some(RectPt::of(bounds)),
+                region: Some(RectPt::of(shown.unwrap_or(bounds))),
             },
         )
     }
