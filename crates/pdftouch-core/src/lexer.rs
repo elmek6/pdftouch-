@@ -858,7 +858,12 @@ fn parse_number(raw: &[u8]) -> Option<Object> {
 /// Write a number the way PDF content streams do: integers plain, reals with at most six
 /// decimals and no trailing zeros.
 pub fn fmt_num(value: f64) -> Vec<u8> {
-    let text = format!("{value:.6}");
+    fmt_decimals(value, 6)
+}
+
+/// [`fmt_num`] with at most `places` decimals (one or more).
+pub(crate) fn fmt_decimals(value: f64, places: usize) -> Vec<u8> {
+    let text = format!("{value:.places$}");
     let trimmed = text.trim_end_matches('0').trim_end_matches('.');
     match trimmed {
         "" | "-0" => b"0".to_vec(),

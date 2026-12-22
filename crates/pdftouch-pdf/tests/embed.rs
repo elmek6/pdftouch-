@@ -298,7 +298,7 @@ fn a_font_already_used_on_a_page_is_embedded_once() {
     let truetype = font(&Builder::default());
     let (_workspace, file) = open(&blank(None));
     let first = file.embed_font(&truetype).expect("embeds");
-    write_text(&file, first);
+    write_text(&file, first.clone());
     let count = file.shared().borrow().objects.len();
     let second = file.embed_font(&truetype).expect("embeds");
     assert_eq!(first, second);

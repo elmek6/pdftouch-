@@ -18,11 +18,13 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use pdftouch_core::clipboard::{
     Clip, ClipSource, DocumentId, PasteTarget, copy_object, copy_objects, paste, paste_all,
 };
-use pdftouch_core::editor::{EditError, PageEditor};
+use pdftouch_core::editor::{EditError, PageEditor, ResourceCategory};
+use pdftouch_core::kinds::Kind;
 use pdftouch_core::pagerange::{InfoField, PageSize};
 use pdftouch_pdf::pages::{BlankPage, PageBoxes, PageSetup};
 use pdftouch_pdf::{FileError, PageSurface, PdfFile, PdfWorkspace, ResourceHandle};
@@ -120,7 +122,20 @@ impl Note {
 struct Step {
     before: Snapshot,
     after: Snapshot,
+    /// The resources the step put on its page (none for a whole-file step).
+    pasted: Vec<Pasted>,
+    /// Undo and redo of this step leave the shown page alone (it belongs to no page).
+    stays: bool,
     note: Note,
+}
+
+/// One resource a paste, a new text or a new image put on a page, so that undo can take it out of the file again.
+#[derive(Debug, Clone, PartialEq)]
+struct Pasted {
+    category: ResourceCategory,
+    name: String,
+    /// The resource itself while the step is undone and the file does not hold it.
+    resource: Option<ResourceHandle>,
 }
 
 /// The counters a render cache keys an entry by.
@@ -157,6 +172,8 @@ pub struct Document<V: Viewer = NoViewer> {
     epoch: u64,
     page_versions: BTreeMap<usize, u64>,
     editors: BTreeMap<usize, PageEditor<PageSurface>>,
+    /// The object kinds of pages as the file holds them, see [`Document::object_kinds`].
+    kinds: BTreeMap<usize, Rc<[Kind]>>,
     undo: Vec<Step>,
     redo: Vec<Step>,
     /// Who the next steps are made by.
@@ -235,6 +252,7 @@ impl<V: Viewer> Document<V> {
             epoch: 0,
             page_versions: BTreeMap::new(),
             editors: BTreeMap::new(),
+            kinds: BTreeMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
             author: Author::User,
@@ -327,10 +345,57 @@ impl<V: Viewer> Document<V> {
         }
     }
 
+    /// The kinds of one page's objects, in the interpreter's order; empty for a page that
+    /// cannot be read. Remembered until the file changes, so asking again costs nothing.
+    ///
+    /// Only the kinds are kept: merely looking at a page does not leave an editor behind.
+    pub fn object_kinds(&mut self, page: usize) -> Rc<[Kind]> {
+        if let Some(kinds) = self.kinds.get(&page) {
+            return Rc::clone(kinds);
+        }
+        fn read(editor: &PageEditor<PageSurface>) -> Rc<[Kind]> {
+            editor
+                .objects()
+                .iter()
+                .map(|object| object.kind())
+                .collect()
+        }
+        let kinds = match self.editors.get(&page) {
+            Some(editor) if !editor.modified() => read(editor),
+            _ => match self.file.editor(page) {
+                Ok(editor) => read(&editor),
+                Err(_) => Rc::from([]),
+            },
+        };
+        self.kinds.insert(page, Rc::clone(&kinds));
+        kinds
+    }
+
+    /// Forget every editor and what was read from the pages (the fifth invariant).
+    fn drop_editors(&mut self) {
+        self.editors.clear();
+        self.kinds.clear();
+    }
+
     /// Write every editor's bytes into the file, which is what a save or a render sees.
     fn commit(&mut self) {
-        for editor in self.editors.values_mut() {
-            editor.commit();
+        if self.editors.values().any(PageEditor::modified) {
+            self.kinds.clear();
+        }
+        let mut written = Vec::new();
+        for (page, editor) in &mut self.editors {
+            if editor.modified() {
+                editor.commit();
+                written.push((*page, editor.model().contents().to_vec()));
+            }
+        }
+        // pages may share a content stream: the editor of another page that shows one just
+        // written is out of date, and an edit through it would take this change back
+        for (page, streams) in written {
+            self.editors.retain(|other, editor| {
+                let contents = editor.model().contents();
+                *other == page || !contents.iter().any(|id| streams.contains(id))
+            });
         }
     }
 
@@ -351,21 +416,38 @@ impl<V: Viewer> Document<V> {
         F: FnOnce(&mut PageEditor<PageSurface>) -> std::result::Result<T, EditError>,
     {
         let before = self.snapshot(page)?;
-        let value = match change(self.editor(page)?) {
+        let editor = self.editor(page)?;
+        editor.model_mut().take_pasted();
+        let changed = change(editor);
+        let mut pasted: Vec<Pasted> = editor
+            .model_mut()
+            .take_pasted()
+            .into_iter()
+            .map(|(category, name)| Pasted {
+                category,
+                name,
+                resource: None,
+            })
+            .collect();
+        let value = match changed {
             Ok(value) => value,
             Err(error) => {
+                self.take_out(page, &mut pasted)?;
                 self.restore(&before)?;
                 return Err(FileError::Content(error));
             }
         };
         let after = self.snapshot(page)?;
         if after == before {
+            self.take_out(page, &mut pasted)?;
             return Ok((value, false));
         }
         let note = Note::new(self.author, format!("edit page {}", page.saturating_add(1)));
         self.undo.push(Step {
             before,
             after,
+            pasted,
+            stays: false,
             note,
         });
         self.redo.clear();
@@ -503,7 +585,7 @@ impl<V: Viewer> Document<V> {
     /// Put the document back as [`Self::begin_trial`] found it: file, undo and redo stacks,
     /// counters and the unsaved flag. Every page editor is dropped (Invariant 5).
     pub fn end_trial(&mut self, trial: Trial) -> Result<()> {
-        self.editors.clear();
+        self.drop_editors();
         self.file.reload(&trial.data)?;
         self.undo = trial.undo;
         self.redo = trial.redo;
@@ -538,21 +620,30 @@ impl<V: Viewer> Document<V> {
                 .all(|step| step.before.only_page() == Some(*page))
         });
         let note = Note::new(self.author, format!("batch: {} steps", steps.len()));
+        // the pages to show come from the steps that have one
+        let stays = steps.iter().all(|step| step.stays);
+        let shown = |step: &&Step| !step.stays;
+        let undo_page = steps.iter().find(shown).unwrap_or(first).before.page();
+        let redo_page = steps.iter().rev().find(shown).unwrap_or(last).after.page();
         let merged = match one_page {
             Some(_) => Step {
                 before: first.before.clone(),
                 after: last.after.clone(),
+                pasted: steps.iter().flat_map(|step| step.pasted.clone()).collect(),
+                stays,
                 note,
             },
             None => Step {
                 before: Snapshot::File {
-                    page: first.before.page(),
+                    page: undo_page,
                     data: trial.data,
                 },
                 after: Snapshot::File {
-                    page: last.after.page(),
+                    page: redo_page,
                     data: self.to_bytes()?,
                 },
+                pasted: Vec::new(),
+                stays,
                 note,
             },
         };
@@ -564,11 +655,39 @@ impl<V: Viewer> Document<V> {
         Ok(true)
     }
 
+    /// Say which page undo and redo of the newest step show; `None` for a change that
+    /// belongs to no page, so that the page being looked at stays.
+    pub fn set_last_step_page(&mut self, shown: Option<usize>) {
+        let Some(step) = self.undo.last_mut() else {
+            return;
+        };
+        step.stays = shown.is_none();
+        if let Some(shown) = shown {
+            // only a whole-file step: a page step's number says which page it restores
+            for snapshot in [&mut step.before, &mut step.after] {
+                if let Snapshot::File { page, .. } = snapshot {
+                    *page = shown;
+                }
+            }
+        }
+    }
+
+    /// Whether the next undo leaves the shown page alone.
+    pub fn undo_keeps_page(&self) -> bool {
+        self.undo.last().is_some_and(|step| step.stays)
+    }
+
+    /// Whether the next redo leaves the shown page alone.
+    pub fn redo_keeps_page(&self) -> bool {
+        self.redo.last().is_some_and(|step| step.stays)
+    }
+
     /// Undo the last change and say which page to show.
     pub fn undo(&mut self) -> Result<Option<usize>> {
-        let Some(step) = self.undo.pop() else {
+        let Some(mut step) = self.undo.pop() else {
             return Ok(None);
         };
+        self.take_out(step.before.page(), &mut step.pasted)?;
         self.restore(&step.before)?;
         let page = step.before.page();
         let only = step.before.only_page();
@@ -579,15 +698,37 @@ impl<V: Viewer> Document<V> {
 
     /// Do the last undone change again and say which page to show.
     pub fn redo(&mut self) -> Result<Option<usize>> {
-        let Some(step) = self.redo.pop() else {
+        let Some(mut step) = self.redo.pop() else {
             return Ok(None);
         };
+        self.put_back(step.after.page(), &mut step.pasted)?;
         self.restore(&step.after)?;
         let page = step.after.page();
         let only = step.after.only_page();
         self.undo.push(step);
         self.changed(only)?;
         Ok(Some(page))
+    }
+
+    /// Take the resources a step added out of its page, and out of the file when nothing
+    /// else uses them. The step keeps a copy of each for [`Self::put_back`].
+    fn take_out(&mut self, page: usize, pasted: &mut [Pasted]) -> Result<()> {
+        for item in pasted {
+            let surface = self.editor(page)?.model_mut();
+            item.resource = surface.remove_pasted(item.category, &item.name);
+        }
+        Ok(())
+    }
+
+    /// Put the resources of an undone step back on its page.
+    fn put_back(&mut self, page: usize, pasted: &mut [Pasted]) -> Result<()> {
+        for item in pasted {
+            if let Some(resource) = item.resource.take() {
+                let surface = self.editor(page)?.model_mut();
+                surface.put_back(item.category, &item.name, &resource);
+            }
+        }
+        Ok(())
     }
 
     /// The state of one page: its content stream bytes and its own page boxes.
@@ -620,7 +761,7 @@ impl<V: Viewer> Document<V> {
             }
             Snapshot::File { data, .. } => {
                 // the editors point into the file that is about to go away (Invariant 5)
-                self.editors.clear();
+                self.drop_editors();
                 self.file.reload(data)
             }
         }
@@ -642,7 +783,7 @@ impl<V: Viewer> Document<V> {
             page,
             data: self.file.to_bytes()?,
         };
-        self.editors.clear();
+        self.drop_editors();
         let focus = match change(&self.file) {
             Ok(focus) => focus,
             Err(error) => {
@@ -650,7 +791,7 @@ impl<V: Viewer> Document<V> {
                 return Err(error);
             }
         };
-        self.editors.clear();
+        self.drop_editors();
         let after = Snapshot::File {
             page: focus,
             data: self.file.to_bytes()?,
@@ -665,6 +806,8 @@ impl<V: Viewer> Document<V> {
         self.undo.push(Step {
             before,
             after,
+            pasted: Vec::new(),
+            stays: false,
             note,
         });
         self.redo.clear();
@@ -795,7 +938,11 @@ impl<V: Viewer> Document<V> {
             file.set_info(&chosen)?;
             Ok(0)
         })?;
-        Ok(self.version != before)
+        let changed = self.version != before;
+        if changed {
+            self.set_last_step_page(None);
+        }
+        Ok(changed)
     }
 
     /// Every form field of the document (empty without a form).
@@ -803,7 +950,8 @@ impl<V: Viewer> Document<V> {
         self.file.form_fields()
     }
 
-    /// Fill in form fields by name, as one undo step; all or none.
+    /// Fill in form fields by name, as one undo step; all or none. Undo and redo show the
+    /// page of the first of these fields.
     pub fn fill_form(&mut self, values: &[(String, pdftouch_pdf::FormValue)]) -> Result<bool> {
         let chosen = values.to_vec();
         let before = self.version;
@@ -811,7 +959,16 @@ impl<V: Viewer> Document<V> {
             file.fill_form(&chosen)?;
             Ok(0)
         })?;
-        Ok(self.version != before)
+        let changed = self.version != before;
+        if changed {
+            let fields = self.form_fields();
+            let page = values.iter().find_map(|(name, _)| {
+                let field = fields.iter().find(|field| field.name == *name)?;
+                field.widgets.iter().find_map(|widget| widget.page)
+            });
+            self.set_last_step_page(page);
+        }
+        Ok(changed)
     }
 
     /// Write the given pages to a new file. The open document is not changed.
@@ -860,20 +1017,23 @@ impl<V: Viewer> Document<V> {
 
     /// Tell the renderer, bump the counters and mark the document changed.
     ///
-    /// `page` is the only page that changed; `None` means any page may have.
+    /// `page` is the page that changed (others that share its content follow); `None` means any page may have.
     fn changed(&mut self, page: Option<usize>) -> Result<()> {
         self.commit();
+        // all pages, not only this one: pages may share a content stream
+        self.kinds.clear();
         match page {
-            Some(page) if self.viewer.page_changed(page, &self.file) => {
-                let version = self.page_versions.entry(page).or_insert(0);
-                *version += 1;
-            }
             Some(page) => {
-                // the renderer could not follow one page on its own: everything reloads,
-                // but only this page's content did change, so only its version moves
-                self.viewer.file_changed(&self.file);
-                let version = self.page_versions.entry(page).or_insert(0);
-                *version += 1;
+                let mut followed = true;
+                for page in std::iter::once(page).chain(self.sharing_content(page)) {
+                    followed = followed && self.viewer.page_changed(page, &self.file);
+                    *self.page_versions.entry(page).or_insert(0) += 1;
+                }
+                if !followed {
+                    // the renderer could not follow one page on its own: everything reloads,
+                    // but only these pages' content did change, so only their versions move
+                    self.viewer.file_changed(&self.file);
+                }
             }
             None => {
                 // the per-page counters are left where they are: the epoch already makes
@@ -885,6 +1045,29 @@ impl<V: Viewer> Document<V> {
         self.dirty = true;
         self.version += 1;
         Ok(())
+    }
+
+    /// The other pages that draw one of this page's content streams, and so change with it.
+    fn sharing_content(&self, page: usize) -> Vec<usize> {
+        let shared = self.file.shared();
+        let file = shared.borrow();
+        let pages = file.get_pages();
+        let Some(id) = pages.values().nth(page) else {
+            return Vec::new();
+        };
+        let streams = file.get_page_contents(*id);
+        pages
+            .values()
+            .enumerate()
+            .filter(|(other, id)| {
+                *other != page
+                    && file
+                        .get_page_contents(**id)
+                        .iter()
+                        .any(|stream| streams.contains(stream))
+            })
+            .map(|(other, _)| other)
+            .collect()
     }
 }
 

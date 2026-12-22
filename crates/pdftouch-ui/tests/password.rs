@@ -19,14 +19,21 @@ const LOCKED_HEX: &str = concat!(
     "6473747265616d200a656e646f626a0a0a7374617274787265660a3331300a2525454f46",
 );
 
+/// A page that says "Unlocked page", RC4 40 bit, whose user password is `test`.
+const LOCKED_TEXT_HEX: &str = include_str!("locked.hex");
+
 /// The fixture in a folder of its own.
 fn locked_file(name: &str) -> std::path::PathBuf {
+    written(name, LOCKED_HEX)
+}
+
+fn written(name: &str, hex: &str) -> std::path::PathBuf {
     let folder = std::env::temp_dir().join(format!("pdftouch-password-{name}"));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).expect("the folder can be made");
-    let bytes: Vec<u8> = (0..LOCKED_HEX.len())
+    let bytes: Vec<u8> = (0..hex.len())
         .step_by(2)
-        .map(|at| u8::from_str_radix(&LOCKED_HEX[at..at + 2], 16).expect("hex"))
+        .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).expect("hex"))
         .collect();
     let path = folder.join("locked.pdf");
     std::fs::write(&path, bytes).expect("the file is written");
@@ -86,4 +93,30 @@ fn pages_of_a_locked_file_import_with_its_password() {
         .import_pages(&path, None, Position::After, &source.password)
         .expect("the page is imported");
     assert_eq!(shell.current().expect("open").document.page_count(), 2);
+}
+
+/// Whether anything but white was drawn.
+fn has_ink(bitmap: &pdftouch_pdfium::Bitmap) -> bool {
+    bitmap
+        .data
+        .chunks(bitmap.stride)
+        .any(|row| row.iter().take(bitmap.width * 3).any(|byte| *byte < 128))
+}
+
+#[test]
+fn a_locked_file_is_drawn_once_it_is_unlocked() {
+    let path = written("drawn", LOCKED_TEXT_HEX.trim());
+    let mut shell = Shell::new();
+    shell
+        .open_with_password(&path, "test")
+        .expect("the password opens it");
+    // without pdfium.dll there is no picture at all
+    if let Some(bitmap) = shell.render(1.0) {
+        assert!(has_ink(&bitmap), "the page is blank");
+        let preview = shell.source_preview(&path, "test", 0, 300.0);
+        assert!(
+            has_ink(&preview.expect("a preview")),
+            "the preview is blank"
+        );
+    }
 }

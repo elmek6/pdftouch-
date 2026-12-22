@@ -1,7 +1,9 @@
 //! `get_text` (M-3): the text of pages as lines, in the interpreter's object order (the same
 //! order as PDFium's, invariant 1). Pieces of text on the same baseline that follow one another
-//! make one line; inside a line they are put left to right.
+//! make one line; inside a line they are put left to right. On a page with columns
+//! ([`super::columns`]) this is done column by column.
 
+use super::columns::{self, Span};
 use super::*;
 use crate::args::GetTextArgs;
 use crate::out::{TextLine, TextLines};
@@ -19,6 +21,22 @@ struct Piece {
     baseline: f64,
     size: f64,
     bounds: Option<[f64; 4]>,
+    upright: bool,
+}
+
+impl Piece {
+    /// Its place, for the search for columns; the box says where it ends when the widths of
+    /// the font are unknown.
+    fn span(&self) -> Span {
+        Span {
+            x: self.x,
+            right: self.end.or_else(|| self.bounds.map(|bounds| bounds[2])),
+            baseline: self.baseline,
+            size: self.size,
+            chars: self.text.chars().count(),
+            upright: self.upright,
+        }
+    }
 }
 
 /// A finished line: its text and, when known, its box.
@@ -76,7 +94,7 @@ fn page_lines(doc: &mut Document<Render>, page: usize) -> Result<Vec<Finished>, 
                 if text.text.trim().is_empty() {
                     return None;
                 }
-                let [a, _, c, d, e, f] = object.page_matrix().values();
+                let [a, b, c, d, e, f] = object.page_matrix().values();
                 let size = (object.state.font_size * (c * c + d * d).sqrt()).abs();
                 let end = text.advance.map(|advance| e + advance * a);
                 Some((
@@ -88,6 +106,7 @@ fn page_lines(doc: &mut Document<Render>, page: usize) -> Result<Vec<Finished>, 
                         baseline: f,
                         size: if size.is_finite() { size } else { 0.0 },
                         bounds: None,
+                        upright: a > 0.0 && b.abs() <= a * 0.01,
                     },
                 ))
             })
@@ -97,14 +116,30 @@ fn page_lines(doc: &mut Document<Render>, page: usize) -> Result<Vec<Finished>, 
     let layout = page_layout(doc, page);
     let boxes = (layout.error.is_none() && kinds.as_deref() == Some(layout.kinds.as_slice()))
         .then_some(layout.bounds);
+    let pieces: Vec<Piece> = pieces
+        .into_iter()
+        .map(|(at, mut piece)| {
+            piece.bounds = boxes.as_ref().and_then(|boxes| boxes.get(at).copied());
+            piece
+        })
+        .collect();
+    let spans: Vec<Span> = pieces.iter().map(Piece::span).collect();
+    let mut pieces: Vec<Option<Piece>> = pieces.into_iter().map(Some).collect();
     let mut lines: Vec<Line> = Vec::new();
-    for (at, mut piece) in pieces {
-        piece.bounds = boxes.as_ref().and_then(|boxes| boxes.get(at).copied());
-        match lines.last_mut() {
-            Some(line) if line.fits(&piece) => line.pieces.push(piece),
-            _ => lines.push(Line {
-                pieces: vec![piece],
-            }),
+    for region in columns::regions(&spans) {
+        // a line never goes on from one region into the next
+        let first = lines.len();
+        for at in region {
+            let Some(piece) = pieces.get_mut(at).and_then(Option::take) else {
+                continue;
+            };
+            let open = lines.len() > first;
+            match lines.last_mut() {
+                Some(line) if open && line.fits(&piece) => line.pieces.push(piece),
+                _ => lines.push(Line {
+                    pieces: vec![piece],
+                }),
+            }
         }
     }
     Ok(lines

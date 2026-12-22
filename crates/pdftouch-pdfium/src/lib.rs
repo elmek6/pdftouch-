@@ -131,8 +131,9 @@ pub fn load_library() -> Result<Pdfium, RenderError> {
     {
         // beside the program, and in a `vendor/` of it or of a folder above it: a program
         // built in `target/release/` finds the repository's `vendor/`, and so do the tests
+        // in `target/debug/build/<crate>/<hash>/out/`
         tried.push(folder.to_path_buf());
-        for above in folder.ancestors().take(5) {
+        for above in folder.ancestors().take(7) {
             tried.push(above.join("vendor"));
         }
     }
@@ -168,6 +169,9 @@ pub struct PdfiumViewer<'a> {
     document: Option<PdfDocument<'a>>,
     /// Pages that were loaded on their own after an edit: page index to one-page document.
     overlays: BTreeMap<usize, PdfDocument<'a>>,
+    /// The file as it goes on paper, made when it is first printed: `Some(None)` when it has no
+    /// list to change. Dropped with every change of the file.
+    paper: Option<Option<PdfDocument<'a>>>,
     /// What each page looks like; dropped for a page when that page changes.
     layouts: BTreeMap<usize, PageLayout>,
 }
@@ -183,6 +187,7 @@ impl<'a> PdfiumViewer<'a> {
             password: password.to_owned(),
             document: None,
             overlays: BTreeMap::new(),
+            paper: None,
             layouts: BTreeMap::new(),
         };
         viewer.document = viewer.load(data.to_vec());
@@ -244,16 +249,52 @@ impl<'a> PdfiumViewer<'a> {
     /// them out. A page PDFium cannot draw comes back white, at the size the layout says,
     /// so the interface has something to show either way.
     pub fn render(&mut self, page: usize, scale: f64, annotations: bool, file: &PdfFile) -> Bitmap {
+        let drawn = Self::render_page(self.pdfium_page(page), scale, annotations);
+        self.or_white(drawn, page, scale, file)
+    }
+
+    /// The same for paper: a list's arrow button, which PDFium adds, stays out.
+    pub fn render_for_paper(
+        &mut self,
+        page: usize,
+        scale: f64,
+        annotations: bool,
+        file: &PdfFile,
+    ) -> Bitmap {
+        if !annotations {
+            return self.render(page, scale, false, file);
+        }
+        if self.paper.is_none() {
+            self.paper = Some(file.paper_bytes().and_then(|data| self.load(data)));
+        }
+        let Some(Some(paper)) = &self.paper else {
+            return self.render(page, scale, true, file);
+        };
+        let drawn = Self::render_page(
+            pdfium_page(Some(paper), &BTreeMap::new(), page),
+            scale,
+            true,
+        );
+        self.or_white(drawn, page, scale, file)
+    }
+
+    /// The picture, or a white one of the page's size when there is none.
+    fn or_white(
+        &mut self,
+        drawn: Option<Bitmap>,
+        page: usize,
+        scale: f64,
+        file: &PdfFile,
+    ) -> Bitmap {
         let (width, height) = self.page_size(page, file);
         let pixels = |points: f64| ((points * scale).round() as usize).max(1);
         let (target_width, target_height) = (pixels(width), pixels(height));
-        self.render_page(page, scale, annotations)
-            .unwrap_or_else(|| Bitmap {
-                data: vec![255; target_width * 3 * target_height],
-                width: target_width,
-                height: target_height,
-                stride: target_width * 3,
-            })
+        drawn.unwrap_or_else(|| Bitmap {
+            data: vec![255; target_width * 3 * target_height],
+            width: target_width,
+            height: target_height,
+            stride: target_width * 3,
+        })
     }
 
     /// Search one page for `query`, ignoring letter case.
@@ -507,8 +548,12 @@ impl<'a> PdfiumViewer<'a> {
     }
 
     /// Render through PDFium, or `None` when it cannot draw the page.
-    fn render_page(&self, page: usize, scale: f64, annotations: bool) -> Option<Bitmap> {
-        let loaded = self.pdfium_page(page)?;
+    fn render_page(
+        page: Option<pdfium_render::prelude::PdfPage<'_>>,
+        scale: f64,
+        annotations: bool,
+    ) -> Option<Bitmap> {
+        let loaded = page?;
         let config = PdfRenderConfig::new()
             .scale_page_by_factor(scale as f32)
             .set_format(PdfBitmapFormat::BGR)
@@ -530,6 +575,7 @@ impl<'a> PdfiumViewer<'a> {
     /// Reload everything from the file and drop every overlay.
     fn reload_all(&mut self, file: &PdfFile) {
         self.overlays.clear();
+        self.paper = None;
         self.layouts.clear();
         self.document = match file.bytes() {
             Ok(data) => self.load(data),
@@ -540,6 +586,7 @@ impl<'a> PdfiumViewer<'a> {
 
 impl Viewer for PdfiumViewer<'_> {
     fn page_changed(&mut self, page: usize, file: &PdfFile) -> bool {
+        self.paper = None;
         let room = self.overlays.contains_key(&page) || self.overlays.len() < MAX_OVERLAYS;
         let overlay = if room {
             file.single_page(page)

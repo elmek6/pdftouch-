@@ -1,4 +1,4 @@
-# DURUM — nerede kaldık (2026-11-17)
+# DURUM — nerede kaldık (2026-12-22)
 
 **Yeni oturuma yazılacak tek cümle:** «`docs/DURUM.md`'yi oku ve "Sıradaki adımlar"daki ilk
 bitmemiş işten devam et.» `.claude/CLAUDE.md` `AGENTS.md`'yi kendiliğinden yükler.
@@ -73,16 +73,31 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
 | MCP M-1: `render_*` için `dpi` (varsayılan 100), `format` png/jpeg, `quality`, `max_px` hepsinde, `render_page` `clip`; resim yanında `bytes`, `dpi` | 2026-12-20 | `mcp/tests/read.rs` |
 | MCP M-5a: `add_image` `data` (base64 PNG/JPEG, en çok 8 MB, sihirli bayt denetimi; `path` ile tam biri) | 2026-12-20, bu commit | `mcp/tests/edit.rs`, `ui/tests/live.rs` (canlı kip: ekle, `get_object`, `undo`) |
 | `Derle.bat` her kipte `Portable\` klasörünü doldurur ve oradan açar (exe + `pdfium.dll` + lisanslar; klasör silinmez); `pdftouch-mcp.exe` silindi (`main.rs` gitti) (pencere kendi HTTP kapısını taşır; crate kütüphane olarak kalır) | 2026-12-20 | `Derle.bat` çalıştırılmadı (yalnızca betik düzenlendi) |
-| Pencerede form doldurma + View kipinde metin seçip kopyalama (0.1.16): doldurulabilir form bir kez anlaşılır (alan listesi sürüm başına önbellekte), durum çubuğunda `Fillable form`, View araç çubuğu açık mavi + `Highlight`/`Reset form`; alanlar açık mavi, boş zorunlu alan kırmızı kenarlı; tıklama onay kutusu/radyoyu doldurur, metin kutusu/listede üstüne `text_input`/`pick_list` açılır (Enter/Tab/başka yere tık yazar, Esc bırakır), Tab alan alan gezer, geri alma View kipinde de açık; metin: sürükle, çift tık kelime, Ctrl+A sayfa, Ctrl+C; BUG 1: çok kutulu onay kutusu seçenek adını (`"ja"`) alır | 2026-12-22 | `pdf/tests/form.rs`, `ui/tests/form.rs`, clippy temiz; **pencerede denenmedi** (kullanıcı deneyecek) |
+| Pencerede form doldurma + View kipinde metin seçip kopyalama (0.1.16): doldurulabilir form bir kez anlaşılır (alan listesi sürüm başına önbellekte), durum çubuğunda `Fillable form`, View araç çubuğu açık mavi + `Highlight`/`Reset form`; alanlar açık mavi, boş zorunlu alan kırmızı kenarlı; tıklama onay kutusu/radyoyu doldurur, metin kutusu/listede üstüne `text_input`/`pick_list` açılır (Enter/Tab/başka yere tık yazar, Esc bırakır), Tab alan alan gezer, geri alma View kipinde de açık; metin: sürükle, çift tık kelime, Ctrl+A sayfa, Ctrl+C; BUG 1: çok kutulu onay kutusu seçenek adını (`"ja"`) alır | 2026-12-22 | `pdf/tests/form.rs`, `ui/tests/form.rs`, clippy temiz; pencerede kısmen denendi (vurgu, onay kutusu, radyo; metin kutusu, liste, Tab, geri alma, metin kopyalama denenmedi) |
+| Form doldurunca kutu çerçeveleri kayboluyordu (0.1.17): `/NeedAppearances` artık yalnızca gerekince yazılır (çizilemeyen karakter, çok satırlı alan, `/MK` çerçeveli metin/liste); PDFium bayrağı görünce bütün görünümleri baştan üretiyor. Kalan: bayrak yazılan dosyada `/MK`'sız kutular yine çerçevesiz | 2026-12-22 | `pdf/tests/form.rs`, `render_page` ile bakıldı |
+| Kullanıcı turu 0.1.19–0.1.24: sayfa dışında bırakılan sürükleme biter; liste seçimi ve temanın koyu mavisi açıldı; yazılar koyulaştı (`web-colors`); `Highlight` düğmesi araç çubuğundan kalktı, `Reset form` View çubuğunun sonunda; MCP düğmesi (`MCP:Off` / gri / yeşil bağlı / kırmızı yazma izni bekliyor); özellik panelinde değiştirilemeyen adlar gri; PDFium 160.0.8179 + `pdfium-render` 0.9.8 | 2026-12-22 | `Derle.bat --qe --hizli`, 894 test; kullanıcı denedi: sayfa dışında bırakma, yazı görünümü ve renkler çalışıyor |
+| `Portable\`ye `pdfium.dll` kopyalanmıyordu (`Derle.bat`, `for` değişkeni) | 2026-12-22 | `Derle.bat --hizli` sonrası DLL klasörde |
+| Penceresiz arayüz testleri iced için yeniden yazıldı (0.1.25, `e64bc8d`): `src/testwindow.rs` programın `update`/`view`'ını ve iced görevlerini (odak, ekran resmi) pencere açmadan yürütür; `live_mode` (canlı kip), `pictures` (ekran resimleri, `$PDFTOUCH_SHOTS`) | 2026-12-22 | `Derle.bat --qe --hizli` |
+| MCP `type_text` odaktaki Bul kutusuna (0.1.26), sayfa numarası ve özellik kutularına (0.1.27) da yazar; satır sonu o kutunun Enter'ıdır | 2026-12-22 | `testwindow/live_mode.rs` |
+| Fare hareketinde sayfa baştan okunmuyor (0.1.28): `Document::object_kinds` nesne türlerini dosya değişene kadar tutar; hover 3000 nesnede 42,5 ms → 0,01 ms | 2026-12-22 | `doc/tests/document.rs`, `ui/tests/shell.rs` |
+| Üst üste binme (0.1.29): kırpmadan çıkan nesne sırasını korur, boyutlandırma ve özellik paneli de kırpmadan kurtarır, çoklu sürüklemede önizleme bir kez çizilir | 2026-12-22 | `core/tests/clipboard.rs`, `pdfium/tests/viewer.rs`, `ui/tests/panels.rs`, `ui/tests/marks.rs` |
+| Büyüyen kopyalar (0.1.30): yapıştırma aynı içerikli görüntü/fontu yeniden kullanır, geri alınca dosyadan çıkar (586 KB dosya, 10 yapıştırma: 6442 → 586 KB); kopyalanan kaynak son pano bırakınca bellekten silinir; içerik akışını paylaşan iki sayfada birinin düzenlemesi ötekini silmiyor | 2026-12-22 | `doc/tests/document.rs` |
+| Çalışmayanlar (0.1.31): form doldurmayı geri alınca alanın sayfasında kalır; pencereye bırakılan resim Edit kipinde sayfaya konur (View kipinde belge olarak açılır); pencere boyutu ve büyütülmüş hali hatırlanır; küçük resimler ekran yoğunluğunda çizilir | 2026-12-22 | `ui/tests/form.rs`, `testwindow/window.rs`, `Derle.bat --qe --hizli` |
+| Taşıdıkça yavaşlama (0.1.32): aynı nesneyi yeniden taşımak içeriği büyütmüyor (3000 nesne, 20 taşıma sonrası bir taşıma: 896 → 29 ms); toplu düzenleme içeriği tek geçişte yazar; uzun `BT…ET` yorumlaması artık karesel değil | 2026-12-22 | `core/tests/editor.rs`, `pdfium/tests/viewer.rs` |
+| Açık kalemler (0.1.33): Add Text / Add Image / OCR geri alınınca font ve görüntü dosyadan çıkar; içerik akışını paylaşan sayfaların hepsinin sürümü artar; yarım yazılmış özellik değeri ve açık seçenek listesi sekme kapanınca öteki belgeye geçmez; MCP `move_object` da nesneyi kırpmadan kurtarır (`transform_out_of_clips` çekirdekte, pencereyle ortak) | 2026-12-22 | `doc/tests/document.rs`, `ui/tests/panelstate.rs`, `mcp/tests/edit.rs`; clippy + bütün testler |
+| MCP okuma (0.1.34): `get_text` çok sütunlu sayfayı sütun sütun okur (`session/columns.rs`; kanıt yoksa eskisi gibi), satır içi resimde `encoded_bytes`, kırpılmış resimde `extract_image` yalnızca görünen kısmı verir; testler `vendor/pdfium.dll`'i yeni cargo klasör düzeninde bulamayıp sessizce atlanıyordu, düzeltildi | 2026-12-22 | `mcp/tests/read.rs`, `Derle.bat --qe --hizli` |
+| Klavyeyle form (0.1.35, kullanıcı isteği): Tab / Shift+Tab onay kutusu ve radyonun her kutusunda da durur, Space işaretler (tıklama da klavyeyi o kutuya verir); çok satırlı alan satırlı kutuyla açılır (Enter yeni satır, Ctrl+Enter / Tab / başka yere tık yazar, Esc bırakır); değişmeyen değer geri alma adımı üretmez | 2026-12-22 | `ui/tests/form.rs`, `testwindow/form.rs` (gerçek tuş olayları), `Derle.bat --qe --hizli` |
+| Gerçek pencerede deneme ve çıkan hatalar (0.1.36): parolalı dosya ilk değişikliğe kadar boş görünüyordu (PDFium'a parola verilmiyordu; Import önizlemesi de); yanlış paroladan sonra kutu klavyeyi kaybediyordu; uzun durum mesajı sağdaki kutuları eziyordu; açılışta zoom kutusu `Fit Page` yerine yüzde gösteriyordu | 2026-12-22 | `ui/tests/password.rs`, `testwindow/window.rs`, gerçek pencere, `Derle.bat --qe --hizli` |
+| Açılır listenin ok düğmesi kâğıda ve yazdırma önizlemesine çıkmaz (yazdırmaya özel bellek kopyasında liste düz yazı alanı olur, `PdfFile::paper_bytes`; form çizimini kapatmak bütün alanları siliyordu); `Fit Page` / `Fit Width` sayfa alanı değişince (Edit kipi, panel, pencere boyutu) yeniden uygulanır, sığdırma belge başına hatırlanır (0.1.37) | 2026-12-22 | `ui/tests/form.rs`, `testwindow/window.rs`, `Derle.bat --qe --hizli`; gerçek pencerede denenmedi |
 
 ## Sıradaki adımlar
 
 **Büyük plan (ileride, kullanıcı kararı 2026-12-20):** (çok istemcili pencere bitti: boru silindi, pencere kendi HTTP kapısını taşıyor, 0.1.13)
-- **`get_text` çok sütun:** satırlar aynı taban çizgisindeki parçalardan kurulur; çok sütunlu sayfada sütunlar karışabilir. Sütun algılama (boşluk analizi) yapılacak; önce sentetik çok sütunlu PDF'le test.
-- **`extract_image` kutusu:** kırpılmış görüntüde kutu biraz geniş; satır içi görüntülerde `encoded_bytes` yok.
-- **iced başsız testleri (`livewindow.rs`, `screens.rs`):** canlı kip penceresini (ekran resmi, sanal fare/tuş, `busy`, Allow/Deny) ve ekran görünümünü pencere açmadan denetler; arayüz değişince sessizce bozulan şeyleri yakalar, elle denemeyi azaltır. Slint'le gittiler, `headless.rs` ile yeniden yazılacak.
+- `get_text` çok sütun ve `extract_image` kutusu bitti (0.1.34).
+- **Kullanıcının seçimini bekleyen iki iş (2026-12-22):** (1) OCR+ (8. madde, b); (2) tek pencere (`Açık kalemler > Tek örnek yok`). İkisi de önce kısa plan ister.
+- 0.1.37 gerçek pencerede denenecek: View/Edit düğmesinde sayfa sığmalı; listeli formun Print önizlemesinde ok görünmemeli.
 
-**iced geçişi (2026-12-18):** I1–I8 bitti; I8 `cf38daf` Slint'i sildi (`pdftouch.exe` artık iced). Sıradaki: kullanıcı turu (iced penceresi elle). Slint'le birlikte giden ve iced'de karşılığı olmayan testler: canlı kip pencere testi (`livewindow.rs`: ekran resmi, sanal fare/tuş, `busy`, Allow/Deny sırasında ret) ve başsız ekran görüntüleri (`screens.rs`) — TODO: iced `headless.rs` ile yeniden yazılmalı (kullanıcı kararı).
+**iced geçişi (2026-12-18):** I1–I8 bitti; I8 `cf38daf` Slint'i sildi (`pdftouch.exe` artık iced). Sıradaki: kullanıcı turu (iced penceresi elle).
 
 **Görünüm uyumu işi (kullanıcı isteği, 2026-11-14):** Rust arayüzü Python'a görsel olarak çok
 benzemeli; piksel piksel değil, **fark en çok %5**. Öncelik **Print penceresi** (önizleme dahil).
@@ -107,7 +122,7 @@ Eskiden kalan, bekleyen:
 - "Gözle denenmedi" listesindeki parçalar kullanıcı kullandıkça kapanır.
 6. **MCP sunucusu — bitti (2026-11-18, M1 `45391a7` … M6b `c357207`, M7 bu commit):** kurallar, araçlar, bağlanma ve elle denenecekler `docs/MCP.md`'de; ayrıntı commit'lerde. Açık: `docs/MCP.md > Elle denenecekler`.
 
-7. **Form doldurma (F1, kullanıcı isteği 2026-12-08) — kod bitti, elle denenmedi:** MCP'ye `list_form_fields` + `fill_form` (AcroForm: metin, onay kutusu, radyo, açılır liste/liste kutusu; değer `/V` + basit `/AP` + `/NeedAppearances`). Katmanlar: `pdftouch-pdf/src/form.rs` (L1), `Document::form_fields/fill_form` (L2, tek geri alma adımı), `pdftouch-mcp` (araçlar + batch adımı). Testler: `pdf/tests/form.rs`, `mcp/tests/form.rs`. **Kalan:** (a) gerçek bir form PDF'inde pencerede + başka okuyucuda denemek (`docs/MCP.md > Elle denenecekler`); (b) ~~bitti~~: `/AP` Helvetica + `/Differences` ile ğ Ğ ş Ş ı İ'yi çizer (genişlikler dahil); WinAnsi 128–159 (€ … ™ vb.) kendi koduyla, WinAnsi dışı karakterler `?` ve `NeedAppearances` kalır; liste kutusu `/Q` hizalar ve seçili öğeye kaydırır (`/TI` yazılır); (c) ~~bitti~~: `/Q` Helvetica genişlikleriyle, `/DA` rengi (g/rg/k) + boyutu (0 = sığdır), çok seçimli liste kutusu (`fill_form` dizi alır, `/V` dizi + `/I`, `multi_select` alanı); (d) ~~bitti 2026-12-22~~: pencerede form doldurma (Açık kalemler > Form doldurma); (e) Python karşılığı yok, karşılaştırma betiği yok.
+7. **Form doldurma (F1, kullanıcı isteği 2026-12-08) — kod bitti, pencerede kısmen denendi:** MCP'ye `list_form_fields` + `fill_form` (AcroForm: metin, onay kutusu, radyo, açılır liste/liste kutusu; değer `/V` + basit `/AP`; `/NeedAppearances` yalnızca gerekince). Katmanlar: `pdftouch-pdf/src/form.rs` (L1), `Document::form_fields/fill_form` (L2, tek geri alma adımı), `pdftouch-mcp` (araçlar + batch adımı). Testler: `pdf/tests/form.rs`, `mcp/tests/form.rs`. **Kalan:** (a) gerçek bir form PDF'inde pencerede + başka okuyucuda denemek (`docs/MCP.md > Elle denenecekler`); (b) ~~bitti~~: `/AP` Helvetica + `/Differences` ile ğ Ğ ş Ş ı İ'yi çizer (genişlikler dahil); WinAnsi 128–159 (€ … ™ vb.) kendi koduyla, WinAnsi dışı karakterler `?` olur ve `NeedAppearances` yazılır; liste kutusu `/Q` hizalar ve seçili öğeye kaydırır (`/TI` yazılır); (c) ~~bitti~~: `/Q` Helvetica genişlikleriyle, `/DA` rengi (g/rg/k) + boyutu (0 = sığdır), çok seçimli liste kutusu (`fill_form` dizi alır, `/V` dizi + `/I`, `multi_select` alanı); (d) ~~bitti 2026-12-22~~: pencerede form doldurma (Açık kalemler > Form doldurma); (e) Python karşılığı yok, karşılaştırma betiği yok.
 
 8. **OCR (kullanıcı onayı 2026-12-12):** (a) **BİTTİ** — yeni crate `pdftouch-ocr` (L3, `windows` crate'i yalnızca burada), Object > OCR ve OCR (invisible text) (`Action::Ocr`/`OcrInvisible`, tek görüntü seçiliyken açık), MCP `ocr_image`; satırlar görüntünün matrisine göre Add Text'in insert yoluyla (`add_text_as`, `Tr 3` seçeneği) tek geri alma adımında yazılır; Windows OCR dili yoksa hata mesajı, testler atlanır. Bilinen sınır: yazı tipi genişliği satır genişliğine uydurulmaz (Tz yok), renk hep siyah. (b) **OCR+** bekliyor: seçili alanın görüntüsü MCP ile bağlı yapay zekâya verilir, o biçime (kalın, hizalama, tablo) dikkat ederek mevcut ekleme araçlarıyla tek geri alma adımında yazar; MCP'ye "seçili alanın görüntüsü" aracı gerekir (`render_object` buna yakın); yalnızca bağlı bir yapay zekâ varken çalışır.
 
@@ -115,27 +130,20 @@ Eskiden kalan, bekleyen:
 
 Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
 
-- **Form doldurma, pencerede (2026-12-22) — bilinçli bırakılanlar:** çok satırlı metin kutusu tek
-  satırlık kutuyla doldurulur (Enter yazar); çok seçimli liste kutusu pencerede tek seçim alır (MCP
-  dizi alır); Tab yalnızca metin kutusu ve listeler arasında gezer, onay kutusu/radyo tıklamayla
-  (Space ile işaretleme yok); Reset Form onay sormaz (Undo geri alır); hesaplanan alanlar,
+- **Form doldurma, pencerede (2026-12-22) — bilinçli bırakılanlar:** çok seçimli liste kutusu pencerede tek seçim alır (MCP
+  dizi alır); açılır listede seçim fareyle yapılır (Tab durur, ok tuşları
+  seçmez); Reset Form onay sormaz (Undo geri alır); hesaplanan alanlar,
   JavaScript, imza alanı, Flatten, FDF/XFDF yok. Vurgu ayarı kalıcı değil (her açılışta açık).
-- **MCP BUG 2 (2026-12-21, kullanıcı raporu):** `ui_state` + `screenshot` sonrası HTTP kapısı yanıt
-  vermez oldu, `GET /mcp` hiç bitmedi; şüpheli: pencere çağrısı ya da arada açılan ikinci belge.
-  İncelenmedi.
+- ~~**MCP BUG 2** (`ui_state` sonrası HTTP kapısı cevapsız)~~ bitti 2026-12-22 (0.1.18): iced'in `is_focused`'u
+  ekranda olmayan kutu için hiç cevap üretmiyordu; `iced/src/live.rs` `FindFocus` her zaman cevaplar. Canlı pencerede denendi.
 
-- **Seçim çerçevesi sayfa dışında bırakılınca takılı kalıyor (2026-12-20, kullanıcı gözlemi):** sayfada
-  çerçeve seçimi başlatılıp fare tuşu basılıyken imleç sayfanın dışına götürülüp bırakılınca çerçeve
-  açık kalıyor; tuş bırakılmış olduğu halde sürükleme bitmiyor. Olması gereken: sayfayı aşan bir
-  seçimde tuş sayfa dışında bırakılırsa, bırakıldığı nokta çerçevenin son köşesi olur, seçim o
-  çerçeveyle tamamlanır ve bu sırada başka hiçbir etkileşim devreye girmez (fare yakalama, sayfa
-  dışı bırakmayı da bu sürüklemeye bağlar).
 - **Gözle denendi (Slint, 2026-10-25/26):** sürükle-bırak, önizlemede sürükleme, Print to PDF'e
   gerçek yazdırma, snap/Win+ok, bul çubuğu, koyu tema, özellik grupları, Ctrl+Tab, dikey sekme,
   yatay sekmede ok tuşları, About/Shortcuts/Settings, Edit kipi + seçme + sürükleyerek taşıma;
   **yüksek DPI** (S7'de: ekran %135 ve `SLINT_SCALE_FACTOR=2`; küçük resimler ekran yoğunluğunda keskin).
-- **Gözle denenmedi (yalnızca davranış testi var):** Add Text / Edit Object / renk ve sayfa
-  pencereleri; Import Page(s) önizlemesi; parola penceresi; resim nesnesinin gerçek Windows
+- **Gözle denendi (iced, 2026-12-22):** form doldurma (klavye ve fare), Highlight / Reset form, Add Text,
+  Edit Text, geri al / yinele, Import Page(s), parola penceresi, metin seçip kopyalama, Save As, Print to PDF.
+- **Gözle denenmedi (yalnızca davranış testi var):** renk ve sayfa pencereleri; resim nesnesinin gerçek Windows
   panosuna konması; PDF görüntüleyici kaydının gerçek kayıt defterinde; Print > Properties, gerçek
   kâğıt yazıcı; dikey sekme şeridinde ok tuşları.
 - **Ölçek değişince pencere boyutu:** `SLINT_SCALE_FACTOR=2` ile (OS %135) kayıtlı boyut ekrandan
@@ -160,6 +168,11 @@ Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
 - **Sınırlar:** yazdırılan sayfa en çok 64 milyon piksel (`MAX_PIXELS`), kopyaları program dizer;
   resim belgesi BMP/GIF(ilk kare)/TIFF(ilk sayfa)/WebP/PNG/JPEG açar, PNG ya da JPEG kaydeder;
   pano bitmap'i yalnızca 24/32 bit; kaplama sınırı `MAX_OVERLAYS = 40`.
+
+- **Python karşılaştırması (0.1.29–0.1.33 sonrası) koşulmadı:** Python sürümü ve `pikepdf` bu bilgisayarda yok
+  (2026-12-22). Betikler Rust klasörünü artık kendi yerlerinden bulur; Python klasörü (`PY_SRC`) hâlâ sabit yol.
+- **`get_text` sütun sınırları:** iki yanı da uzun yazılı tablo sütun sanılır; 5 satırdan kısa sütun ve 0,8 em'den
+  dar oluk bölünmez; döndürülmüş metin aramaya girmez. `extract_image` `original` saklı JPEG'i kırpmadan verir.
 
 ## Riskler (hâlâ geçerli)
 
@@ -246,6 +259,8 @@ göstergedir. Ölçüm 2026-10-26, S7 sonrası (yalnızca Slint):
 | `pdftouch-app` (L4) | 16.222 + 3.130 `.slint` | 6.027 | `ui/` ~5.944 |
 | **Toplam** | **28.482 + 3.130** | **14.412** | Python ~8.075 satır program |
 
+- **Form düzeltmeleri + BUG 2 (2026-12-22, 0.1.17–0.1.18):** iki commit, debug derleme; release süresi ve boyutu ölçülmedi. Tek oturum, ajan yok.
+- **Kullanıcı turu 0.1.19–0.1.24 (2026-12-22):** her adım bir commit, debug derleme; release süresi ve boyutu ölçülmedi. Tek oturum, ajan yok.
 - **MCP (M1–M7, 2026-11-18):** `pdftouch-mcp` `src/` 8053, `tests/` 3174 satır; app tarafı (`live.rs`, `pipe.rs`, `shell/lend.rs`, `tests/live*.rs`) 1059 satır + `slintapp.rs`'e ~420 (`wc -l`); `pdftouch-mcp.exe` 7,1 MB; 7 ajan oturumu (4 Opus-low, 3 Sonnet-medium), sırayla; 2026-11-18'de 793 test.
 - **egui → Slint geçişinin bedeli:** S7'de egui yarısı silinince app `src/` 19.688 → 16.222 (−3.466),
   `tests/` 6.502 → 6.027 (−475). Karşılaştırma: 2026-10-21'de app (yalnızca egui) `src/` 11.893
@@ -273,7 +288,9 @@ göstergedir. Ölçüm 2026-10-26, S7 sonrası (yalnızca Slint):
 - **Görünüm uyumu işi (2026-11-17):** app `src/` 16659, `.slint` 3375, `tests/` 6252 satır (`wc -l`); işin kendisi ~+250 satır (`Headless`, `screens.rs`, form satırları). Print penceresi 22 alan satırından ~14 satıra indi.
 - **Görünüm uyumu oturumu (2026-11-17):** 4 ajan + ana oturum, `git diff --shortstat c7cdec2 HEAD`: 15 dosya, +453 / −129 satır (net ~+324). Ajan süreleri kabaca: ajan 1 ~15 dk duvar (~25 dk ajan süresi), ajan 2 ~37 dk, ajan 3 ~1,5 sa, ana oturum (doğrulama + DURUM) ~35 dk, bunun ~10 dk'sı `Derle.bat` (tam derleme). Sonrası: app `src/` 16.874, `.slint` 3.452, `tests/` 6.286 satır.
 - **iced geçişi I1–I7 (2026-12-18):** `pdftouch-iced` `src/` 5.079 satır (testler içinde), `pdftouch-ui` `src/` 16.035 (çoğu Slint'ten taşındı); iced debug exe 45,7 MB (I5) → 49,3 MB (I7d); `--hizli` toplam 87 sn (I7d, testler dahil) ile 3 dk 38 sn (I6) arası; 5 ajan oturumu sırayla (Opus-low ve Sonnet-medium) + ana oturumda küçük işler.
+- **iced penceresiz testler (2026-12-22):** `pdftouch-iced/src/testwindow*` ~430 satır test kodu; yeni bağımlılık yok; ana oturum (Sonnet, ajansız).
 - **I8, Slint'in silinmesi (2026-12-18, `cf38daf`):** commit 46 dosya, +322 / −10.049 satır (`pdftouch-app` tek başına −7.692: `slintapp.rs` 2.614, `main.slint` 3.838; kalanı çoğu `Cargo.lock`). Test sayısı 869 → 864 (Slint'e bağlı 5 test gitti: `livewindow`, `screens`, 3 menü bloğu/slot testi; katman 5, ikon 2, menü 3 testi taşındı). `Derle.bat --hizli` 137 sn (testler dahil, artımlı). Debug exe 49,3 MB. **LTO'lu release exe 21,6 MB** (Slint `pdftouch.exe` ~26,6 MB: −5 MB); yalnızca `pdftouch-iced` release derlemesi 3 dk 44 sn (Slint'te tam release ~4 dk 50 sn). Bir ajan oturumu (Opus).
+- **Açık kalemler, klavyeyle form, pencere denemesi (0.1.33–0.1.37, 2026-12-22):** `src/` +1333 / −244, `tests/` +618 / −4 satır; yeni bağımlılık yok; `Derle.bat --hizli`, release süresi ve boyutu ölçülmedi; ana oturum (Opus) + MCP okuma için bir Sonnet-medium ajan.
 - **Gözlem:** Rust'ta çekirdek ucuz ve doğrulanabilir; pahalı kalem arayüz (egui'de her şey elle
   kurulur). B4+B7 app'e ~2.700 satır, B3 ~1.050, B6 ~1.500 satır `src/` ekledi.
 
@@ -337,6 +354,17 @@ göstergedir. Ölçüm 2026-10-26, S7 sonrası (yalnızca Slint):
 20. **CMap kayıt sınırı** (`MAX_CMAP_CODES` = 1 Mi): `<00000000> <FFFFFFFF>` gibi `bfrange` Python'da
     dört milyar kayıt üretir (bellek biter), Rust `CMapError::TooManyCodes` döner (font yüklenmez).
     `/W` aralığı 0xFFFF'te kırpılır (iki baytlık kodun ötesi hiç sorulmaz): davranış aynı.
+21. **Kırpmadan çıkan nesne** (`free_from_clips`): taşınan, döndürülen ya da boyutlandırılan nesne kendisini
+    çerçeveleyen kırpmadan çıkarsa Rust o kırpmayı bırakır (`158d5fc`; Python'da nesne kırpmada kalır).
+    2026-12-22'den beri üst üste binme sırasındaki yerinde kalır (öneri; kullanıcı itiraz ederse eskisi: en üste).
+    İçerik orada güvenle bölünemiyorsa (`unclip.rs`) yine en üste çizilir.
+22. **Yapıştırılan kaynağın adı** (`add_clip_resource`): dosyada içeriği birebir aynı görüntü/font varsa Rust onu
+    kullanır; sayfada zaten varsa adı da kalır (`Im1`, eskiden `Im1_c1`). Yapıştırma geri alınınca eklediği kaynak
+    dosyadan çıkar, adı boşalır. Python'la yeniden karşılaştırılmadı (2026-12-22; `karsilastir_clipboard.py` koşulmadı).
+23. **Aynı nesnenin yeniden düzenlenmesi** (`PageEditor`): Python her taşımada, stilde ve opaklıkta yeni bir `q … Q`
+    (metinde `Tm`, `gs`) ekler; Rust yalnızca ilkinde ekler, sonrakileri kendi yazdığına işler (matrisler çarpılır,
+    en çok 10 ondalık). Geri al/yinele, nesne sayısının değişmesi ya da dosyanın yeniden açılması sonrası ilk düzenleme
+    yine sarar. Python'la karşılaştırılmadı (2026-12-22; `karsilastir_editor.py` koşulmadı).
 
 ## A5'ten sonra düzeltilecek (Python'la aynı bırakıldı; ikisinde birlikte düzeltilmeli)
 

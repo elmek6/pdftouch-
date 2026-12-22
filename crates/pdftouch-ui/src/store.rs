@@ -149,14 +149,14 @@ pub struct WindowState {
 }
 
 impl WindowState {
-    /// The smallest window the program asks for, the same as the window's own minimum.
+    /// The smallest size kept.
     pub const MIN: (f32, f32) = (640.0, 420.0);
     /// The largest size believed; a stored size beyond it is a damaged one.
     pub const MAX: f32 = 20_000.0;
-    /// The window before one was ever stored (Python `resize(1280, 860)`).
+    /// The window before one was ever stored.
     pub const FIRST: Self = Self {
-        width: 1280.0,
-        height: 860.0,
+        width: 1100.0,
+        height: 800.0,
         maximized: false,
     };
 

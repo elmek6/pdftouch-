@@ -620,7 +620,7 @@ impl Pointer {
 }
 
 /// The smallest rectangle holding both.
-fn union(a: Rect, b: Rect) -> Rect {
+pub(crate) fn union(a: Rect, b: Rect) -> Rect {
     Rect {
         left: a.left.min(b.left),
         top: a.top.min(b.top),

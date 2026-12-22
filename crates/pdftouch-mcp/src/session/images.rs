@@ -2,6 +2,7 @@
 //! data, and one of them drawn small by PDFium (masks, rotation and colour spaces as the page
 //! shows them) or, with `original`, its JPEG bytes as they are stored.
 
+use pdftouch_core::clipboard::clip_bounds;
 use pdftouch_core::interpreter::ObjectData;
 use serde_json::json;
 
@@ -37,6 +38,10 @@ impl Session {
                                 ObjectData::XObject(xobject) => Some(xobject.name.clone()),
                                 _ => None,
                             };
+                            let inline_bytes = match &object.data {
+                                ObjectData::InlineImage(image) => Some(image.data.len()),
+                                _ => None,
+                            };
                             Some((
                                 object.index,
                                 name.clone(),
@@ -50,7 +55,7 @@ impl Session {
                                     colour_space: info.colorspace,
                                     bits_per_component: info.bpc,
                                     filter: info.filter,
-                                    encoded_bytes: None,
+                                    encoded_bytes: inline_bytes,
                                     inline: name.is_none(),
                                 },
                             ))
@@ -71,7 +76,9 @@ impl Session {
                     .as_ref()
                     .and_then(|boxes| boxes.get(index).copied())
                     .map(RectPt::of);
-                row.encoded_bytes = name.and_then(|name| doc.file().xobject_len(page, &name));
+                if let Some(name) = name {
+                    row.encoded_bytes = doc.file().xobject_len(page, &name);
+                }
                 rows.push(row);
             }
         }
@@ -94,7 +101,7 @@ impl Session {
         };
         let (doc, page, index) = self.address(args.address())?;
         let page_version = wire_version(doc.page_version(page));
-        let (info, name) = {
+        let (info, name, clip) = {
             let editor = doc.editor(page).map_err(|error| file_error(&error))?;
             let object = editor.object(index).map_err(|_| {
                 ToolError::new(
@@ -113,7 +120,21 @@ impl Session {
                 ObjectData::XObject(xobject) => Some(xobject.name.clone()),
                 _ => None,
             };
-            (info, name)
+            // the box of everything the clipping paths around it let through
+            let clip = object
+                .state
+                .clips
+                .iter()
+                .filter_map(clip_bounds)
+                .reduce(|a, b| {
+                    [
+                        a[0].max(b[0]),
+                        a[1].max(b[1]),
+                        a[2].min(b[2]),
+                        a[3].min(b[3]),
+                    ]
+                });
+            (info, name, clip)
         };
         let render = |scale: Option<f64>, dpi: Option<f64>| RenderObjectArgs {
             doc: args.doc,
@@ -127,7 +148,7 @@ impl Session {
             quality: args.quality,
         };
         if !args.original {
-            return self.render_object(render(None, Some(args.dpi.unwrap_or(100.0))));
+            return self.render_object_within(render(None, Some(args.dpi.unwrap_or(100.0))), clip);
         }
         if args.dpi.is_some() || args.format.is_some() || args.quality.is_some() {
             return Err(invalid(
@@ -179,6 +200,6 @@ impl Session {
                 Some(best.map_or(value, |b| b.max(value)))
             })
             .unwrap_or(DEFAULT_PAGE_SCALE);
-        self.render_object(render(Some(scale), None))
+        self.render_object_within(render(Some(scale), None), clip)
     }
 }

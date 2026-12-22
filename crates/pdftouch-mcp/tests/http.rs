@@ -76,7 +76,8 @@ fn the_right_token_gets_an_answer_and_a_wrong_one_403() {
         !head.contains("Access-Control-Allow-Origin"),
         "no Origin, no CORS: {head}"
     );
-    let wrong = format!("{}0", &token[..63]);
+    let last = if token.ends_with('0') { '1' } else { '0' };
+    let wrong = format!("{}{last}", &token[..63]);
     assert_eq!(post(port, &[("X-Token", &wrong)], INIT).0, 403);
     assert_eq!(post(port, &[], INIT).0, 403);
     // a notification has no reply

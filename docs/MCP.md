@@ -95,7 +95,7 @@ alone or together with the user in the open PDF Touch+ window.
 | `document_info` | `doc` | info fields, page sizes, `epoch`, `dirty` |
 | `set_info` | `doc, fields` | — |
 | `list_form_fields` | `doc, page?, only_empty?, only_filled?, name_prefix?, offset?, limit?` | `{total, fields[{name, kind, value, options, read_only, max_len?, multiline, page?, rect?}]}` (AcroForm; boş liste = formsuz dosya) |
-| `fill_form` | `doc, values` | `{epoch}`; `values`: alan adı → metin / `true`/`false` (onay kutusu) / metin dizisi (çok seçimli liste kutusu, `list_form_fields > multi_select`); hepsi ya da hiçbiri, tek geri alma adımı, batch adımı olabilir |
+| `fill_form` | `doc, values` | `{epoch}`; `values`: alan adı → metin / `true`/`false` (onay kutusu) / metin dizisi (çok seçimli liste kutusu, `list_form_fields > multi_select`); çok kutulu onay kutusunda seçenek adı (`"ja"`; `""` kaldırır); hepsi ya da hiçbiri, tek geri alma adımı, batch adımı olabilir |
 | `close_document` | `doc, discard?` | — (error `unsaved` if dirty and not discard) |
 | `save` | `doc` | — |
 | `save_as` | `doc, path, overwrite?` | — |
@@ -107,9 +107,9 @@ alone or together with the user in the open PDF Touch+ window.
 | `list_objects` | `doc, page, kinds?, in_rect?, fields?[], offset?, limit?` | `{page_version, editable, total, objects[{index, kind, bbox, matrix, fill, stroke, opacity, font?, text?}]}` |
 | `get_object` | address | full detail |
 | `find_text` | `doc, query, regex?, case?, whole_word?, pages?, offset?, limit?` | `{total, hits[{page, rects[]}]}` |
-| `get_text` | `doc, pages?, from_line?, to_line?, max_chars?` (200000; ≤ 2000000), `with_boxes?` | `{lines[{page, line, text \| text_sha256, cut?, bbox_pt?}], next?, unread_pages?}`: aynı taban çizgisinde art arda gelen metin parçaları bir satır (yorumlayıcı sırası) |
+| `get_text` | `doc, pages?, from_line?, to_line?, max_chars?` (200000; ≤ 2000000), `with_boxes?` | `{lines[{page, line, text \| text_sha256, cut?, bbox_pt?}], next?, unread_pages?}`: aynı taban çizgisinde art arda gelen metin parçaları bir satır (yorumlayıcı sırası). Sütunlu sayfada sütunlar sırayla okunur (üst, sol, sağ, alt); yalnızca net kanıtla (en az 5 satır boş oluk, iki yanda uzun düz metin), tablo/form satırları bölünmez, döndürülmüş metin sütun aramasına girmez |
 | `list_images` | `doc, pages?, offset?, limit?` | `{total, images[{page, page_version, index, bbox_pt?, pixel_width, pixel_height, colour_space, bits_per_component, filter, encoded_bytes?, inline?}]}` (veri çekmeden) |
-| `extract_image` | address, `dpi?` (gösterilen boyuta göre, 100), `max_px?, format?, quality?, original?` | PNG/JPEG; `original`: saklı JPEG baytı ya da kendi piksel boyutunda PNG |
+| `extract_image` | address, `dpi?` (gösterilen boyuta göre, 100), `max_px?, format?, quality?, original?` | PNG/JPEG; `original`: saklı JPEG baytı ya da kendi piksel boyutunda PNG. Kırpılmış resimde resim ve `region`, nesne kutusunun kırpma yollarının kutularıyla kesişimidir (görünen kısım; dikdörtgen olmayan kırpmada onu saran kutu); hiçbir şey görünmüyorsa nesne kutusunun tamamı. `original` ile saklı JPEG kırpılmaz. `render_object` nesne kutusunu verir |
 | `render_page` | `doc, page, dpi?` (varsayılan 100) veya `scale?`, `max_px?, format? (png/jpeg), quality?, clip?`, `highlight?[]` | PNG/JPEG + `width_px, height_px, bytes, dpi` |
 | `render_object` | address, `dpi?`/`scale?, max_px?, format?, quality?` | PNG/JPEG |
 | `render_pages` [async] | `doc, pages, dpi?`/`scale?, max_px?, format?, quality?` | job → resim listesi |
@@ -119,7 +119,7 @@ alone or together with the user in the open PDF Touch+ window.
 | Tool | Args |
 |---|---|
 | `edit_text` | address, `text` |
-| `move_object` | address, `dx_pt, dy_pt` or `matrix` |
+| `move_object` | address, `dx_pt, dy_pt` or `matrix`; a clip that only framed the object lets go of it, `index` comes back only when it changed |
 | `set_style` | address, `fill?, stroke?, line_width_pt?` |
 | `set_opacity` | address, `alpha` |
 | `delete_object` | address |
@@ -265,31 +265,30 @@ söylemiyordu; iced sürümünde de yok); yerine `minimized`.
 
 ## 8. Bağlanma (Claude Code)
 
-Köke `.mcp.json` konmaz (kök kuralı); sunucu kullanıcı ayarına eklenir. `<proje>` = bu klasör.
+Ayrı bir sunucu exe'si **yok** (`pdftouch-mcp.exe` ve başsız kip `e27b2ff` ile kaldırıldı; `target\` altında
+kalmış bir kopya eskidir). Sunucu açık penceredir: program çalışırken istemci aşağıdaki HTTP adresine bağlanır.
 
-```
-# Başsız: kendi belgelerini açar, yalnızca --root altında; yazma için --allow-write
-claude mcp add pdftouch -- "<proje>\target\release\pdftouch-mcp.exe" --root "<pdf klasörü>" --feedback "<proje>\docs\mcp-todo.md"
-
-`--hizli` kipinde güncel sunucu `target\debug\pdftouch-mcp.exe`, `--ltosuz`'da `target\ltosuz\`, tam derlemede `target\release\`dır; eski bir exe yeni araçları göstermez (M-8): `help` ilk satırda sürümü ve araç sayısını söyler.
 **HTTP kapısı (M-7; 0.1.13'ten beri pencerenin kendisinde):** tarayıcıdaki bir ajan (Chrome eklentisi) süreç başlatamaz; bunun için aynı JSON-RPC düz HTTP ile, **yalnızca `127.0.0.1`**'de, sırayla tek istek / tek cevap.
-- **Pencerede (canlı kip):** kapı varsayılan olarak **açık** (`Setting::AiAccess`, durum çubuğundaki **AI** düğmesi / View > AI Access kapatır). Belirteç **yok**: bir ajan ilk geldiğinde pencerede "Bir ajan bağlanmak istiyor, izin veriyor musunuz?" sorusu çıkar (kaynak `Origin` + `User-Agent` gösterilir); **Allow** ajanı izin listesine yazar (`Setting::AiAllowed`, sonraki açılışta da geçerli), **Deny** 5 dakika reddeder (403). Liste View > Forget AI Permissions ile silinir. Gri = kapalı, yeşil = dinliyor, **kırmızı = bir ajan konuşuyor** (son istekten 30 sn). Port 8765 (doluysa düğme kapanır, ipucu nedenini söyler); adres `http://127.0.0.1:8765/mcp`. `Host` denetimi (DNS rebinding) aynı kalır. Dikkat: tarayıcıdaki herhangi bir sayfa soru çıkarabilir; kaynağı tanımıyorsanız Deny deyin.
-- **Başsız (pencere yok):** `pdftouch-mcp.exe --root "<pdf klasörü>" --http 8765 [--allow-origin <kaynak>]`; kendi belgeleri, `--root` / `--allow-write` kuralları aynı.
-- **Belirteç (yalnızca başsız `--http`):** kapı her açılışta yeni (32 rastgele bayt, `getrandom`, 64 hex), dosyaya yazılır:
-  varsayılan `%LOCALAPPDATA%\PDFTouch\mcp-http-token.txt` (`--token-file <dosya>` ile değişir). Yol stderr'e
-  yazılır, belirtecin kendisi hiçbir loga yazılmaz. Kullanıcı dosyadaki belirteci ajanın sohbetine yapıştırır.
-- **Her istek:** `POST /mcp` (ya da `/`), gövde tek JSON-RPC mesajı, başlık `X-Token: <belirteç>` (yoksa/yanlışsa 403).
+- **Pencerede (canlı kip):** kapı varsayılan olarak **açık** (`Setting::AiAccess`, durum çubuğundaki **MCP** düğmesi / View > AI Access kapatır). Belirteç **yok**: bir ajan ilk geldiğinde pencerede "Bir ajan bağlanmak istiyor, izin veriyor musunuz?" sorusu çıkar (kaynak `Origin` + `User-Agent` gösterilir); **Allow** ajanı izin listesine yazar (`Setting::AiAllowed`, sonraki açılışta da geçerli), **Deny** 5 dakika reddeder (403). Liste View > Forget AI Permissions ile silinir. `MCP:Off` = kapalı, gri `MCP` = dinliyor, yeşil = bir ajan bağlı (son istekten 30 sn), **kırmızı = dosya yazma izni bekliyor**. Port 8765 (doluysa düğme kapanır, ipucu nedenini söyler); adres `http://127.0.0.1:8765/mcp`. `Host` denetimi (DNS rebinding) aynı kalır. Dikkat: tarayıcıdaki herhangi bir sayfa soru çıkarabilir; kaynağı tanımıyorsanız Deny deyin.
+- **Her istek:** `POST /mcp` (ya da `/`), gövde tek JSON-RPC mesajı.
   `Host` `127.0.0.1:<port>` ya da `localhost:<port>` olmalı (DNS rebinding → 403). `Origin` varsa
-  izinli kaynaklarda olmalı (yoksa 403; pencerede: `https://claude.ai` ve her `chrome-extension://…`; başsızda `--allow-origin` listesi); cevapta yalnızca o kaynak döner (`Access-Control-Allow-Origin: *` **yok**).
-  `OPTIONS` ön uçuşu izinli kaynağa 204 (Chrome'un `Private-Network` isteği dahil). Bildirim 202, cevap 200 `application/json`.
+  soru penceresinde gösterilir; izni kullanıcı verir. Cevapta yalnızca o kaynak döner (`Access-Control-Allow-Origin: *` **yok**).
+  `OPTIONS` ön uçuşu 204 (Chrome'un `Private-Network` isteği dahil). Bildirim 202, cevap 200 `application/json`.
 - **Sınırlar:** başlık 16 KB (431), gövde 12 MB (413), `Content-Length` şart (411), okuma 10 sn (408), GET 405.
   Pencere 300 sn içinde cevap vermezse `busy`. 
-`pdfium.dll` exe'nin yanında olmalı (Derle.bat dağıtım klasörüne koyar). Bayraklar: `--root <klasör>` (çoklu),
-`--allow-write`, `--redact`, `--feedback <dosya>`, `--http <port>`, `--token-file <dosya>`, `--allow-origin <kaynak>` (çoklu).
+`pdfium.dll` exe'nin yanında olmalı (Derle.bat dağıtım klasörüne koyar).
 
 ## 9. Elle denenecekler (pencerede; testlerde geçti, gerçek pencerede denenmedi)
 
-- [ ] Form doldurma (`fill_form`): gerçek bir form PDF'inde doldur, `save_as` ile kaydet, PDFium'un (pencere) ve başka bir okuyucunun (tarayıcı/Acrobat) değeri gösterdiğine bak; Türkçe karakterli metin (`NeedAppearances` yolu), radyo düğmesi ve açılır liste.
+- [x] Pencerede metin kutusu, çok satırlı kutu, açılır liste, Tab, Ctrl+Z (2026-12-22).
+- [x] Vurgu (`Fillable form`) ve `Reset form` (2026-12-22).
+- [ ] Edit kipine geçince vurgu ve metin seçimi kalkıyor.
+- [x] Metin seçme (sürükle, çift tık, Ctrl+A) ve Ctrl+C: panoda doğru metin (2026-12-22).
+- [ ] AI düğmesi açılınca adres panoya kopyalanıyor.
+- [x] `Agree` tipi tek onay kutusu tıklayınca ve Space ile işaretleniyor (2026-12-22).
+- [ ] Doldurulan dosya başka okuyucuda (Edge, Acrobat) doğru görünüyor; Türkçe karakterli metin.
+- [x] Onay kutusu (nein/ja) ve radyo tıklayınca işaretleniyor, vurgu ve `Fillable form` görünüyor (2026-12-22).
+- [x] `ui_state` + `screenshot` ardışık çağrıları cevap veriyor (BUG 2, 2026-12-22).
 - [x] Canlı kipte `save_as` → Allow: dosya yazılıyor; Deny: `denied_by_user` (2026-11-18, kullanıcı bastı). Ajan Allow'a basamaz; izin sistemi de engelliyor.
 - [x] Pencerede elle yapılan düzenleme `history`'de `by: user` (2026-11-18).
 - [ ] Ctrl+Z gerçek pencerede yapay zekanın adımını da geri alıyor (testte geçiyor).

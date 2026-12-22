@@ -69,6 +69,21 @@ impl Panels {
         self.props.editing.is_some()
     }
 
+    /// The screen's scale: thumbnails are drawn with that many pixels to each of theirs.
+    pub fn set_density(&mut self, density: f64) {
+        self.strip.set_density(density);
+    }
+
+    /// The size a thumbnail is shown at and its picture's pixels, for the window tests.
+    #[cfg(test)]
+    pub fn thumb(&self, page: usize) -> Option<((usize, usize), (u32, u32))> {
+        let thumb = self.strip.get(page)?;
+        match &thumb.image {
+            image::Handle::Rgba { width, height, .. } => Some((thumb.size, (*width, *height))),
+            _ => None,
+        }
+    }
+
     /// The thumbnail view's height, as far as the window says.
     pub fn set_height(&mut self, height: f32) {
         self.height = height.max(1.0);
@@ -178,6 +193,19 @@ impl Panels {
 
     // ------------------------------------------------------------------ properties
 
+    /// The line of the property `label`, for the window tests.
+    #[cfg(test)]
+    pub fn line_named(&self, label: &str) -> Option<usize> {
+        self.lines.iter().position(|line| line.label == label)
+    }
+
+    /// What the line of `label` shows, for the window tests.
+    #[cfg(test)]
+    pub fn value_of(&self, label: &str) -> Option<&str> {
+        let line = self.lines.iter().find(|line| line.label == label)?;
+        Some(&line.shown)
+    }
+
     /// Write the property list again from what the controller says now.
     pub fn properties(&mut self, ctl: &mut Controller) {
         let on = ctl.show_props && ctl.shell.current().is_some() && ctl.shell.mode() == Mode::Edit;
@@ -187,7 +215,10 @@ impl Panels {
             self.choice = None;
             return;
         }
-        self.props.begin(&ctl.shell);
+        if self.props.begin(&ctl.shell) {
+            // an open drop-down belongs to what was shown before
+            self.choice = None;
+        }
         let groups = ctl.shell.properties();
         self.lines = self.props.lines(&groups);
     }
@@ -349,11 +380,16 @@ impl Panels {
                     )
                     .into()
                 };
+                // the label of a row that cannot be changed is grey
+                let label = text(line.label.clone()).size(TEXT).wrapping(Wrapping::None);
+                let label = if line.kind == LineKind::Info {
+                    label.color(weak)
+                } else {
+                    label
+                };
                 row![
                     // a long label is cut at its column, not drawn over the value
-                    container(text(line.label.clone()).size(TEXT).wrapping(Wrapping::None))
-                        .width(Length::FillPortion(2))
-                        .clip(true),
+                    container(label).width(Length::FillPortion(2)).clip(true),
                     container(value).width(Length::FillPortion(3)).clip(true),
                 ]
                 .padding(iced::Padding::default().left(16))

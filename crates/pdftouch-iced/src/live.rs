@@ -44,6 +44,14 @@ pub fn note_user_input() {
     }
 }
 
+/// Set the clock of the one-second rule, for the window tests.
+#[cfg(test)]
+pub fn set_user_input(at: Option<Instant>) {
+    if let Ok(mut last) = LAST_USER_INPUT.lock() {
+        *last = at;
+    }
+}
+
 fn last_user_input() -> Option<Instant> {
     LAST_USER_INPUT.lock().ok().and_then(|last| *last)
 }
@@ -54,6 +62,8 @@ pub struct Facts<'a> {
     pub minimized: bool,
     /// The text box that has the keyboard.
     pub focused: Option<FocusedField>,
+    /// What that box holds.
+    pub held: &'a str,
     /// The page under a window point (pixels), with the point in that page's view pixels;
     /// `Some(page)` answers for that page wherever the point is (the end of a drag).
     pub locate: &'a dyn Fn(f64, f64, Option<usize>) -> Option<(usize, view::Point)>,
@@ -91,7 +101,7 @@ struct Ask {
 
 /// The questions about callers are numbered from here, so that they never meet the number of
 /// a job of the server (whose answers go the other way).
-const ASK_BASE: u64 = 1 << 62;
+pub(crate) const ASK_BASE: u64 = 1 << 62;
 
 impl Bridge {
     /// A bridge whose gate is off; [`Self::sync_gate`] starts it when the switch is on.
@@ -111,6 +121,12 @@ impl Bridge {
             next_ask: ASK_BASE,
             synced: false,
         }
+    }
+
+    /// Queue an event as the gate's thread does, for the window tests.
+    #[cfg(test)]
+    pub fn queue(&self, event: GateEvent) {
+        let _ = self.events_in.send(event);
     }
 
     /// Keep the gate's list of allowed callers the same as the stored one.
@@ -337,7 +353,27 @@ pub fn window_work(ctl: &mut Controller, call: &WindowCall, facts: &Facts) -> Wo
         }),
         WindowCall::TypeText(args) => gate(ctl)
             .and_then(|()| pdftouch_ui::live::check_text(&args.text))
-            .map(|()| typed(&args.text)),
+            .map(|()| match facts.focused {
+                Some(FocusedField::FindBox) => typed_into_box(
+                    facts.held,
+                    &args.text,
+                    Message::FindText,
+                    &Message::FindSubmit,
+                ),
+                Some(FocusedField::PageBox) => typed_into_box(
+                    facts.held,
+                    &args.text,
+                    Message::PageBox,
+                    &Message::PageSubmit,
+                ),
+                Some(FocusedField::PropertyEdit) => typed_into_box(
+                    facts.held,
+                    &args.text,
+                    Message::PropText,
+                    &Message::PropFinished,
+                ),
+                _ => typed(&args.text),
+            }),
     };
     match played {
         Ok(messages) => Work::Play(messages),
@@ -390,6 +426,28 @@ fn typed(text: &str) -> Vec<Message> {
         }
         if !line.is_empty() {
             out.push(Message::Dialog(DialogMessage::Type(line.to_owned())));
+        }
+    }
+    out
+}
+
+/// Text typed into a box of the window (find, page, property) goes to the end of what it holds;
+/// a new line is the box's Enter.
+fn typed_into_box(
+    held: &str,
+    text: &str,
+    change: fn(String) -> Message,
+    enter: &Message,
+) -> Vec<Message> {
+    let mut held = held.to_owned();
+    let mut out = Vec::new();
+    for (at, line) in text.split('\n').enumerate() {
+        if at > 0 {
+            out.push(enter.clone());
+        }
+        if !line.is_empty() {
+            held.push_str(line);
+            out.push(change(held.clone()));
         }
     }
     out
@@ -585,20 +643,49 @@ pub fn bounds_of(id: iced::widget::Id) -> iced::Task<Option<iced::Rectangle>> {
     iced::advanced::widget::operate(FindBounds { id, found: None })
 }
 
+/// Looks for the text box that has the keyboard. One operation that always answers: iced's
+/// `is_focused` says nothing at all for a box that is not on screen, and a call that is never
+/// answered holds the whole gate (it serves one request at a time).
+#[derive(Default)]
+struct FindFocus {
+    found: Option<FocusedField>,
+}
+
+impl Operation<Option<FocusedField>> for FindFocus {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<Option<FocusedField>>)) {
+        operate(self);
+    }
+
+    fn focusable(
+        &mut self,
+        id: Option<&iced::widget::Id>,
+        _bounds: iced::Rectangle,
+        state: &mut dyn iced::advanced::widget::operation::Focusable,
+    ) {
+        let Some(id) = id else { return };
+        if !state.is_focused() {
+            return;
+        }
+        let known = [
+            (crate::FIND_ID, FocusedField::FindBox),
+            (crate::PAGE_BOX_ID, FocusedField::PageBox),
+            (crate::PROP_EDIT_ID, FocusedField::PropertyEdit),
+        ];
+        for (name, field) in known {
+            if *id == name {
+                self.found = Some(field);
+            }
+        }
+    }
+
+    fn finish(&self) -> Outcome<Option<FocusedField>> {
+        Outcome::Some(self.found)
+    }
+}
+
 /// The text box that has the keyboard (`None`: none has).
 pub fn focus_probe() -> iced::Task<Option<FocusedField>> {
-    use iced::widget::operation::is_focused;
-    is_focused(crate::FIND_ID).then(|find| {
-        if find {
-            return iced::Task::done(Some(FocusedField::FindBox));
-        }
-        is_focused(crate::PAGE_BOX_ID).then(|page| {
-            if page {
-                return iced::Task::done(Some(FocusedField::PageBox));
-            }
-            is_focused(crate::PROP_EDIT_ID).map(|prop| prop.then_some(FocusedField::PropertyEdit))
-        })
-    })
+    iced::advanced::widget::operate(FindFocus::default())
 }
 
 /// One wake-up for each event the pipe queued.
@@ -631,6 +718,7 @@ mod tests {
         let window = Facts {
             minimized: false,
             focused: None,
+            held: "",
             locate: &nowhere,
         };
         let hidden = Facts {
@@ -705,5 +793,10 @@ mod tests {
         assert!(bridge.take_events(&mut ctl).0);
         assert!(!ctl.ai_connected);
         assert!(!ctl.window_title().ends_with(" - AI connected"));
+    }
+
+    #[test]
+    fn the_focus_search_answers_even_with_no_box_on_screen() {
+        assert!(matches!(FindFocus::default().finish(), Outcome::Some(None)));
     }
 }

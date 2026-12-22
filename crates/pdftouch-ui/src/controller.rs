@@ -265,9 +265,6 @@ pub struct Controller {
     pub locked: Vec<PathBuf>,
     /// Whether the window may really close now.
     pub allow_close: bool,
-    /// The fit the window last applied and the zoom it gave; while the zoom is still that, the zoom box
-    /// names the fit (as Python's does) instead of a percentage.
-    pub fitted: Option<(Fit, f64)>,
     /// The title the window was last given.
     pub title: String,
     /// The look of the window.
@@ -336,7 +333,6 @@ impl Controller {
             dialog: None,
             locked: Vec::new(),
             allow_close: false,
-            fitted: None,
             title: WINDOW_TITLE.to_owned(),
             theme: kind.theme(),
             show_thumbs,
@@ -364,10 +360,10 @@ impl Controller {
     /// The zoom button's text.
     pub fn zoom_label(&self) -> String {
         let zoom = self.shell.zoom();
-        if let Some((fit, at)) = self.fitted
-            && (at - zoom).abs() < 1e-9
+        if let Some(fitted) = self.shell.current().and_then(|open| open.fitted)
+            && fitted.holds(zoom)
         {
-            return fit.label().to_owned();
+            return fitted.fit.label().to_owned();
         }
         format!("{:.0}%", zoom * 100.0)
     }
@@ -485,13 +481,19 @@ impl Controller {
 
     // ------------------------------------------------------------------ files
 
-    /// Files dropped on the window: a picture goes onto the page of an open PDF that can be
-    /// edited, anything else opens as it does from the command line.
+    /// Files dropped on the window: a picture goes onto the page shown when that page can be
+    /// edited (Edit mode, not read-only, no window waiting), anything else opens as it does
+    /// from the command line.
     pub fn drop_files(&mut self, files: Vec<PathBuf>) {
         let (pictures, others): (Vec<_>, Vec<_>) =
             files.into_iter().partition(|path| is_image_file(path));
+        // asked once: a picture opened by this drop takes none of the others
+        let onto_page = self.dialog.is_none()
+            && self.shell.current().is_some()
+            && self.shell.mode() == Mode::Edit
+            && self.shell.editable();
         for path in pictures {
-            if self.shell.current().is_some() && self.shell.editable() {
+            if onto_page {
                 let outcome = self.shell.add_image_file(&path);
                 self.shell.report(outcome);
             } else {
@@ -1446,19 +1448,13 @@ impl Controller {
 
     // ------------------------------------------------------------------ window
 
-    /// Write the window's size down, for the next run.
+    /// Write the window's size down, for the next run. `size` is the last one it had while
+    /// not maximized (logical pixels).
     pub fn keep_window(&mut self, size: (f32, f32), maximized: bool) {
-        // a maximized window keeps the size it had before, which the stored one still is
-        let window = match (maximized, self.shell.store().window()) {
-            (true, Some(old)) => WindowState {
-                maximized: true,
-                ..old
-            },
-            _ => WindowState {
-                width: size.0,
-                height: size.1,
-                maximized,
-            },
+        let window = WindowState {
+            width: size.0.clamp(WindowState::MIN.0, WindowState::MAX),
+            height: size.1.clamp(WindowState::MIN.1, WindowState::MAX),
+            maximized,
         };
         self.shell.store_mut().put_window(window);
     }

@@ -52,4 +52,21 @@ impl Shell {
             .pdfium()
             .map(|viewer| viewer.render(page, scale, annotations, file))
     }
+
+    /// The same as it goes on paper (and in the print preview).
+    pub fn render_for_paper(
+        &mut self,
+        page: usize,
+        scale: f64,
+        annotations: bool,
+    ) -> Option<Bitmap> {
+        let open = self.current_mut()?;
+        if page >= open.document.page_count() {
+            return None;
+        }
+        let (viewer, file) = open.document.viewer_and_file();
+        viewer
+            .pdfium()
+            .map(|viewer| viewer.render_for_paper(page, scale, annotations, file))
+    }
 }

@@ -13,7 +13,7 @@ use pdftouch_core::objinfo::{base_size, image_info};
 use pdftouch_core::pagerange::InfoField;
 use pdftouch_pdf::pages::PageSetup;
 
-use super::{Outcome, Shell, said};
+use super::{Outcome, Shell, said, transform_out_of_clips};
 use crate::colour::parse_color;
 
 /// Millimetres in a point.
@@ -503,6 +503,10 @@ impl Shell {
 
     /// Several objects selected: how many, of what kind, and where.
     fn selection_groups(&mut self, selection: &[usize]) -> Vec<Group> {
+        // read first: the objects below are borrowed from the editor, not copied
+        let origin = self
+            .with_layout(|layout| group_origin(&layout.bounds, selection))
+            .flatten();
         let Some(open) = self.current_mut() else {
             return Vec::new();
         };
@@ -510,11 +514,11 @@ impl Shell {
         let Ok(editor) = open.document.editor(page) else {
             return Vec::new();
         };
-        let objects: Vec<PageObject> = selection
+        let objects: Vec<&PageObject> = selection
             .iter()
-            .filter_map(|&index| editor.object(index).ok().cloned())
+            .filter_map(|&index| editor.object(index).ok())
             .collect();
-        let mut kinds: Vec<Kind> = objects.iter().map(PageObject::kind).collect();
+        let mut kinds: Vec<Kind> = objects.iter().map(|o| o.kind()).collect();
         kinds.sort_unstable();
         kinds.dedup();
         let kind_text = match kinds[..] {
@@ -533,9 +537,6 @@ impl Shell {
             Row::info("Objects selected", objects.len().to_string()),
             Row::info("Objects type", kind_text).tip(counts),
         ];
-        let origin = self
-            .layout()
-            .and_then(|layout| group_origin(&layout.bounds, selection));
         if let Some((x, y)) = origin {
             let tip = "Lower left corner of the box around the objects";
             rows.push(Row::number(Prop::GroupX, "X (pt)", round3(x), true).tip(tip));
@@ -942,6 +943,10 @@ impl Shell {
 
     /// Edit a property of the one selected object.
     fn set_object_property(&mut self, page: usize, prop: Prop, value: &Value) -> Outcome {
+        let bounds = self
+            .layout()
+            .map(|layout| layout.bounds)
+            .unwrap_or_default();
         let open = self.current_mut().ok_or("No document is open.")?;
         let [index] = open.selection[..] else {
             return Err("Select one object first.".to_owned());
@@ -1078,7 +1083,7 @@ impl Shell {
             | Prop::GroupRotate => return Err("That row is not about an object.".to_owned()),
         }
 
-        let (_, changed) = open
+        let (selection, changed) = open
             .document
             .edit(page, |editor| {
                 if text_edit != TextEdit::new() {
@@ -1087,15 +1092,16 @@ impl Shell {
                 if path_style != PathStyle::default() {
                     editor.set_path_style(index, &path_style)?;
                 }
-                if let Some(matrix) = move_by {
-                    editor.transform_object(index, matrix)?;
-                }
                 if let Some(alpha) = opacity {
                     editor.set_opacity(index, alpha)?;
                 }
-                Ok(())
+                match move_by {
+                    Some(matrix) => transform_out_of_clips(editor, &[index], &bounds, matrix),
+                    None => Ok(vec![index]),
+                }
             })
             .map_err(said)?;
+        open.selection = selection;
         Ok(if changed {
             "Object changed (Ctrl+Z undoes it).".to_owned()
         } else {

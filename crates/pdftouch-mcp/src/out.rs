@@ -356,7 +356,8 @@ pub struct PictureMeta {
 pub struct Edited {
     /// The version of the page after the change (for a dry run: what a real run would give).
     pub page_version: u64,
-    /// For the tools that add an object: its index.
+    /// For the tools that add an object: its index. For `move_object`: the new index, only
+    /// when the object had to be drawn again on top.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index: Option<usize>,
     /// The change was tried and taken back.

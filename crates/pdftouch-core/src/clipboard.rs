@@ -23,10 +23,11 @@ use std::ops::Range;
 use crate::editor::{
     EditError, NewObject, PageEditor, PageModel, ResourceCategory, Result, matrix_op,
 };
-use crate::interpreter::{Clip as ClipPath, ObjectData, Operator};
+use crate::interpreter::{Clip as ClipPath, ObjectData, Operator, PageObject};
 use crate::kinds::Kind;
 use crate::lexer::{Instruction, Name, Object, op, tokenize};
 use crate::matrix::{IDENTITY, Matrix};
+use crate::unclip::{Unclipped, has_surplus_restore, unclipped};
 
 /// How close a step matrix must be to the identity before it is left out.
 const STEP_EPS: f64 = 1e-12;
@@ -117,18 +118,21 @@ pub fn snippet<M: PageModel>(editor: &PageEditor<M>, index: usize) -> Result<Vec
     snippet_keeping(editor, index, &|_| true)
 }
 
-/// [`snippet`], rebuilding only the clipping paths `keep` accepts.
+/// [`snippet`], rebuilding only the clipping paths `keep` accepts by their position.
 fn snippet_keeping<M: PageModel>(
     editor: &PageEditor<M>,
     index: usize,
-    keep: &dyn Fn(&ClipPath) -> bool,
+    keep: &dyn Fn(usize) -> bool,
 ) -> Result<Vec<u8>> {
     let object = editor.object(index)?;
     let state = &object.state;
     let mut parts: Vec<Vec<u8>> = vec![b"q".to_vec()];
 
     let mut current = IDENTITY;
-    for clip in state.clips.iter().filter(|clip| keep(clip)) {
+    for (at, clip) in state.clips.iter().enumerate() {
+        if !keep(at) {
+            continue;
+        }
         let Some(inverse) = current.inverse() else {
             break;
         };
@@ -173,21 +177,7 @@ fn snippet_keeping<M: PageModel>(
                 op("Tr", &[Object::Int(state.render_mode)]),
                 matrix_op(text.tm, "Tm"),
             ]);
-            let show = editor
-                .instructions()
-                .get(object.first)
-                .ok_or(EditError::UnreadableText)?;
-            if show.op == "'" || show.op == "\"" {
-                // the line move is already in the text matrix, so only the string is kept
-                let string = show
-                    .operands
-                    .last()
-                    .cloned()
-                    .ok_or(EditError::UnreadableText)?;
-                parts.push(op("Tj", &[string]));
-            } else {
-                parts.push(editor.bytes(object.first, object.last));
-            }
+            parts.push(shown_text(editor, object)?);
             parts.push(b"ET".to_vec());
         }
         ObjectData::Path(_) if object.has_clip() => {
@@ -205,6 +195,28 @@ fn snippet_keeping<M: PageModel>(
     }
     parts.push(b"Q".to_vec());
     Ok(parts.join(&b'\n'))
+}
+
+/// The instruction that shows a text object's string, at the text matrix already set.
+pub(crate) fn shown_text<M: PageModel>(
+    editor: &PageEditor<M>,
+    object: &PageObject,
+) -> Result<Vec<u8>> {
+    let show = editor
+        .instructions()
+        .get(object.first)
+        .ok_or(EditError::UnreadableText)?;
+    if show.op == "'" || show.op == "\"" {
+        // the line move is already in the text matrix, so only the string is kept
+        let string = show
+            .operands
+            .last()
+            .cloned()
+            .ok_or(EditError::UnreadableText)?;
+        Ok(op("Tj", &[string]))
+    } else {
+        Ok(editor.bytes(object.first, object.last))
+    }
 }
 
 /// The same bytes with every `W` and `W*` instruction cut out.
@@ -517,52 +529,135 @@ pub struct Moved {
 }
 
 /// After a move: an object that leaves a clipping path which held it whole where it was is
-/// no longer framed by that clip but cut off by it. Such clips are dropped and the object is
-/// drawn again on top of everything, out of their reach; clips that already cut it stay.
+/// no longer framed by that clip but cut off by it. Such clips are dropped for that object
+/// alone, and it keeps its place in the stacking order; clips that already cut it stay.
 ///
-/// Returns every object's index afterwards, in the order given: the freed ones end up, in
-/// their old order, at the end of the list.
+/// Where the content cannot be cut in two around the object (see [`crate::unclip`]) it is
+/// drawn again on top of everything instead.
+///
+/// Returns every object's index afterwards, in the order given.
 pub fn free_from_clips<M: PageModel>(
     editor: &mut PageEditor<M>,
     moved: &[Moved],
 ) -> Result<Vec<usize>> {
-    let mut freed: Vec<(usize, Vec<u8>)> = Vec::new();
+    // each object that is cut now, and which of its clips framed it
+    let mut cut: Vec<(usize, Vec<bool>)> = Vec::new();
     for item in moved {
-        let framing =
-            |clip: &ClipPath| clip_bounds(clip).is_some_and(|bounds| holds(bounds, item.was));
-        let cuts_now = editor.object(item.index)?.state.clips.iter().any(|clip| {
-            framing(clip) && clip_bounds(clip).is_some_and(|bounds| !holds(bounds, item.now))
-        });
+        let mut cuts_now = false;
+        let mut framing = Vec::new();
+        for clip in &editor.object(item.index)?.state.clips {
+            let bounds = clip_bounds(clip);
+            let framed = bounds.is_some_and(|bounds| holds(bounds, item.was));
+            cuts_now |= framed && bounds.is_some_and(|bounds| !holds(bounds, item.now));
+            framing.push(framed);
+        }
         if cuts_now {
-            freed.push((
-                item.index,
-                snippet_keeping(editor, item.index, &|clip| !framing(clip))?,
-            ));
+            cut.push((item.index, framing));
         }
     }
-    if freed.is_empty() {
+    if cut.is_empty() {
         return Ok(moved.iter().map(|item| item.index).collect());
     }
-    freed.sort_by_key(|(index, _)| *index);
-    let gone: Vec<usize> = freed.iter().map(|(index, _)| *index).collect();
-    let bodies: Vec<Vec<u8>> = freed.into_iter().map(|(_, body)| body).collect();
+    cut.sort_by_key(|(index, _)| *index);
+
+    let mut places = unclip_all(editor, &cut)?;
+    if places
+        .iter()
+        .any(|place| matches!(place, Unclipped::PageLevel))
+        && !has_surplus_restore(editor.instructions())
+    {
+        // give the page's own state a q, so that a Q can end its clips too
+        editor.prepend(b"q")?;
+        editor.append(b"Q")?;
+        places = unclip_all(editor, &cut)?;
+    }
+
+    let count = editor.objects().len();
+    let mut gone: Vec<usize> = Vec::new();
+    let mut bodies: Vec<Vec<u8>> = Vec::new();
     editor.batch(|editor| {
-        for &index in &gone {
-            editor.delete_object(index)?;
+        for ((index, framing), place) in cut.iter().zip(places) {
+            if let Unclipped::InPlace(body) = place {
+                let object = editor.object(*index)?;
+                let (first, last) = (object.first, object.last);
+                editor.splice(first, last, &body)?;
+            } else {
+                bodies.push(snippet_keeping(editor, *index, &|at| {
+                    framing.get(at) != Some(&true)
+                })?);
+                editor.delete_object(*index)?;
+                gone.push(*index);
+            }
         }
         Ok(())
     })?;
-    let new = editor.append_isolated(&bodies.join(&b'\n'))?;
-    if new.len() != gone.len() {
+    if !gone.is_empty() {
+        editor.append_isolated(&bodies.join(&b'\n'))?;
+    }
+    if editor.objects().len() != count {
         return Err(EditError::NothingDrawn(NewObject::Restack));
     }
+    let on_top = count - gone.len();
     Ok(moved
         .iter()
         .map(|item| match gone.binary_search(&item.index) {
-            Ok(rank) => new.start + rank,
+            Ok(rank) => on_top + rank,
             Err(before) => item.index - before,
         })
         .collect())
+}
+
+/// Apply a page-space matrix to the objects, then take each out of the clipping paths that
+/// framed it where it was (its box in `bounds`) and would cut it where it is now. Every way
+/// of moving an object goes through here. Returns their indices afterwards.
+pub fn transform_out_of_clips<M: PageModel>(
+    editor: &mut PageEditor<M>,
+    objects: &[usize],
+    bounds: &[[f64; 4]],
+    matrix: Matrix,
+) -> Result<Vec<usize>> {
+    editor.batch(|editor| {
+        for &index in objects {
+            editor.transform_object(index, matrix)?;
+        }
+        Ok(())
+    })?;
+    let moved: Vec<Moved> = objects
+        .iter()
+        .filter_map(|&index| {
+            let was = *bounds.get(index)?;
+            let corners = [
+                matrix.apply(was[0], was[1]),
+                matrix.apply(was[2], was[1]),
+                matrix.apply(was[2], was[3]),
+                matrix.apply(was[0], was[3]),
+            ];
+            let xs = corners.map(|corner| corner.0);
+            let ys = corners.map(|corner| corner.1);
+            let low = |values: [f64; 4]| values.into_iter().fold(f64::INFINITY, f64::min);
+            let high = |values: [f64; 4]| values.into_iter().fold(f64::NEG_INFINITY, f64::max);
+            Some(Moved {
+                index,
+                was,
+                now: [low(xs), low(ys), high(xs), high(ys)],
+            })
+        })
+        .collect();
+    if moved.len() != objects.len() {
+        // no box to go by (PDFium could not read the page): nothing can be told about clips
+        return Ok(objects.to_vec());
+    }
+    free_from_clips(editor, &moved)
+}
+
+/// How each object can be drawn outside the clips marked for it.
+fn unclip_all<M: PageModel>(
+    editor: &PageEditor<M>,
+    cut: &[(usize, Vec<bool>)],
+) -> Result<Vec<Unclipped>> {
+    cut.iter()
+        .map(|(index, framing)| unclipped(editor, editor.object(*index)?, framing))
+        .collect()
 }
 
 /// Draw the objects last (`front`) or first, keeping their order among themselves, in one

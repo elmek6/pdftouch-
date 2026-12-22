@@ -93,6 +93,11 @@ impl Matrix {
         [self.a, self.b, self.c, self.d, self.e, self.f]
     }
 
+    /// Whether every value is a number that can be written down.
+    pub fn is_finite(self) -> bool {
+        self.values().iter().all(|value| value.is_finite())
+    }
+
     /// Whether every value is within [`ALMOST_EPS`] of the other matrix.
     pub fn almost(self, o: Self) -> bool {
         self.almost_within(o, ALMOST_EPS)

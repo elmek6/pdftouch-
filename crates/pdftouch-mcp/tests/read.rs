@@ -971,3 +971,167 @@ fn get_pdf_gives_the_file_or_some_pages_as_base64() {
     let doc = r.open("a.pdf", &two_pages());
     assert_eq!(r.err("get_pdf", json!({"doc": doc}))["code"], "unavailable");
 }
+
+// --------------------------------------------------------------------- columns
+
+/// One text object at a place, Helvetica of `size`.
+fn show(x: i32, y: i32, size: i32, text: &str) -> String {
+    format!("BT /F1 {size} Tf {x} {y} Td ({text}) Tj ET\n")
+}
+
+fn texts_of(content: &str) -> Vec<String> {
+    let mut h = Harness::new(&format!("columns-{:?}", std::thread::current().id()), false);
+    let doc = h.open("a.pdf", &pdf_of(&[content]));
+    h.ok("get_text", json!({"doc": doc}))["lines"]
+        .as_array()
+        .expect("lines")
+        .iter()
+        .map(|line| line["text"].as_str().expect("text").to_owned())
+        .collect()
+}
+
+// Size 4 text: about 2 pt a character, so 30 characters are about 55 pt.
+fn left_line(row: usize) -> String {
+    format!("left column running text row {row}")
+}
+
+fn right_line(row: usize) -> String {
+    format!("right column running text row {row}")
+}
+
+fn column(line: fn(usize) -> String) -> Vec<String> {
+    (0..6).map(line).collect()
+}
+
+#[test]
+fn get_text_reads_two_columns_one_after_the_other() {
+    pdfium!(); // Helvetica has no widths here: the boxes say where text ends
+    let mut content = show(20, 90, 4, &"A heading across the whole page ".repeat(3));
+    // the footer is drawn early, the rows of the columns alternately, unaligned by 2 pt
+    content += &show(20, 10, 4, &"A footer across the whole page ".repeat(3));
+    for row in 0..6 {
+        let y = 80 - 8 * row as i32;
+        content += &show(20, y, 4, &left_line(row));
+        content += &show(105, y - 2, 4, &right_line(row));
+    }
+    let mut expected = vec![
+        "A heading across the whole page "
+            .repeat(3)
+            .trim()
+            .to_owned(),
+    ];
+    expected.extend(column(left_line));
+    expected.extend(column(right_line));
+    expected.push(
+        "A footer across the whole page "
+            .repeat(3)
+            .trim()
+            .to_owned(),
+    );
+    assert_eq!(texts_of(&content), expected);
+}
+
+#[test]
+fn get_text_keeps_columns_that_are_drawn_column_by_column() {
+    pdfium!(); // Helvetica has no widths here: the boxes say where text ends
+    let mut content = String::new();
+    for row in 0..6 {
+        content += &show(20, 80 - 8 * row, 4, &left_line(row as usize));
+    }
+    for row in 0..6 {
+        content += &show(105, 80 - 8 * row, 4, &right_line(row as usize));
+    }
+    let mut expected = column(left_line);
+    expected.extend(column(right_line));
+    assert_eq!(texts_of(&content), expected);
+}
+
+#[test]
+fn get_text_reads_three_columns() {
+    pdfium!(); // Helvetica has no widths here: the boxes say where text ends
+    let line = |name: &str, row: usize| format!("{name} column words row {row}");
+    let mut content = String::new();
+    for row in 0..6 {
+        let y = 80 - 8 * row as i32;
+        content += &show(5, y, 3, &line("first", row));
+        content += &show(70, y, 3, &line("second", row));
+        content += &show(135, y, 3, &line("third", row));
+    }
+    let expected: Vec<String> = ["first", "second", "third"]
+        .iter()
+        .flat_map(|name| (0..6).map(move |row| line(name, row)))
+        .collect();
+    assert_eq!(texts_of(&content), expected);
+}
+
+#[test]
+fn get_text_keeps_the_rows_of_tables_and_forms_whole() {
+    pdfium!(); // Helvetica has no widths here: the boxes say where text ends
+    // labels and values, and a table of short cells
+    let mut form = String::new();
+    let mut table = String::new();
+    for row in 0..8 {
+        let y = 90 - 10 * row;
+        form += &show(
+            10,
+            y,
+            4,
+            &format!("A rather long label of field {row} ......"),
+        );
+        form += &show(120, y, 4, &format!("{row}00"));
+        for (x, cell) in [(10, "name"), (60, "12.50"), (110, "3"), (160, "37.50")] {
+            table += &show(x, y, 4, &format!("{cell} {row}"));
+        }
+    }
+    let form = texts_of(&form);
+    assert_eq!(form.len(), 8, "{form:?}");
+    assert_eq!(form[0], "A rather long label of field 0 ...... 000");
+    let table = texts_of(&table);
+    assert_eq!(table.len(), 8, "{table:?}");
+    assert_eq!(table[0], "name 0 12.50 0 3 0 37.50 0");
+}
+
+// --------------------------------------------------------------------- pictures
+
+#[test]
+fn list_images_gives_the_stored_length_of_an_inline_image() {
+    let mut h = Harness::new("inline", false);
+    let content = "q 40 0 0 20 10 10 cm BI /W 2 /H 1 /CS /RGB /BPC 8 ID abcdef EI Q\n";
+    let doc = h.open("a.pdf", &pdf_of(&[content]));
+    let images = h.ok("list_images", json!({"doc": doc}));
+    assert_eq!(images["images"][0]["inline"], true, "{images}");
+    assert_eq!(images["images"][0]["encoded_bytes"], 6, "{images}");
+}
+
+#[test]
+fn extract_image_cuts_a_clipped_picture_to_what_shows() {
+    pdfium!();
+    let mut h = Harness::new("clipped", false);
+    // 100 x 60 pt at (20, 20); of it 40 x 30 pt show
+    let image = "100 0 0 60 20 20 cm BI /W 2 /H 1 /CS /RGB /BPC 8 ID \u{7f}\0\0\0\u{7f}\0 EI";
+    let content = format!(
+        "q 30 30 40 30 re W n {image} Q\nq {image} Q\nq 0 0 5 5 re W n {image} Q\n\
+         q 0 0 200 100 re W n {image} Q\n"
+    );
+    let doc = h.open("a.pdf", &pdf_of(&[&content]));
+    let mut size = |index: u64, original: bool| {
+        let mut arguments = json!({"doc": doc, "page": 1, "page_version": 0, "index": index});
+        if original {
+            arguments["original"] = json!(true);
+        } else {
+            arguments["dpi"] = json!(144);
+        }
+        let (width, height, _, _) = decode_picture(&h.call("extract_image", arguments));
+        (width, height)
+    };
+    assert_eq!(size(0, false), (80, 60));
+    let unclipped = size(1, false);
+    assert!((200..=206).contains(&unclipped.0), "{unclipped:?}");
+    // nothing of it shows: the whole box, as before
+    assert_eq!(size(2, false), unclipped);
+    // a clip that cuts nothing changes nothing
+    assert_eq!(size(3, false), unclipped);
+    // at its own pixel size the cut picture still comes
+    let own = size(0, true);
+    assert!(own.0 >= 1 && own.1 >= 1, "{own:?}");
+}

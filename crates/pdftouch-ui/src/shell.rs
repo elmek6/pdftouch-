@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use pdftouch_core::clipboard::{self, DocumentId, Moved};
+use pdftouch_core::clipboard::{DocumentId, transform_out_of_clips};
 use pdftouch_core::editor::{EditError, PageEditor};
 use pdftouch_core::kinds::Kind;
 use pdftouch_core::matrix::Matrix;
@@ -21,7 +21,7 @@ use crate::render::Render;
 use crate::store::Store;
 use crate::sysclip::{SystemClipboard, WindowsClipboard};
 use crate::thumbs;
-use crate::view;
+use crate::view::{self, Fit};
 
 mod clip;
 mod find;
@@ -89,6 +89,24 @@ impl OpenError {
     }
 }
 
+/// A fit the window applied to a document.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fitted {
+    /// Which fit it was.
+    pub fit: Fit,
+    /// The zoom it gave: while the zoom is still that, the fit holds.
+    pub zoom: f64,
+    /// The room it was made for, in pixels: in another room the page is fitted again.
+    pub room: (f64, f64),
+}
+
+impl Fitted {
+    /// Whether the document is still shown at the zoom the fit gave.
+    pub fn holds(&self, zoom: f64) -> bool {
+        (self.zoom - zoom).abs() < 1e-9
+    }
+}
+
 /// One open document and where the reader is in it.
 pub struct OpenDoc {
     /// The document itself.
@@ -101,8 +119,8 @@ pub struct OpenDoc {
     selection: Vec<usize>,
     /// The picture file this document was made from, when it is one.
     pub image: Option<ImageSource>,
-    /// Whether the window has fitted it to its width yet (each document once, when first shown).
-    pub fitted: bool,
+    /// The fit the window last applied (each document gets one when first shown).
+    pub fitted: Option<Fitted>,
     /// The document's id for the MCP tools in live mode: increasing, never reused.
     pub key: u64,
     /// Whether this document may be changed: every document has its own mode.
@@ -127,7 +145,7 @@ impl OpenDoc {
             zoom: 1.0,
             selection: Vec::new(),
             image: None,
-            fitted: false,
+            fitted: None,
             key: next_key(),
             form: form::FormCache::default(),
             editing: None,
@@ -155,6 +173,13 @@ impl OpenDoc {
 fn next_key() -> u64 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The layout of a page when there is no renderer: blank and read-only.
+fn blind_layout(file: &pdftouch_pdf::PdfFile, page: usize) -> PageLayout {
+    let mut blind = fallback_layout(file, page);
+    blind.error = Some("pdfium.dll is missing".to_owned());
+    blind
 }
 
 /// What is known about the page on screen.
@@ -352,7 +377,7 @@ impl Shell {
         let data = std::fs::read(path)
             .map_err(|error| OpenError::Failed(format!("{}: {error}", path.display())))?;
         let document =
-            Document::open_path_with(&self.workspace, path, password, Render::of(&data, ""))
+            Document::open_path_with(&self.workspace, path, password, Render::of(&data, password))
                 .map_err(OpenError::of)?;
         let pages = document.page_count();
         let name = document.name();
@@ -462,28 +487,17 @@ impl Shell {
         let open = self.current_mut()?;
         let mode = open.mode;
         let rotation = open.document.file().page_rotation(page).unwrap_or(0);
-        let objects = open
-            .document
-            .file()
-            .editor(page)
-            .map(|editor| {
-                editor
-                    .objects()
-                    .iter()
-                    .map(|object| object.kind())
-                    .collect::<Vec<Kind>>()
-            })
-            .unwrap_or_default();
+        let objects = open.document.object_kinds(page);
         let (viewer, file) = open.document.viewer_and_file();
         let overlaid = viewer
             .pdfium()
             .is_some_and(|viewer| viewer.is_overlaid(page));
+        let blind;
         let layout = match viewer.pdfium() {
-            Some(viewer) => viewer.layout(page, file).clone(),
+            Some(viewer) => viewer.layout(page, file),
             None => {
-                let mut blind = fallback_layout(file, page);
-                blind.error = Some("pdfium.dll is missing".to_owned());
-                blind
+                blind = blind_layout(file, page);
+                &blind
             }
         };
         Some(PageFacts {
@@ -493,8 +507,8 @@ impl Shell {
             rotation,
             objects: objects.len(),
             drawn: layout.kinds.len(),
-            editable: mode == Mode::Edit && layout.error.is_none() && layout.kinds == objects,
-            error: layout.error,
+            editable: mode == Mode::Edit && layout.error.is_none() && *layout.kinds == *objects,
+            error: layout.error.clone(),
             overlaid,
         })
     }
@@ -503,16 +517,17 @@ impl Shell {
 
     /// How the page on screen is laid out, or `None` when nothing is open.
     pub fn layout(&mut self) -> Option<PageLayout> {
+        self.with_layout(PageLayout::clone)
+    }
+
+    /// Read the layout of the page on screen where it is kept, without copying it.
+    fn with_layout<T>(&mut self, read: impl FnOnce(&PageLayout) -> T) -> Option<T> {
         let open = self.current_mut()?;
         let page = open.page;
         let (viewer, file) = open.document.viewer_and_file();
         Some(match viewer.pdfium() {
-            Some(viewer) => viewer.layout(page, file).clone(),
-            None => {
-                let mut blind = fallback_layout(file, page);
-                blind.error = Some("pdfium.dll is missing".to_owned());
-                blind
-            }
+            Some(viewer) => read(viewer.layout(page, file)),
+            None => read(&blind_layout(file, page)),
         })
     }
 
@@ -635,10 +650,9 @@ impl Shell {
     /// selected, and none at all on a page that is not editable.
     pub fn select(&mut self, objects: &[usize]) {
         let editable = self.editable();
-        let Some(layout) = self.layout() else { return };
         let hidden = self.hidden.clone();
-        if let Some(open) = self.current_mut() {
-            let mut found: Vec<usize> = objects
+        let Some(mut found) = self.with_layout(|layout| {
+            objects
                 .iter()
                 .copied()
                 .filter(|&index| {
@@ -647,7 +661,11 @@ impl Shell {
                         .get(index)
                         .is_some_and(|kind| !hidden.contains(kind))
                 })
-                .collect();
+                .collect::<Vec<usize>>()
+        }) else {
+            return;
+        };
+        if let Some(open) = self.current_mut() {
             found.sort_unstable();
             found.dedup();
             open.selection = if editable { found } else { Vec::new() };
@@ -663,21 +681,25 @@ impl Shell {
 
     /// Select every object that may be selected.
     pub fn select_all(&mut self) {
-        let count = self.layout().map_or(0, |layout| layout.kinds.len());
+        let count = self.with_layout(|layout| layout.kinds.len()).unwrap_or(0);
         let all: Vec<usize> = (0..count).collect();
         self.select(&all);
     }
 
     /// Select the next (`step > 0`) or previous selectable object, wrapping round.
     pub fn step_selection(&mut self, step: isize) {
-        let Some(layout) = self.layout() else { return };
-        let allowed: Vec<usize> = layout
-            .kinds
-            .iter()
-            .enumerate()
-            .filter(|(_, kind)| !self.hidden.contains(kind))
-            .map(|(index, _)| index)
-            .collect();
+        let hidden = self.hidden.clone();
+        let Some(allowed) = self.with_layout(|layout| {
+            layout
+                .kinds
+                .iter()
+                .enumerate()
+                .filter(|(_, kind)| !hidden.contains(kind))
+                .map(|(index, _)| index)
+                .collect::<Vec<usize>>()
+        }) else {
+            return;
+        };
         if allowed.is_empty() || !self.editable() {
             return;
         }
@@ -698,7 +720,7 @@ impl Shell {
     /// Move the selected objects by a page-space offset, as one undo step.
     ///
     /// An object moved out of a clipping path that only framed it is taken out of that
-    /// clip (and drawn on top), so it does not vanish where the clip ends.
+    /// clip, at its own place in the stacking order, so it does not vanish where the clip ends.
     pub fn move_selection(&mut self, dx: f64, dy: f64) -> Outcome {
         let bounds = self
             .layout()
@@ -714,23 +736,7 @@ impl Shell {
         let selection = open
             .document
             .edit(page, |editor| {
-                editor.batch(|editor| {
-                    for &index in &objects {
-                        editor.transform_object(index, Matrix::translate(dx, dy))?;
-                    }
-                    Ok(())
-                })?;
-                let moved: Vec<Moved> = objects
-                    .iter()
-                    .filter_map(|&index| {
-                        bounds.get(index).map(|&was| Moved {
-                            index,
-                            was,
-                            now: [was[0] + dx, was[1] + dy, was[2] + dx, was[3] + dy],
-                        })
-                    })
-                    .collect();
-                clipboard::free_from_clips(editor, &moved)
+                transform_out_of_clips(editor, &objects, &bounds, Matrix::translate(dx, dy))
             })
             .map_err(said)?
             .0;
@@ -778,37 +784,7 @@ impl Shell {
         let selection = open
             .document
             .edit(page, |editor| {
-                editor.batch(|editor| {
-                    for &index in &objects {
-                        editor.transform_object(index, turn)?;
-                    }
-                    Ok(())
-                })?;
-                let moved: Vec<Moved> = objects
-                    .iter()
-                    .filter_map(|&index| {
-                        bounds.get(index).map(|&was| {
-                            let corners = [
-                                turn.apply(was[0], was[1]),
-                                turn.apply(was[2], was[1]),
-                                turn.apply(was[2], was[3]),
-                                turn.apply(was[0], was[3]),
-                            ];
-                            let low = |pick: fn(&(f64, f64)) -> f64| {
-                                corners.iter().map(pick).fold(f64::INFINITY, f64::min)
-                            };
-                            let high = |pick: fn(&(f64, f64)) -> f64| {
-                                corners.iter().map(pick).fold(f64::NEG_INFINITY, f64::max)
-                            };
-                            Moved {
-                                index,
-                                was,
-                                now: [low(|c| c.0), low(|c| c.1), high(|c| c.0), high(|c| c.1)],
-                            }
-                        })
-                    })
-                    .collect();
-                clipboard::free_from_clips(editor, &moved)
+                transform_out_of_clips(editor, &objects, &bounds, turn)
             })
             .map_err(said)?
             .0;
@@ -817,12 +793,24 @@ impl Shell {
         Ok(format!("{} rotated.", noun(count)))
     }
 
-    /// Scale one object by a page-space matrix, as one undo step.
+    /// Scale one object by a page-space matrix, as one undo step; a clip it outgrows lets go of
+    /// it, as in [`Self::move_selection`].
     pub fn resize_object(&mut self, index: usize, matrix: Matrix) -> Outcome {
+        let bounds = self
+            .layout()
+            .map(|layout| layout.bounds)
+            .unwrap_or_default();
         let (page, open) = self.require_mut()?;
-        open.document
-            .edit(page, |editor| editor.transform_object(index, matrix))
-            .map_err(said)?;
+        let now = open
+            .document
+            .edit(page, |editor| {
+                transform_out_of_clips(editor, &[index], &bounds, matrix)
+            })
+            .map_err(said)?
+            .0;
+        if now != [index] {
+            open.selection = now;
+        }
         Ok("Object resized.".to_owned())
     }
 
@@ -898,8 +886,10 @@ impl Shell {
     pub fn undo(&mut self) -> Outcome {
         let (_, open) = self.require_mut()?;
         open.selection.clear();
+        let stays = open.document.undo_keeps_page();
         match open.document.undo().map_err(said)? {
             Some(page) => {
+                let page = if stays { open.page } else { page };
                 open.page = page.min(open.document.page_count().saturating_sub(1));
                 Ok("Undone.".to_owned())
             }
@@ -911,8 +901,10 @@ impl Shell {
     pub fn redo(&mut self) -> Outcome {
         let (_, open) = self.require_mut()?;
         open.selection.clear();
+        let stays = open.document.redo_keeps_page();
         match open.document.redo().map_err(said)? {
             Some(page) => {
+                let page = if stays { open.page } else { page };
                 open.page = page.min(open.document.page_count().saturating_sub(1));
                 Ok("Redone.".to_owned())
             }

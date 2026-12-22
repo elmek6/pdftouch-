@@ -1,5 +1,6 @@
 //! The colours and widget styles of the window, from the palette of `pdftouch_ui::theme`.
 
+use iced::overlay::menu;
 use iced::widget::{button, container};
 use iced::{Background, Border, Color, Theme};
 use pdftouch_ui::theme::{Palette, Rgb};
@@ -107,6 +108,16 @@ pub fn tinted(ground: Color, text: Color) -> impl Fn(&Theme, button::Status) -> 
     }
 }
 
+/// The open list of a `pick_list`: a pale blue under the pointer's row, with black text
+/// (iced's own dark accent cannot be read).
+pub fn list_menu(theme: &Theme) -> menu::Style {
+    menu::Style {
+        selected_background: Color::from_rgb8(0xcc, 0xe4, 0xff).into(),
+        selected_text_color: Color::BLACK,
+        ..menu::default(theme)
+    }
+}
+
 /// iced's theme made from the window's palette, so that the widgets drawn with iced's own
 /// styles (text boxes, lists, check boxes, scroll bars, dialog buttons) match the rest in the
 /// light and the dark theme alike.
@@ -120,7 +131,11 @@ pub fn theme(kind: pdftouch_ui::theme::ThemeKind, p: Palette) -> Theme {
         iced::theme::Palette {
             background: color(p.input),
             text: color(p.text),
-            primary: color(p.accent),
+            // a pale blue: iced fills its buttons and check boxes with it, under dark text
+            primary: match kind {
+                pdftouch_ui::theme::ThemeKind::Light => Color::from_rgb8(0xb3, 0xd7, 0xff),
+                pdftouch_ui::theme::ThemeKind::Dark => color(p.accent),
+            },
             success: Color::from_rgb8(0x2e, 0x9e, 0x44),
             warning: Color::from_rgb8(0xe0, 0xa0, 0x00),
             danger: color(p.error),

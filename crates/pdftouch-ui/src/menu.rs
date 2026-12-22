@@ -292,10 +292,8 @@ pub const VIEW_BAR: &[Entry] = &[
 ];
 
 /// The buttons View mode adds when the document is a form that can be filled in.
-pub const FORM_BAR: &[Entry] = &[
-    Entry::Command(Action::HighlightFields),
-    Entry::Command(Action::ResetForm),
-];
+/// (The highlight switch is the `Fillable form` button of the status bar.)
+pub const FORM_BAR: &[Entry] = &[Entry::Command(Action::ResetForm)];
 
 /// The first toolbar row of Edit mode, as the Python original has it.
 pub const STANDARD_BAR: &[Entry] = &[

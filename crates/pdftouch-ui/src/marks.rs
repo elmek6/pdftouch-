@@ -5,7 +5,7 @@
 //! the page picture. [`marks`] makes that list, in the order they are painted. Every number is
 //! in view pixels, the page's top-left corner being the origin.
 
-use crate::gesture::{FieldLook, Overlay};
+use crate::gesture::{FieldLook, Overlay, union};
 use crate::shell::Tool;
 use crate::view::{HANDLE, Point, Rect};
 
@@ -128,10 +128,16 @@ pub fn marks(overlay: &Overlay, page: (f64, f64)) -> Vec<Mark> {
     if let Some((from, to)) = overlay.dragged {
         marks.extend(ghost(from, to, page));
     }
+    // the picture holds the whole selection, so it is drawn once, over the box round it all
+    let moving = overlay
+        .many
+        .iter()
+        .filter_map(|shown| Some((shown.ghost_from?, shown.rect)))
+        .reduce(|(from, to), (f, t)| (union(from, f), union(to, t)));
+    if let Some((from, to)) = moving {
+        marks.extend(ghost(from, to, page));
+    }
     for shown in &overlay.many {
-        if let Some(from) = shown.ghost_from {
-            marks.extend(ghost(from, shown.rect, page));
-        }
         marks.push(Mark::of(MarkKind::Many, shown.rect));
     }
     if let Some(all) = overlay.all {

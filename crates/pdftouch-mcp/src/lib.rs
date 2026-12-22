@@ -493,13 +493,13 @@ impl Tool {
                 "Find text on all pages or on pages (from 1). Returns hits {page, rects[]} in page space (pt). regex, case and whole_word change how query is read. offset/limit page the hits; total is the count before them."
             }
             Self::GetText => {
-                "The text of the document (or of pages, from 1) as lines in reading order: {lines[{page, line, text}], next?}. line counts from 1 over the pages asked for; from_line/to_line pick a part. At most max_chars characters (default 200000, at most 2000000); when more follow, next is the from_line of the next call. with_boxes adds bbox_pt to each line. With --redact each line has text_sha256 instead of text."
+                "The text of the document (or of pages, from 1) as lines in reading order (columns of running text one after the other; table and form rows stay whole): {lines[{page, line, text}], next?}. line counts from 1 over the pages asked for; from_line/to_line pick a part. At most max_chars characters (default 200000, at most 2000000); when more follow, next is the from_line of the next call. with_boxes adds bbox_pt to each line. With --redact each line has text_sha256 instead of text."
             }
             Self::ListImages => {
                 "List the pictures on pages without their data: {images[{page, page_version, index, bbox_pt?, pixel_width, pixel_height, colour_space, bits_per_component, filter, encoded_bytes?, inline?}], total}. index and page_version address the picture for extract_image. offset/limit page the list."
             }
             Self::ExtractImage => {
-                "One picture (address from list_images) drawn as the page shows it, at dpi of its shown size (default 100), small enough to read: format, quality, max_px as in render_page. original:true gives instead the stored JPEG bytes (filter DCTDecode) or, for other pictures, a PNG at the picture's own pixel size; limit_exceeded when that is too big."
+                "One picture (address from list_images) drawn as the page shows it, at dpi of its shown size (default 100), small enough to read: format, quality, max_px as in render_page. A clipped picture is cut to the box of its visible part (region). original:true gives instead the stored JPEG bytes (filter DCTDecode) or, for other pictures, a PNG at the picture's own pixel size; limit_exceeded when that is too big."
             }
             Self::RenderPage => {
                 "Draw a page as an image. format png (default) or jpeg (quality 1-100, default 85). Size: dpi (default 100) or scale (pixels per point), not both; the longest side is at most 4096 px (or max_px): a larger request is scaled down, not refused. clip {x_pt,y_pt,width_pt,height_pt} draws only that part of the page. The text next to the picture gives width_px, height_px, bytes, dpi."
@@ -514,7 +514,7 @@ impl Tool {
                 "Replace the text of one text object (address from list_objects). Font, size, colour and place stay; the font must have every new character (else font_missing_glyph). Returns {page_version}: the address is stale afterwards, list again. dry_run:true does it, answers and takes it back; render:true adds a PNG of the page after the change."
             }
             Self::MoveObject => {
-                "Move one object by dx_pt, dy_pt (page space, up is positive), or apply a page-space matrix [a,b,c,d,e,f]. Give one of the two ways. Returns {page_version}. dry_run and render as in edit_text."
+                "Move one object by dx_pt, dy_pt (page space, up is positive), or apply a page-space matrix [a,b,c,d,e,f]. Give one of the two ways. A clip that only framed the object lets go of it. Returns {page_version, index?}: index only when the object got a new one. dry_run and render as in edit_text."
             }
             Self::SetStyle => {
                 "Set the fill and/or stroke colour ([r,g,b] 0..1) of a text or path object, and the line width of a path. Returns {page_version}. dry_run and render as in edit_text."

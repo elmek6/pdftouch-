@@ -250,6 +250,67 @@ fn several_objects_show_what_they_share_and_a_mixed_colour_says_so() {
 
 // ---------------------------------------------------------------- editing a row
 
+/// The content of the page, and how many clips each object is drawn under.
+fn content_and_clips(shell: &mut Shell) -> (Vec<u8>, Vec<usize>) {
+    let open = shell.current_mut().expect("it is shown");
+    let editor = open.document.editor(0).expect("the page");
+    let objects = editor.objects().iter();
+    let clips = objects.map(|object| object.state.clips.len()).collect();
+    (editor.data().to_vec(), clips)
+}
+
+#[test]
+fn every_way_of_moving_an_object_takes_it_out_of_its_clip_in_one_undo_step() {
+    let Some(mut shell) = staged() else { return };
+    let open = shell.current_mut().expect("it is shown");
+    // objects 2 and 3 share a clip that frames them; object 4 lies over them
+    open.document
+        .edit(0, |editor| {
+            editor.append(
+                b"q 400 400 60 60 re W n 410 410 20 20 re f 420 420 20 20 re f Q 0 0 9 9 re f",
+            )
+        })
+        .expect("drawn");
+    let before = content_and_clips(&mut shell);
+    assert_eq!(before.1, [0, 0, 1, 1, 0]);
+
+    type Change = fn(&mut Shell) -> Result<String, String>;
+    let changes: [(&str, &[usize], Change); 7] = [
+        ("drag", &[2], |shell| shell.move_selection(100.0, 0.0)),
+        ("resize", &[2], |shell| {
+            shell.resize_object(2, Matrix::new(5.0, 0.0, 0.0, 5.0, -1640.0, -1640.0))
+        }),
+        ("x", &[2], |shell| {
+            shell.set_property(Prop::X, Value::Number(100.0))
+        }),
+        ("y", &[2], |shell| {
+            shell.set_property(Prop::Y, Value::Number(100.0))
+        }),
+        ("rotate", &[2], |shell| {
+            shell.set_property(Prop::Rotate, Value::Number(30.0))
+        }),
+        ("scale", &[2], |shell| {
+            shell.set_property(Prop::ScaleX, Value::Number(300.0))
+        }),
+        ("group x", &[2, 3], |shell| {
+            shell.set_property(Prop::GroupX, Value::Number(100.0))
+        }),
+    ];
+    for (name, selected, change) in changes {
+        shell.select(selected);
+        change(&mut shell).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let mut clips = before.1.clone();
+        for &index in selected {
+            clips[index] = 0;
+        }
+        assert_eq!(content_and_clips(&mut shell).1, clips, "{name}");
+        assert_eq!(shell.selection(), selected, "{name}");
+        assert!(shell.editable(), "{name}: the order is still PDFium's");
+        shell.undo().expect("undone");
+        assert_eq!(content_and_clips(&mut shell), before, "{name}: one step");
+    }
+}
+
 #[test]
 fn a_position_typed_in_a_row_moves_the_object_as_one_undo_step() {
     let Some(mut shell) = staged() else { return };

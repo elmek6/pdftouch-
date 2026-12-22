@@ -153,7 +153,7 @@ set "PORT=%~dp0Portable"
 mkdir "%PORT%" >nul 2>&1
 copy /Y "%EXE%" "%PORT%\pdftouch.exe" >nul
 if errorlevel 1 echo UYARI: Portable\pdftouch.exe yazilamadi ^(acik mi?^)
-for %%d in ("%EXE%") do if exist "%%~dpdpdfium.dll" copy /Y "%%~dpdpdfium.dll" "%PORT%\pdfium.dll" >nul
+for %%i in ("%EXE%") do if exist "%%~dpipdfium.dll" copy /Y "%%~dpipdfium.dll" "%PORT%\pdfium.dll" >nul
 if exist "%~dp0vendor\BUILD_LICENSES" xcopy /E /I /Q /Y "%~dp0vendor\BUILD_LICENSES" "%PORT%\LICENSES" >nul
 if exist "%~dp0assets\icons\LICENSE.txt" copy /Y "%~dp0assets\icons\LICENSE.txt" "%PORT%\LICENSES\icons-LICENSE.txt" >nul
 echo Portable: %PORT%

@@ -3,6 +3,7 @@
 
 use pdftouch_ui::action::Action;
 use pdftouch_ui::controller::{Answer, CloseTarget, Controller, Dialog, Effect};
+use pdftouch_ui::shell::Fitted;
 use pdftouch_ui::store::{Store, WindowState};
 use pdftouch_ui::theme::ThemeKind;
 use pdftouch_ui::view::Fit;
@@ -151,15 +152,15 @@ fn a_stored_window_is_cut_to_the_screen_it_opens_on() {
         maximized: false,
     };
     assert_eq!(small.fit_into((1920.0, 1040.0)), small);
-    // the first window (nothing stored) is Python's size and is cut the same way: on a 1920 x
-    // 1027 work area at 150 % it is 1280 x 685 points, not 1280 x 860 hanging off the screen
+    // the first window (nothing stored) is cut the same way: on a 1920 x 1027 work area at
+    // 150 % it is 685 points high, not 800 hanging off the screen
     let first = WindowState::FIRST.fit_into((1280.0, 684.67));
-    assert_eq!((first.width, first.height), (1280.0, 684.67));
+    assert_eq!((first.width, first.height), (1100.0, 684.67));
     assert!(!first.maximized);
 }
 
 #[test]
-fn the_window_size_is_kept_and_a_maximized_window_keeps_the_old_size() {
+fn the_window_size_and_the_maximized_state_are_kept() {
     let mut ctl = controller();
     ctl.keep_window((900.0, 600.0), false);
     let window = ctl.shell.store().window().expect("it was written");
@@ -167,12 +168,16 @@ fn the_window_size_is_kept_and_a_maximized_window_keeps_the_old_size() {
         (window.width, window.height, window.maximized),
         (900.0, 600.0, false)
     );
-    ctl.keep_window((1920.0, 1080.0), true);
+    ctl.keep_window((800.0, 500.0), true);
     let window = ctl.shell.store().window().expect("it was written");
     assert_eq!(
         (window.width, window.height, window.maximized),
-        (900.0, 600.0, true)
+        (800.0, 500.0, true)
     );
+    // smaller than what is believed on reading is kept as the smallest
+    ctl.keep_window((100.0, 100.0), false);
+    let window = ctl.shell.store().window().expect("it can be read back");
+    assert_eq!((window.width, window.height), WindowState::MIN);
 }
 
 #[test]
@@ -230,7 +235,11 @@ fn the_zoom_box_takes_a_percentage_or_a_fit_and_ignores_the_rest() {
     assert_eq!(ctl.submit_zoom_box("Fit width"), Some(Fit::Width));
     // after a fit the box names it, until the zoom moves away from what the fit gave
     let zoom = ctl.shell.zoom();
-    ctl.fitted = Some((Fit::Page, zoom));
+    ctl.shell.current_mut().expect("open").fitted = Some(Fitted {
+        fit: Fit::Page,
+        zoom,
+        room: (800.0, 600.0),
+    });
     assert_eq!(ctl.zoom_label(), "Fit Page");
     ctl.submit_zoom_box("150");
     assert_eq!(ctl.zoom_label(), "150%");

@@ -534,7 +534,8 @@ impl PrintRun {
                 continue;
             };
             let scale = capped_scale(render_scale(*placement, dpi, 0), size);
-            let Some(bitmap) = shell.render_page(placement.page, scale, self.request.annotations)
+            let Some(bitmap) =
+                shell.render_for_paper(placement.page, scale, self.request.annotations)
             else {
                 continue;
             };

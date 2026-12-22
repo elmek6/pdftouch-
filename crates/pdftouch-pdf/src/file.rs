@@ -248,7 +248,6 @@ impl PdfFile {
     pub fn surface(&self, page: usize) -> Result<PageSurface> {
         Ok(PageSurface::new(
             self.shared(),
-            self.workspace.clone(),
             self.id,
             self.page_id(page)?,
         ))

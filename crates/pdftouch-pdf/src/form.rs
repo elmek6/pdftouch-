@@ -3,8 +3,8 @@
 //! A field's value lives in the field (`/V`), not on the page; the widget annotation
 //! only draws it. So filling a form is two writes: the value, and an appearance stream
 //! (`/AP`) for the widget, so a viewer that does not rebuild appearances still shows the
-//! answer. `/NeedAppearances` is set as well, for the characters the simple appearance
-//! cannot draw (Latin-1 plus the Turkish letters, in Helvetica).
+//! answer. `/NeedAppearances` is set only when that appearance falls short (see
+//! `viewer_should_redraw`): it draws Latin-1 plus the Turkish letters, in Helvetica.
 //!
 //! The file is hostile input: the field tree is walked with a depth limit, a visited set
 //! and a count limit, and every lookup goes through `get()` and `Option`.
@@ -191,20 +191,49 @@ impl PdfFile {
             .collect()
     }
 
+    /// The file as it goes on paper: every drop-down list is a text box with the chosen text.
+    /// PDFium draws an arrow button into a list whose looks it makes itself, which belongs on
+    /// the screen only. `None` when there is no such list; the file itself is not changed.
+    pub fn paper_bytes(&self) -> Option<Vec<u8>> {
+        let file = self.shared();
+        let file = file.borrow();
+        let lists: Vec<Terminal> = terminals(&file)
+            .into_iter()
+            .filter(|terminal| kind_of(&file, terminal.id) == FormFieldKind::ComboBox)
+            .collect();
+        if lists.is_empty() {
+            return None;
+        }
+        let mut copy = file.clone();
+        for list in &lists {
+            let shown = shown_choice(&file, list.id);
+            let kept = flags(&file, list.id) & (FF_READ_ONLY | FF_REQUIRED);
+            let dict = copy.get_dictionary_mut(list.id).ok()?;
+            dict.set("FT", lopdf::Object::Name(b"Tx".to_vec()));
+            dict.set("Ff", lopdf::Object::Integer(kept));
+            dict.set("V", text_string(&shown));
+        }
+        let mut out = Vec::new();
+        copy.save_to(&mut out).ok()?;
+        Some(out)
+    }
+
     /// Fill in fields by name. Nothing is written for a name that fails; the caller
     /// (the document layer) puts the file back when this returns an error.
     pub fn fill_form(&self, values: &[(String, FormValue)]) -> Result<()> {
         let file = self.shared();
         let mut file = file.borrow_mut();
         let all = terminals(&file);
+        let mut redraw = false;
         for (name, value) in values {
             let terminal = all
                 .iter()
                 .find(|terminal| terminal.name == *name)
                 .ok_or_else(|| form_error(FormError::NoSuchField(name.clone())))?;
             fill_one(&mut file, terminal, value)?;
+            redraw |= viewer_should_redraw(&file, terminal, value);
         }
-        if !values.is_empty() {
+        if redraw {
             need_appearances(&mut file);
         }
         Ok(())
@@ -320,6 +349,21 @@ fn inherited<'a>(
         };
     }
     None
+}
+
+/// What a list shows for its value: an option may be a pair of what is stored and what is read.
+fn shown_choice(file: &lopdf::Document, id: lopdf::ObjectId) -> String {
+    let value = current_value(file, id);
+    let options = inherited(file, id, b"Opt").and_then(|options| options.as_array().ok());
+    options
+        .into_iter()
+        .flatten()
+        .filter_map(|option| resolved(file, option)?.as_array().ok())
+        .find_map(|pair| {
+            let stored = text_value(file, pair.first()?)?;
+            (stored == value).then(|| text_value(file, pair.get(1)?))?
+        })
+        .unwrap_or(value)
 }
 
 fn flags(file: &lopdf::Document, id: lopdf::ObjectId) -> i64 {
@@ -655,6 +699,38 @@ fn fill_one(file: &mut lopdf::Document, terminal: &Terminal, value: &FormValue) 
             Ok(())
         }
     }
+}
+
+/// Whether our simple appearance is worse than what a viewer would build: a character it
+/// cannot draw, a multi-line box, or a frame or background (`/MK`) it does not paint.
+/// Buttons keep their own appearances. Asking for a redraw is not free: PDFium then drops
+/// every appearance in the file, so boxes without `/MK` lose their frames.
+fn viewer_should_redraw(file: &lopdf::Document, terminal: &Terminal, value: &FormValue) -> bool {
+    let texts: &[String] = match value {
+        FormValue::Checked(_) => return false,
+        FormValue::Text(text) => std::slice::from_ref(text),
+        FormValue::List(items) => items,
+    };
+    let kind = kind_of(file, terminal.id);
+    if !matches!(
+        kind,
+        FormFieldKind::Text | FormFieldKind::ComboBox | FormFieldKind::ListBox
+    ) {
+        return false;
+    }
+    let undrawable = |ch: char| {
+        ch != '?' && winansi_code(ch) == b'?' && !EXTRA_GLYPHS.iter().any(|glyph| glyph.0 == ch)
+    };
+    let multiline = kind == FormFieldKind::Text && flags(file, terminal.id) & FF_MULTILINE != 0;
+    let framed = terminal.widgets.iter().any(|widget| {
+        file.get_dictionary(*widget)
+            .ok()
+            .and_then(|dict| dict.get(b"MK").ok())
+            .and_then(|mk| resolved(file, mk))
+            .and_then(|mk| mk.as_dict().ok())
+            .is_some_and(|mk| mk.has(b"BC") || mk.has(b"BG"))
+    });
+    multiline || framed || texts.iter().any(|text| text.chars().any(undrawable))
 }
 
 fn set_button(file: &mut lopdf::Document, terminal: &Terminal, state: &str) {
@@ -1216,7 +1292,7 @@ fn fmt(value: f64) -> String {
     text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
-/// Tell viewers to rebuild appearances, for what the simple appearance cannot draw.
+/// Tell viewers to rebuild appearances (see [`viewer_should_redraw`]).
 fn need_appearances(file: &mut lopdf::Document) {
     let Ok(lopdf::Object::Reference(root)) = file.trailer.get(b"Root").cloned() else {
         return;

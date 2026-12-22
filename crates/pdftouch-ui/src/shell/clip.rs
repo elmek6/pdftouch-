@@ -102,7 +102,7 @@ impl Shell {
             .document
             .copy_objects(page, &selection, bounds)
             .map_err(said)?;
-        let bytes = clip_to_bytes(&self.workspace, &clip).map_err(said)?;
+        let bytes = clip_to_bytes(&clip).map_err(said)?;
 
         self.serial += 1;
         let token = format!("{}-{}", std::process::id(), self.serial);
@@ -138,7 +138,7 @@ impl Shell {
         if let Some((bytes, token)) = self.clipboard.objects() {
             let known = self.held.as_ref().is_some_and(|held| held.token == token);
             if !known || token.is_empty() {
-                match clip_from_bytes(&self.workspace, &bytes) {
+                match clip_from_bytes(&bytes) {
                     Ok(clip) => self.held = Some(Held { token, clip }),
                     Err(error) => {
                         // not ours after all: text may still be there

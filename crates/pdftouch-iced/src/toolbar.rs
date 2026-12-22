@@ -56,7 +56,11 @@ pub fn view<'a>(
         p,
         lift,
     );
+    top = top.push(Space::new().width(8));
+    top = top.push(find_box(snapshot, icons, p, lift, find));
+    // a form's own buttons close the View row, behind a separator
     if !snapshot.edit && snapshot.fillable {
+        top = top.push(Space::new().width(8));
         top = top.push(
             container(Space::new())
                 .width(1)
@@ -69,8 +73,6 @@ pub fn view<'a>(
             }
         }
     }
-    top = top.push(Space::new().width(8));
-    top = top.push(find_box(snapshot, icons, p, lift, find));
     let mut rows = column![row_box(top)];
     if snapshot.edit {
         let mut edit = buttons(EDIT_BAR, snapshot, icons, p, lift);

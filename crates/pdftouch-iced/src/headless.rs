@@ -62,10 +62,22 @@ pub fn draw<'a, M: 'a>(
         &mut iced::advanced::clipboard::Null,
         &mut messages,
     );
+    paint(&mut interface, &mut renderer, size, scale, theme, ground)
+}
+
+/// Draw an interface that is built and up to date.
+pub fn paint<M>(
+    interface: &mut UserInterface<'_, M, Theme, iced::Renderer>,
+    renderer: &mut iced::Renderer,
+    size: Size,
+    scale: f32,
+    theme: &Theme,
+    ground: Color,
+) -> Option<Picture> {
     let style = renderer::Style {
         text_color: theme.palette().text,
     };
-    interface.draw(&mut renderer, theme, &style, mouse::Cursor::Unavailable);
+    interface.draw(renderer, theme, &style, mouse::Cursor::Unavailable);
     let viewport = Viewport::with_physical_size(
         Size::new((size.width * scale) as u32, (size.height * scale) as u32),
         scale,
@@ -73,7 +85,7 @@ pub fn draw<'a, M: 'a>(
     let physical = viewport.physical_size();
     let mut pixmap = tiny_skia::Pixmap::new(physical.width, physical.height)?;
     let mut mask = tiny_skia::Mask::new(physical.width, physical.height)?;
-    let iced_renderer::fallback::Renderer::Secondary(tiny) = &mut renderer else {
+    let iced_renderer::fallback::Renderer::Secondary(tiny) = renderer else {
         return None;
     };
     tiny.draw(

@@ -6,7 +6,8 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use iced::widget::{
-    Space, canvas, column, container, image, pick_list, pin, scrollable, stack, text, text_input,
+    Space, canvas, column, container, image, pick_list, pin, scrollable, stack, text, text_editor,
+    text_input,
 };
 use iced::{Background, Color, Element, Length, Size, widget};
 use pdftouch_ui::controller::Controller;
@@ -41,6 +42,10 @@ pub struct FieldBox {
     pub rect: view::Rect,
     /// A list to choose from (otherwise a text box).
     pub choice: bool,
+    /// A text box of several lines.
+    pub multiline: bool,
+    /// How large the page is drawn.
+    pub zoom: f32,
     /// What is typed or chosen so far.
     pub draft: String,
     /// The choices of a list.
@@ -55,6 +60,12 @@ pub struct Layers<'a, M> {
     pub others: &'a HashMap<usize, Vec<Mark>>,
     /// The form field open for typing.
     pub field: Option<&'a FieldBox>,
+    /// What is typed in it, when it has several lines.
+    pub lines: Option<&'a text_editor::Content>,
+    /// Something done in a box of several lines.
+    pub on_edit: fn(text_editor::Action) -> M,
+    /// Escape in a box of several lines.
+    pub on_escape: M,
     /// Typing in it.
     pub on_type: fn(String) -> M,
     /// Enter in it.
@@ -473,9 +484,34 @@ fn field_widget<'a, M: Clone + 'a>(field: &'a FieldBox, layers: &Layers<'a, M>) 
             on_choose,
         )
         .text_size(size)
+        .menu_style(crate::look::list_menu)
         .padding(1)
         .width(Length::Fixed(width))
         .into()
+    } else if let Some(lines) = layers.lines.filter(|_| field.multiline) {
+        let (submit, escape) = (layers.on_submit.clone(), layers.on_escape.clone());
+        text_editor(lines)
+            .id(FIELD_ID)
+            .on_action(layers.on_edit)
+            .key_binding(move |press| {
+                use iced::keyboard::{Key, key::Named};
+                let focused = matches!(press.status, text_editor::Status::Focused { .. });
+                match press.key.as_ref() {
+                    // Enter starts a new line here, so Ctrl+Enter writes the answer
+                    Key::Named(Named::Enter) if focused && press.modifiers.control() => {
+                        Some(text_editor::Binding::Custom(submit.clone()))
+                    }
+                    Key::Named(Named::Escape) if focused => {
+                        Some(text_editor::Binding::Custom(escape.clone()))
+                    }
+                    _ => text_editor::Binding::from_key_press(press),
+                }
+            })
+            .size((11.0 * field.zoom).clamp(9.0, 24.0))
+            .padding(2)
+            .width(width)
+            .height(Length::Fixed(height))
+            .into()
     } else {
         text_input("", &field.draft)
             .id(FIELD_ID)

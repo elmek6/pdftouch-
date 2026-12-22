@@ -19,12 +19,15 @@ mod panels;
 mod snapshot;
 mod status;
 mod tabs;
+#[cfg(test)]
+mod testwindow;
 mod toolbar;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use iced::widget::text_editor;
 use iced::widget::{column, container, row, scrollable, stack};
 use iced::{Element, Length, Size, Subscription, Task, Theme, event, keyboard, mouse, widget};
 use pdftouch_ui::action::{Action, Key};
@@ -34,7 +37,8 @@ use pdftouch_ui::gesture::{Cursor, Gesture, PageFrame, PageInput, Pointer};
 use pdftouch_ui::keymap::{self, Pressed};
 use pdftouch_ui::marks::{self, Mark, MarkKind};
 use pdftouch_ui::menu::Submenu;
-use pdftouch_ui::store::Store;
+use pdftouch_ui::shell::Fitted;
+use pdftouch_ui::store::{Store, WindowState};
 use pdftouch_ui::theme::ThemeKind;
 use pdftouch_ui::view::{self, Fit, Modifiers};
 
@@ -117,9 +121,15 @@ enum Message {
     Tick,
     /// Something was done in a dialog.
     Dialog(DialogMessage),
-    /// Live mode: the pipe queued an event.
     /// A file was dragged onto the window.
     Dropped(PathBuf),
+    /// The files of one drop have all arrived.
+    DropEnd,
+    /// The window has this size, and is maximized or not.
+    Sized(Size, bool),
+    /// The size of the monitor the window opened on.
+    Screen(Option<Size>),
+    /// Live mode: the pipe queued an event.
     LiveWake,
     /// The window's close button (or `taskkill`, `WM_CLOSE`): ask about unsaved work, then end.
     CloseRequested,
@@ -141,6 +151,10 @@ enum Message {
     Rescaled(f32),
     /// Something was typed in the form field being filled in.
     FormType(String),
+    /// Something was done in the form field of several lines being filled in.
+    FormEdit(text_editor::Action),
+    /// Space: fills the check box or radio button that has the keyboard.
+    FormToggle,
     /// Enter in the form field being filled in.
     FormSubmit,
     /// A choice of the form list being filled in.
@@ -157,6 +171,11 @@ struct App {
     icons: Icons,
     /// The window's size.
     window: Size,
+    /// The size it last had while neither maximized nor full screen: kept for the next run.
+    normal: Size,
+    maximized: bool,
+    /// Files of a drop, waiting for the rest of them.
+    dropped: Vec<PathBuf>,
     /// The page strip: layout, pictures.
     pages: Pages,
     panels: Panels,
@@ -177,6 +196,8 @@ struct App {
     field: Option<FieldBox>,
     /// Which field the text box was last opened for (to give it the keyboard once).
     field_open: Option<(String, usize)>,
+    /// The text of a form field of several lines while it is open.
+    field_lines: Option<text_editor::Content>,
     /// The page box is being typed in.
     page_typing: bool,
     /// A Tick is on its way.
@@ -189,8 +210,8 @@ struct App {
     bridge: live::Bridge,
 }
 
-/// The first size of the window.
-const WINDOW: Size = Size::new(1100.0, 800.0);
+/// How long the files of one drop, which arrive one event each, are waited for.
+const DROP_WAIT: Duration = Duration::from_millis(50);
 
 /// The program's typeface: the one the Slint window used (and Windows' own), not iced's default.
 pub const FONT: iced::Font = iced::Font::with_name("Segoe UI");
@@ -209,8 +230,8 @@ fn last_cursor() -> (f32, f32) {
 }
 
 impl App {
-    fn new(files: Vec<PathBuf>) -> (Self, Task<Message>) {
-        let mut ctl = Controller::new(Store::open());
+    fn new(files: Vec<PathBuf>, store: Store) -> (Self, Task<Message>) {
+        let mut ctl = Controller::new(store);
         ctl.open_files(files);
         Self::with(ctl)
     }
@@ -218,14 +239,19 @@ impl App {
     /// The window over a controller that is set up already.
     fn with(mut ctl: Controller) -> (Self, Task<Message>) {
         let snapshot = Snapshot::take(&mut ctl, false);
+        let saved = saved_window(ctl.shell.store());
+        let size = Size::new(saved.width, saved.height);
         let mut app = Self {
             ctl,
             menu: MenuState::default(),
             snapshot,
             icons: Icons::default(),
-            window: WINDOW,
-            pages: Pages::new(WINDOW),
-            panels: Panels::new(WINDOW.height),
+            window: size,
+            normal: size,
+            maximized: saved.maximized,
+            dropped: Vec::new(),
+            pages: Pages::new(size),
+            panels: Panels::new(size.height),
             pointer: Pointer::new(),
             modifiers: Modifiers::default(),
             cursor: None,
@@ -235,6 +261,7 @@ impl App {
             other_marks: HashMap::new(),
             field: None,
             field_open: None,
+            field_lines: None,
             page_typing: false,
             tick_waiting: false,
             full_screen: false,
@@ -245,7 +272,14 @@ impl App {
         let scale = iced::window::latest()
             .and_then(iced::window::scale_factor)
             .map(Message::Rescaled);
-        let task = Task::batch([app.sync(), scale]);
+        // the size the window really got (maximized: not the one asked for), and the screen
+        let size = iced::window::latest()
+            .and_then(iced::window::size)
+            .map(Message::Resized);
+        let screen = iced::window::latest()
+            .and_then(iced::window::monitor_size)
+            .map(Message::Screen);
+        let task = Task::batch([app.sync(), scale, screen, size]);
         (app, task)
     }
 
@@ -286,7 +320,7 @@ impl App {
             match effect {
                 Effect::Fit(fit) => self.fit = Some(fit),
                 Effect::CancelPointer => self.pointer.cancel(),
-                Effect::CloseWindow => tasks.push(iced::exit()),
+                Effect::CloseWindow => tasks.push(self.leave()),
                 Effect::ToggleFullScreen => {
                     self.full_screen = !self.full_screen;
                     let mode = if self.full_screen {
@@ -304,22 +338,62 @@ impl App {
         tasks
     }
 
-    /// A Fit command waits for the size of the page area.
-    fn fit_page(&mut self) {
-        if let Some(open) = self.ctl.shell.current_mut()
-            && !std::mem::replace(&mut open.fitted, true)
-            && self.fit.is_none()
-        {
-            self.fit = Some(Fit::OPENING);
+    /// Every way the program ends itself: the window is remembered first.
+    fn leave(&mut self) -> Task<Message> {
+        let size = (self.normal.width, self.normal.height);
+        self.ctl.keep_window(size, self.maximized);
+        iced::exit()
+    }
+
+    /// A window remembered from a larger screen is cut to this one.
+    fn fit_screen(&mut self, screen: Size) -> Task<Message> {
+        let normal = WindowState {
+            width: self.normal.width,
+            height: self.normal.height,
+            maximized: self.maximized,
+        };
+        let fitted = normal.fit_into((screen.width, screen.height));
+        if fitted == normal {
+            return Task::none();
         }
-        let Some(fit) = self.fit.take() else { return };
+        self.normal = Size::new(fitted.width, fitted.height);
+        let (size, maximized) = (self.normal, self.maximized);
+        iced::window::latest().and_then(move |id| {
+            let resize = iced::window::resize(id, size);
+            if maximized {
+                resize.chain(iced::window::maximize(id, true))
+            } else {
+                resize
+            }
+        })
+    }
+
+    /// Fit the page when a Fit command waits, when the document is shown for the first time, and
+    /// when the page area changed while a fit holds (Edit mode, a panel, the window's size).
+    fn fit_page(&mut self) {
+        let room = self.pages.room();
+        let wanted = self.fit.take();
+        let Some(open) = self.ctl.shell.current() else {
+            return;
+        };
+        let zoom = self.ctl.shell.zoom();
+        let fit = match (wanted, open.fitted) {
+            (Some(fit), _) => fit,
+            (None, None) => Fit::OPENING,
+            (None, Some(last)) if last.holds(zoom) && last.room != room => last.fit,
+            (None, Some(_)) => return,
+        };
         let Some(facts) = self.ctl.shell.facts() else {
             return;
         };
-        let room = self.pages.room();
         if let Some(zoom) = view::zoom_fitting(facts.size, room, fit == Fit::Width) {
             self.ctl.shell.set_zoom(zoom);
-            self.ctl.fitted = Some((fit, self.ctl.shell.zoom()));
+            let zoom = self.ctl.shell.zoom();
+            if let Some(open) = self.ctl.shell.current_mut() {
+                open.fitted = Some(Fitted { fit, zoom, room });
+            }
+            // the snapshot was taken before the zoom was known
+            self.snapshot.zoom = self.ctl.zoom_label();
         }
     }
 
@@ -344,8 +418,14 @@ impl App {
             .ctl
             .shell
             .form_edit()
+            .filter(|edit| !edit.is_button())
             .map(|edit| (edit.name.clone(), edit.page));
         if open_now != self.field_open {
+            self.field_lines = self
+                .field
+                .as_ref()
+                .filter(|field| field.multiline)
+                .map(|field| lines_of(&field.draft));
             if open_now.is_some() && self.field.as_ref().is_some_and(|field| !field.choice) {
                 tasks.push(widget::operation::focus(pages::FIELD_ID));
             }
@@ -449,7 +529,8 @@ impl App {
             };
             self.other_marks.insert(page, marks::marks(&overlay, size));
         }
-        let edit = shell.form_edit().cloned();
+        // a check box or radio button is only marked, nothing lies over it
+        let edit = shell.form_edit().filter(|edit| !edit.is_button()).cloned();
         self.field = edit.map(|edit| {
             let matrix = if edit.page == current {
                 Some(current_view)
@@ -470,6 +551,8 @@ impl App {
                     |matrix| view::object_rect(matrix, edit.rect),
                 ),
                 choice: !edit.is_text(),
+                multiline: edit.is_text() && edit.multiline,
+                zoom: zoom as f32,
                 draft: edit.draft.clone(),
                 options: edit.options.clone(),
             }
@@ -530,9 +613,17 @@ impl App {
         let locate = |x: f64, y: f64, only: Option<usize>| {
             pages.locate(x - f64::from(left), y - f64::from(top), only)
         };
+        // what the focused box holds: typed text goes to its end
+        let held = match focused {
+            Some(pdftouch_mcp::FocusedField::FindBox) => self.ctl.find_text.clone(),
+            Some(pdftouch_mcp::FocusedField::PageBox) => self.snapshot.page_box.clone(),
+            Some(pdftouch_mcp::FocusedField::PropertyEdit) => self.panels.edit_text.clone(),
+            _ => String::new(),
+        };
         let facts = live::Facts {
             minimized,
             focused,
+            held: &held,
             locate: &locate,
         };
         match live::window_work(&mut self.ctl, &request.call, &facts) {
@@ -584,7 +675,9 @@ impl App {
                     };
                     return self.update(Message::Dialog(cancel));
                 }
-                Message::Key(_) | Message::Arrow(..) | Message::Page(_) => return Task::none(),
+                Message::Key(_) | Message::Arrow(..) | Message::Page(_) | Message::FormToggle => {
+                    return Task::none();
+                }
                 _ => {}
             }
         }
@@ -617,6 +710,7 @@ impl App {
                 let factor = f64::from(factor);
                 if factor.is_finite() && factor > 0.0 && factor != self.pages.scale {
                     self.pages.scale = factor.clamp(0.5, 4.0);
+                    self.panels.set_density(self.pages.scale);
                     return self.sync();
                 }
             }
@@ -658,7 +752,24 @@ impl App {
             }
             Message::Resized(size) => {
                 self.window = size;
-                return self.sync();
+                let ask = iced::window::latest()
+                    .and_then(iced::window::is_maximized)
+                    .map(move |maximized| Message::Sized(size, maximized));
+                return Task::batch([self.sync(), ask]);
+            }
+            Message::Sized(size, maximized) => {
+                // a minimized window reports no size; a full screen one is not the user's
+                if size.width >= 1.0 && size.height >= 1.0 && !self.full_screen {
+                    self.maximized = maximized;
+                    if !maximized {
+                        self.normal = size;
+                    }
+                }
+            }
+            Message::Screen(screen) => {
+                if let Some(screen) = screen {
+                    return self.fit_screen(screen);
+                }
             }
             Message::Modifiers(keys) => {
                 self.modifiers = Modifiers {
@@ -742,6 +853,28 @@ impl App {
                 if let (Some(field), Some(edit)) = (self.field.as_mut(), self.ctl.shell.form_edit())
                 {
                     field.draft = edit.draft.clone();
+                }
+            }
+            Message::FormEdit(action) => {
+                if let Some(lines) = self.field_lines.as_mut() {
+                    let typed = action.is_edit();
+                    lines.perform(action);
+                    if typed {
+                        let text = lines.text();
+                        self.ctl.shell.form_type(text.clone());
+                        // cut to the most characters the field takes
+                        if let Some(edit) = self.ctl.shell.form_edit()
+                            && edit.draft.chars().count()
+                                < text.replace("\r\n", "\n").chars().count()
+                        {
+                            *lines = lines_of(&edit.draft);
+                        }
+                    }
+                }
+            }
+            Message::FormToggle => {
+                if self.ctl.shell.form_toggle() {
+                    return self.sync();
                 }
             }
             Message::FormSubmit => {
@@ -836,11 +969,20 @@ impl App {
                 if self.ctl.close_requested() {
                     return self.sync(); // the Unsaved question is shown; its answer ends it
                 }
-                return iced::exit();
+                return self.leave();
             }
             Message::Dropped(path) => {
-                // files dragged onto the window open like File > Open (one event per file)
-                self.ctl.open_files(vec![path]);
+                // one event per file: wait a moment so that they are taken together
+                self.dropped.push(path);
+                if self.dropped.len() == 1 {
+                    return Task::perform(async { std::thread::sleep(DROP_WAIT) }, |()| {
+                        Message::DropEnd
+                    });
+                }
+            }
+            Message::DropEnd => {
+                let files = std::mem::take(&mut self.dropped);
+                self.ctl.drop_files(files);
                 return self.sync();
             }
             Message::LiveWake => {
@@ -855,7 +997,11 @@ impl App {
                 return Task::batch(tasks);
             }
             Message::Asked(request, minimized) => {
-                if matches!(request.call, pdftouch_mcp::WindowCall::UiState) {
+                // `ui_state` names the box with the keyboard; `type_text` types into it
+                if matches!(
+                    request.call,
+                    pdftouch_mcp::WindowCall::UiState | pdftouch_mcp::WindowCall::TypeText(_)
+                ) {
                     // a box of a dialog says so itself; the others are asked of iced
                     if self.dialogs.has_focus_field() {
                         let field = Some(pdftouch_mcp::FocusedField::DialogField);
@@ -944,6 +1090,9 @@ impl App {
             marks: &self.marks,
             others: &self.other_marks,
             field: self.field.as_ref(),
+            lines: self.field_lines.as_ref(),
+            on_edit: Message::FormEdit,
+            on_escape: Message::Escape,
             on_type: Message::FormType,
             on_submit: Message::FormSubmit,
             on_choose: Message::FormChoose,
@@ -1039,6 +1188,13 @@ impl App {
     }
 }
 
+/// The text of a form field of several lines, with the cursor at its end.
+fn lines_of(text: &str) -> text_editor::Content {
+    let mut lines = text_editor::Content::with_text(text);
+    lines.perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
+    lines
+}
+
 /// The message a key press stands for (real presses and live mode's virtual ones alike).
 fn key_message(key: keyboard::Key<&str>, modifiers: keyboard::Modifiers) -> Option<Message> {
     use keyboard::key::Named;
@@ -1046,6 +1202,7 @@ fn key_message(key: keyboard::Key<&str>, modifiers: keyboard::Modifiers) -> Opti
     let plain = !modifiers.control() && !modifiers.alt();
     match key.clone() {
         keyboard::Key::Named(Named::Escape) => Some(Message::Escape),
+        keyboard::Key::Named(Named::Space) if plain && !shift => Some(Message::FormToggle),
         keyboard::Key::Named(Named::ArrowLeft) if plain => Some(Message::Arrow(-1.0, 0.0, shift)),
         keyboard::Key::Named(Named::ArrowRight) if plain => Some(Message::Arrow(1.0, 0.0, shift)),
         keyboard::Key::Named(Named::ArrowUp) if plain => Some(Message::Arrow(0.0, -1.0, shift)),
@@ -1093,22 +1250,35 @@ fn pressed(key: keyboard::Key<&str>, modifiers: keyboard::Modifiers) -> Option<P
     })
 }
 
+/// The window as it was last closed, or the first one.
+fn saved_window(store: &Store) -> WindowState {
+    store.window().unwrap_or(WindowState::FIRST)
+}
+
+/// How the window is opened.
+fn window_settings(saved: WindowState) -> iced::window::Settings {
+    iced::window::Settings {
+        size: Size::new(saved.width, saved.height),
+        maximized: saved.maximized,
+        icon: appicon::window_icon(),
+        // closing is the program's own decision (unsaved work), see Message::CloseRequested
+        exit_on_close_request: false,
+        ..iced::window::Settings::default()
+    }
+}
+
 fn main() -> iced::Result {
     pdftouch_ui::filedialog::install(&filedialog::Native);
     // a path on the command line opens that file
     let files: Vec<PathBuf> = std::env::args_os().skip(1).map(Into::into).collect();
-    let result = iced::application(move || App::new(files.clone()), App::update, App::view)
+    let saved = saved_window(&Store::open());
+    let start = move || App::new(files.clone(), Store::open());
+    let result = iced::application(start, App::update, App::view)
         .title(App::title)
         .theme(App::theme)
         .subscription(App::subscription)
         .default_font(FONT)
-        .window(iced::window::Settings {
-            size: WINDOW,
-            icon: appicon::window_icon(),
-            // closing is the program's own decision (unsaved work), see Message::CloseRequested
-            exit_on_close_request: false,
-            ..iced::window::Settings::default()
-        })
+        .window(window_settings(saved))
         .run();
     // the window is gone: end the process now, whatever thread (the live pipe's listener
     // waiting for a bridge, a file dialog) is still about, so no windowless process stays
