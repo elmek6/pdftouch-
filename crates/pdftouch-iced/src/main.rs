@@ -19,6 +19,8 @@ mod panels;
 mod snapshot;
 mod status;
 mod tabs;
+#[cfg(test)]
+mod testwindow;
 mod toolbar;
 
 use std::collections::HashMap;

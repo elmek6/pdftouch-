@@ -44,6 +44,14 @@ pub fn note_user_input() {
     }
 }
 
+/// Set the clock of the one-second rule, for the window tests.
+#[cfg(test)]
+pub fn set_user_input(at: Option<Instant>) {
+    if let Ok(mut last) = LAST_USER_INPUT.lock() {
+        *last = at;
+    }
+}
+
 fn last_user_input() -> Option<Instant> {
     LAST_USER_INPUT.lock().ok().and_then(|last| *last)
 }
@@ -111,6 +119,12 @@ impl Bridge {
             next_ask: ASK_BASE,
             synced: false,
         }
+    }
+
+    /// Queue an event as the gate's thread does, for the window tests.
+    #[cfg(test)]
+    pub fn queue(&self, event: GateEvent) {
+        let _ = self.events_in.send(event);
     }
 
     /// Keep the gate's list of allowed callers the same as the stored one.
