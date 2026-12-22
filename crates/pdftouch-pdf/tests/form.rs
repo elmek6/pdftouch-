@@ -842,3 +842,27 @@ fn a_check_box_of_two_widgets_takes_the_on_state_of_the_second() {
         Err(pdftouch_pdf::FileError::Form(FormError::NotAnOption { .. }))
     ));
 }
+
+#[test]
+fn a_viewer_redraw_is_asked_for_only_when_needed() {
+    let asks = |file: &PdfFile| {
+        let bytes = file.bytes().expect("bytes");
+        String::from_utf8_lossy(&bytes).contains("NeedAppearances")
+    };
+    let fill = |file: &PdfFile, value: &str| {
+        file.fill_form(&[(String::from("f"), text(value))])
+            .expect("filled");
+    };
+    let entries = || vec![("FT", name("Tx")), ("Rect", rect(0, 0, 100, 20))];
+    let plain = one_field(entries());
+    fill(&plain, "Berlin \u{15F}?");
+    assert!(!asks(&plain), "the simple appearance draws these");
+    fill(&plain, "\u{4E2D}");
+    assert!(asks(&plain), "Helvetica has no glyph for this one");
+    let mut framed = entries();
+    let border = Object::Array(vec![Object::Integer(0)]);
+    framed.push(("MK", Object::Dictionary(dict(vec![("BC", border)]))));
+    let framed = one_field(framed);
+    fill(&framed, "Berlin");
+    assert!(asks(&framed), "a viewer redraws the frame");
+}

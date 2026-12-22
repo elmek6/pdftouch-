@@ -71,8 +71,15 @@ fn the_form_is_noticed_and_its_fields_are_painted_in_view_mode_only() {
     assert!(shell.fillable());
     assert!(shell.highlight_fields());
     let spots = shell.form_spots(0);
-    assert_eq!(spots.len(), 4, "one text box, two check box widgets, one text box");
-    assert!(spots[0].required, "the empty required box gets the red edge");
+    assert_eq!(
+        spots.len(),
+        4,
+        "one text box, two check box widgets, one text box"
+    );
+    assert!(
+        spots[0].required,
+        "the empty required box gets the red edge"
+    );
     shell.toggle_highlight_fields();
     assert!(shell.form_spots(0).is_empty());
     shell.toggle_highlight_fields();
@@ -96,7 +103,10 @@ fn a_click_ticks_the_widget_clicked_and_a_second_click_clears_it() {
 fn a_text_box_opens_takes_typing_and_is_written_on_enter_then_tab_goes_on() {
     let (mut shell, _path) = opened("typing");
     assert!(shell.form_click(100.0, 710.0));
-    assert_eq!(shell.form_edit().map(|edit| edit.name.as_str()), Some("name"));
+    assert_eq!(
+        shell.form_edit().map(|edit| edit.name.as_str()),
+        Some("name")
+    );
     shell.form_type("Ada Lovelace".to_owned());
     assert_eq!(
         shell.form_edit().map(|edit| edit.draft.as_str()),
@@ -105,7 +115,10 @@ fn a_text_box_opens_takes_typing_and_is_written_on_enter_then_tab_goes_on() {
     );
     shell.form_step(false);
     assert_eq!(value(&shell, "name"), "Ada Love");
-    assert_eq!(shell.form_edit().map(|edit| edit.name.as_str()), Some("city"));
+    assert_eq!(
+        shell.form_edit().map(|edit| edit.name.as_str()),
+        Some("city")
+    );
     shell.form_type("Berlin".to_owned());
     shell.form_commit();
     assert_eq!(value(&shell, "city"), "Berlin");
