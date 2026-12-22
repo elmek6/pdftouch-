@@ -154,6 +154,7 @@ pub fn view<'a>(
                     Message::ZoomPicked,
                 )
                 .text_size(TEXT)
+                .menu_style(look::list_menu)
                 .padding(2)
                 .width(110),
             );

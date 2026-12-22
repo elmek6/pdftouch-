@@ -1,5 +1,6 @@
 //! The colours and widget styles of the window, from the palette of `pdftouch_ui::theme`.
 
+use iced::overlay::menu;
 use iced::widget::{button, container};
 use iced::{Background, Border, Color, Theme};
 use pdftouch_ui::theme::{Palette, Rgb};
@@ -104,6 +105,16 @@ pub fn tinted(ground: Color, text: Color) -> impl Fn(&Theme, button::Status) -> 
             ..Border::default()
         },
         ..button::Style::default()
+    }
+}
+
+/// The open list of a `pick_list`: a pale blue under the pointer's row, with black text
+/// (iced's own dark accent cannot be read).
+pub fn list_menu(theme: &Theme) -> menu::Style {
+    menu::Style {
+        selected_background: Color::from_rgb8(0xcc, 0xe4, 0xff).into(),
+        selected_text_color: Color::BLACK,
+        ..menu::default(theme)
     }
 }
 

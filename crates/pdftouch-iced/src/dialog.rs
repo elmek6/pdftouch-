@@ -412,7 +412,8 @@ fn field_view<'a>(field: &'a Field, kept: &'a Kept, p: Palette) -> Element<'a, D
                 let at = options.iter().position(|o| *o == picked).unwrap_or(0);
                 DialogMessage::Form(Event::Select(id, at))
             })
-            .text_size(look::TEXT);
+            .text_size(look::TEXT)
+            .menu_style(look::list_menu);
             let mut line = row![].spacing(8).align_y(Alignment::Center);
             if let Some(label) = label_of(field, p) {
                 line = line.push(label);

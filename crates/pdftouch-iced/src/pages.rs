@@ -473,6 +473,7 @@ fn field_widget<'a, M: Clone + 'a>(field: &'a FieldBox, layers: &Layers<'a, M>) 
             on_choose,
         )
         .text_size(size)
+        .menu_style(crate::look::list_menu)
         .padding(1)
         .width(Length::Fixed(width))
         .into()
