@@ -351,7 +351,10 @@ pub fn window_work(ctl: &mut Controller, call: &WindowCall, facts: &Facts) -> Wo
         }),
         WindowCall::TypeText(args) => gate(ctl)
             .and_then(|()| pdftouch_ui::live::check_text(&args.text))
-            .map(|()| typed(&args.text)),
+            .map(|()| match facts.focused {
+                Some(FocusedField::FindBox) => typed_into_find(&ctl.find_text, &args.text),
+                _ => typed(&args.text),
+            }),
     };
     match played {
         Ok(messages) => Work::Play(messages),
@@ -404,6 +407,22 @@ fn typed(text: &str) -> Vec<Message> {
         }
         if !line.is_empty() {
             out.push(Message::Dialog(DialogMessage::Type(line.to_owned())));
+        }
+    }
+    out
+}
+
+/// Text typed into the find box goes to the end of what it holds; Enter (a new line) searches.
+fn typed_into_find(held: &str, text: &str) -> Vec<Message> {
+    let mut held = held.to_owned();
+    let mut out = Vec::new();
+    for (at, line) in text.split('\n').enumerate() {
+        if at > 0 {
+            out.push(Message::FindSubmit);
+        }
+        if !line.is_empty() {
+            held.push_str(line);
+            out.push(Message::FindText(held.clone()));
         }
     }
     out

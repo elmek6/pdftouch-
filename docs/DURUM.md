@@ -78,13 +78,13 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
 | Kullanıcı turu 0.1.19–0.1.24: sayfa dışında bırakılan sürükleme biter; liste seçimi ve temanın koyu mavisi açıldı; yazılar koyulaştı (`web-colors`); `Highlight` düğmesi araç çubuğundan kalktı, `Reset form` View çubuğunun sonunda; MCP düğmesi (`MCP:Off` / gri / yeşil bağlı / kırmızı yazma izni bekliyor); özellik panelinde değiştirilemeyen adlar gri; PDFium 160.0.8179 + `pdfium-render` 0.9.8 | 2026-12-22 | `Derle.bat --qe --hizli`, 894 test; kullanıcı denedi: sayfa dışında bırakma, yazı görünümü ve renkler çalışıyor |
 | `Portable\`ye `pdfium.dll` kopyalanmıyordu (`Derle.bat`, `for` değişkeni) | 2026-12-22 | `Derle.bat --hizli` sonrası DLL klasörde |
 | Penceresiz arayüz testleri iced için yeniden yazıldı (0.1.25, `e64bc8d`): `src/testwindow.rs` programın `update`/`view`'ını ve iced görevlerini (odak, ekran resmi) pencere açmadan yürütür; `live_mode` (canlı kip), `pictures` (ekran resimleri, `$PDFTOUCH_SHOTS`) | 2026-12-22 | `Derle.bat --qe --hizli` |
+| MCP `type_text` odaktaki Bul kutusuna da yazar (satır sonu arar) (0.1.26) | 2026-12-22 | `testwindow/live_mode.rs` |
 
 ## Sıradaki adımlar
 
 **Büyük plan (ileride, kullanıcı kararı 2026-12-20):** (çok istemcili pencere bitti: boru silindi, pencere kendi HTTP kapısını taşıyor, 0.1.13)
 - **`get_text` çok sütun:** satırlar aynı taban çizgisindeki parçalardan kurulur; çok sütunlu sayfada sütunlar karışabilir. Sütun algılama (boşluk analizi) yapılacak; önce sentetik çok sütunlu PDF'le test.
 - **`extract_image` kutusu:** kırpılmış görüntüde kutu biraz geniş; satır içi görüntülerde `encoded_bytes` yok.
-- **`type_text` yalnızca diyalog kutularına yazar:** Slint penceresinde Bul kutusuna da yazılıyordu; iced'de yazılmıyor, araç yine de "tamam" diyor. TODO `testwindow/live_mode.rs`'te.
 
 **iced geçişi (2026-12-18):** I1–I8 bitti; I8 `cf38daf` Slint'i sildi (`pdftouch.exe` artık iced). Sıradaki: kullanıcı turu (iced penceresi elle).
 

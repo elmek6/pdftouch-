@@ -150,8 +150,11 @@ fn the_assistant_sees_and_uses_the_window() {
     ai.window.send(Message::Perform(Action::Find));
     let state = ai.ask("ui_state", "{}");
     assert!(state.contains("\"focused\":\"find_box\""), "{state}");
-    // TODO: the iced window types only into the boxes of a dialog; the Slint window also typed
-    // into the find box. Check `find_text` here once `type_text` reaches it.
+    let typed = ai.ask("type_text", r#"{"text":"Hel"}"#);
+    assert!(!is_error(&typed), "{typed}");
+    let typed = ai.ask("type_text", r#"{"text":"lo"}"#);
+    assert!(!is_error(&typed), "{typed}");
+    assert_eq!(ai.window.app.ctl.find_text, "Hello");
     let long = format!(r#"{{"text":"{}"}}"#, "a".repeat(1001));
     let refused = ai.ask("type_text", &long);
     assert!(refused.contains("invalid_argument"), "{refused}");

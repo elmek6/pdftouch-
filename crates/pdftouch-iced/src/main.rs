@@ -857,7 +857,11 @@ impl App {
                 return Task::batch(tasks);
             }
             Message::Asked(request, minimized) => {
-                if matches!(request.call, pdftouch_mcp::WindowCall::UiState) {
+                // `ui_state` names the box with the keyboard; `type_text` types into it
+                if matches!(
+                    request.call,
+                    pdftouch_mcp::WindowCall::UiState | pdftouch_mcp::WindowCall::TypeText(_)
+                ) {
                     // a box of a dialog says so itself; the others are asked of iced
                     if self.dialogs.has_focus_field() {
                         let field = Some(pdftouch_mcp::FocusedField::DialogField);
