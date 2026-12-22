@@ -73,7 +73,7 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
 | MCP M-1: `render_*` için `dpi` (varsayılan 100), `format` png/jpeg, `quality`, `max_px` hepsinde, `render_page` `clip`; resim yanında `bytes`, `dpi` | 2026-12-20 | `mcp/tests/read.rs` |
 | MCP M-5a: `add_image` `data` (base64 PNG/JPEG, en çok 8 MB, sihirli bayt denetimi; `path` ile tam biri) | 2026-12-20, bu commit | `mcp/tests/edit.rs`, `ui/tests/live.rs` (canlı kip: ekle, `get_object`, `undo`) |
 | `Derle.bat` her kipte `Portable\` klasörünü doldurur ve oradan açar (exe + `pdfium.dll` + lisanslar; klasör silinmez); `pdftouch-mcp.exe` silindi (`main.rs` gitti) (pencere kendi HTTP kapısını taşır; crate kütüphane olarak kalır) | 2026-12-20 | `Derle.bat` çalıştırılmadı (yalnızca betik düzenlendi) |
-| Pencerede form doldurma + View kipinde metin seçip kopyalama (0.1.16): doldurulabilir form bir kez anlaşılır (alan listesi sürüm başına önbellekte), durum çubuğunda `Fillable form`, View araç çubuğu açık mavi + `Highlight`/`Reset form`; alanlar açık mavi, boş zorunlu alan kırmızı kenarlı; tıklama onay kutusu/radyoyu doldurur, metin kutusu/listede üstüne `text_input`/`pick_list` açılır (Enter/Tab/başka yere tık yazar, Esc bırakır), Tab alan alan gezer, geri alma View kipinde de açık; metin: sürükle, çift tık kelime, Ctrl+A sayfa, Ctrl+C; BUG 1: çok kutulu onay kutusu seçenek adını (`"ja"`) alır | 2026-12-22 | `pdf/tests/form.rs`, `ui/tests/form.rs`, clippy temiz; **pencerede denenmedi** (kullanıcı deneyecek) |
+| Pencerede form doldurma + View kipinde metin seçip kopyalama (0.1.16): doldurulabilir form bir kez anlaşılır (alan listesi sürüm başına önbellekte), durum çubuğunda `Fillable form`, View araç çubuğu açık mavi + `Highlight`/`Reset form`; alanlar açık mavi, boş zorunlu alan kırmızı kenarlı; tıklama onay kutusu/radyoyu doldurur, metin kutusu/listede üstüne `text_input`/`pick_list` açılır (Enter/Tab/başka yere tık yazar, Esc bırakır), Tab alan alan gezer, geri alma View kipinde de açık; metin: sürükle, çift tık kelime, Ctrl+A sayfa, Ctrl+C; BUG 1: çok kutulu onay kutusu seçenek adını (`"ja"`) alır | 2026-12-22 | `pdf/tests/form.rs`, `ui/tests/form.rs`, clippy temiz; pencerede kısmen denendi (vurgu, onay kutusu, radyo; metin kutusu, liste, Tab, geri alma, metin kopyalama denenmedi) |
 | Form doldurunca kutu çerçeveleri kayboluyordu (0.1.17): `/NeedAppearances` artık yalnızca gerekince yazılır (çizilemeyen karakter, çok satırlı alan, `/MK` çerçeveli metin/liste); PDFium bayrağı görünce bütün görünümleri baştan üretiyor. Kalan: bayrak yazılan dosyada `/MK`'sız kutular yine çerçevesiz | 2026-12-22 | `pdf/tests/form.rs`, `render_page` ile bakıldı |
 
 ## Sıradaki adımlar
@@ -121,9 +121,8 @@ Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
   dizi alır); Tab yalnızca metin kutusu ve listeler arasında gezer, onay kutusu/radyo tıklamayla
   (Space ile işaretleme yok); Reset Form onay sormaz (Undo geri alır); hesaplanan alanlar,
   JavaScript, imza alanı, Flatten, FDF/XFDF yok. Vurgu ayarı kalıcı değil (her açılışta açık).
-- **MCP BUG 2 (2026-12-21, kullanıcı raporu):** `ui_state` + `screenshot` sonrası HTTP kapısı yanıt
-  vermez oldu, `GET /mcp` hiç bitmedi; şüpheli: pencere çağrısı ya da arada açılan ikinci belge.
-  İncelenmedi.
+- ~~**MCP BUG 2** (`ui_state` sonrası HTTP kapısı cevapsız)~~ bitti 2026-12-22 (0.1.18): iced'in `is_focused`'u
+  ekranda olmayan kutu için hiç cevap üretmiyordu; `iced/src/live.rs` `FindFocus` her zaman cevaplar. Canlı pencerede denendi.
 
 - **Seçim çerçevesi sayfa dışında bırakılınca takılı kalıyor (2026-12-20, kullanıcı gözlemi):** sayfada
   çerçeve seçimi başlatılıp fare tuşu basılıyken imleç sayfanın dışına götürülüp bırakılınca çerçeve

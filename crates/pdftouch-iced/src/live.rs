@@ -585,20 +585,49 @@ pub fn bounds_of(id: iced::widget::Id) -> iced::Task<Option<iced::Rectangle>> {
     iced::advanced::widget::operate(FindBounds { id, found: None })
 }
 
+/// Looks for the text box that has the keyboard. One operation that always answers: iced's
+/// `is_focused` says nothing at all for a box that is not on screen, and a call that is never
+/// answered holds the whole gate (it serves one request at a time).
+#[derive(Default)]
+struct FindFocus {
+    found: Option<FocusedField>,
+}
+
+impl Operation<Option<FocusedField>> for FindFocus {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<Option<FocusedField>>)) {
+        operate(self);
+    }
+
+    fn focusable(
+        &mut self,
+        id: Option<&iced::widget::Id>,
+        _bounds: iced::Rectangle,
+        state: &mut dyn iced::advanced::widget::operation::Focusable,
+    ) {
+        let Some(id) = id else { return };
+        if !state.is_focused() {
+            return;
+        }
+        let known = [
+            (crate::FIND_ID, FocusedField::FindBox),
+            (crate::PAGE_BOX_ID, FocusedField::PageBox),
+            (crate::PROP_EDIT_ID, FocusedField::PropertyEdit),
+        ];
+        for (name, field) in known {
+            if *id == name {
+                self.found = Some(field);
+            }
+        }
+    }
+
+    fn finish(&self) -> Outcome<Option<FocusedField>> {
+        Outcome::Some(self.found)
+    }
+}
+
 /// The text box that has the keyboard (`None`: none has).
 pub fn focus_probe() -> iced::Task<Option<FocusedField>> {
-    use iced::widget::operation::is_focused;
-    is_focused(crate::FIND_ID).then(|find| {
-        if find {
-            return iced::Task::done(Some(FocusedField::FindBox));
-        }
-        is_focused(crate::PAGE_BOX_ID).then(|page| {
-            if page {
-                return iced::Task::done(Some(FocusedField::PageBox));
-            }
-            is_focused(crate::PROP_EDIT_ID).map(|prop| prop.then_some(FocusedField::PropertyEdit))
-        })
-    })
+    iced::advanced::widget::operate(FindFocus::default())
 }
 
 /// One wake-up for each event the pipe queued.
@@ -705,5 +734,10 @@ mod tests {
         assert!(bridge.take_events(&mut ctl).0);
         assert!(!ctl.ai_connected);
         assert!(!ctl.window_title().ends_with(" - AI connected"));
+    }
+
+    #[test]
+    fn the_focus_search_answers_even_with_no_box_on_screen() {
+        assert!(matches!(FindFocus::default().finish(), Outcome::Some(None)));
     }
 }
