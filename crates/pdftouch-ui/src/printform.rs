@@ -291,9 +291,7 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
         )),
         Field::choice(Id::PreviewZoom, "Zoom:", zoom_names, zoom_at),
     ];
-    if zoomed {
-        side.push(Field::note("Drag the preview to move around."));
-    } else if free {
+    if free && !zoomed {
         side.push(Field::note("Drag the page in the preview to place it."));
     }
     if let Some(message) = dialog.message() {
