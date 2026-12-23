@@ -276,7 +276,7 @@ kalmış bir kopya eskidir). Sunucu açık penceredir: program çalışırken is
   `OPTIONS` ön uçuşu 204 (Chrome'un `Private-Network` isteği dahil). Bildirim 202, cevap 200 `application/json`.
 - **Sınırlar:** başlık 16 KB (431), gövde 12 MB (413), `Content-Length` şart (411), okuma 10 sn (408), GET 405.
   Pencere 300 sn içinde cevap vermezse `busy`. 
-`pdfium.dll` exe'nin yanında olmalı (Derle.bat dağıtım klasörüne koyar).
+`pdfium.dll` exe'nin yanında olmalı (`Tam-Derle.bat` `Portable\` klasörüne koyar).
 
 ## 9. Elle denenecekler (pencerede; testlerde geçti, gerçek pencerede denenmedi)
 

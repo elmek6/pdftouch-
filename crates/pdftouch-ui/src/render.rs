@@ -7,7 +7,7 @@
 //!
 //! Without the library the program still opens files: [`Render::Blind`] answers the
 //! document layer's two questions without drawing anything, so every page is shown as
-//! unreadable rather than the window refusing to start. `Derle.bat` warns when the DLL is
+//! unreadable rather than the window refusing to start. `Tam-Derle.bat` stops when the DLL is
 //! missing, and the About window says so too.
 //!
 //! Since M6a the type is `pdftouch-mcp`'s (the window lends its documents to the MCP tools in

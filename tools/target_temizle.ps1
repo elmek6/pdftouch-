@@ -1,4 +1,4 @@
-# Derle.bat calls this after a successful build: removes the build leftovers no longer in use.
+# Debug.bat and Tam-Derle.bat call this after a successful build: removes the build leftovers no longer in use.
 #
 # Cargo writes every compiled unit to target\<profile>\build\<crate>\<hash>\ and never removes
 # an old <hash> when the code or the settings change, so the folder grows without end.
@@ -8,14 +8,14 @@
 # unit, so its folders that this build did not write are deleted (a crate that changes later
 # then compiles once without its cache).
 #
-# -Kip: hizli | ltosuz | tam (the Derle.bat option); -Basla: when the build started (file time).
-param([string]$Kip = "hizli", [long]$Basla = 0)
+# -Kip: debug (Debug.bat) | tam (Tam-Derle.bat); -Basla: when the build started (file time).
+param([string]$Kip = "debug", [long]$Basla = 0)
 
 $ErrorActionPreference = "Continue"
 $target = Join-Path $PSScriptRoot "..\target" | Resolve-Path -ErrorAction SilentlyContinue
 if (-not $target) { exit 0 }
 
-# The commands Derle.bat ran, with the same arguments: cargo answers from its cache.
+# The commands the script ran, with the same arguments: cargo answers from its cache.
 $runs = @(
     @("clippy", "--all-targets", "--message-format=json", "--", "-D", "warnings"),
     @("clippy", "--workspace", "--lib", "--bins", "--message-format=json", "--", "-D", "warnings",
@@ -24,9 +24,8 @@ $runs = @(
 )
 $profiles = @("debug")
 switch ($Kip) {
-    "hizli"  { $runs += , @("build", "-p", "pdftouch-iced", "--message-format=json") }
-    "ltosuz" { $runs += , @("build", "--profile", "ltosuz", "-p", "pdftouch-iced", "--message-format=json"); $profiles += "ltosuz" }
-    default  { $runs += , @("build", "--release", "--message-format=json"); $profiles += "release" }
+    "debug" { $runs += , @("build", "-p", "pdftouch-iced", "--message-format=json") }
+    default { $runs += , @("rustc", "--release", "-p", "pdftouch-iced", "--bin", "pdftouch", "--message-format=json", "--", "-C", "target-feature=+crt-static"); $profiles += "release" }
 }
 
 $used = New-Object 'System.Collections.Generic.HashSet[string]'
@@ -38,7 +37,7 @@ foreach ($run in $runs) {
     }
     foreach ($line in $lines) {
         $text = $line.Replace("\\", "\").Replace("/", "\")
-        foreach ($m in [regex]::Matches($text, '\\(debug|release|ltosuz)\\build\\([^\\"]+)\\([0-9a-f]{16})')) {
+        foreach ($m in [regex]::Matches($text, '\\(debug|release)\\build\\([^\\"]+)\\([0-9a-f]{16})')) {
             [void]$used.Add(("{0}\{1}\{2}" -f $m.Groups[1].Value, $m.Groups[2].Value, $m.Groups[3].Value))
         }
     }

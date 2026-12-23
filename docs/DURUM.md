@@ -31,7 +31,7 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
    program yalnızca kullanıcının kendi kullanımı için (kullanıcı kararı 2026-10-26).
 3. **Aşamalı**: her aşama sonunda çalışan program + yerel commit. Push yok.
 4. **Tip güvenliği**: string anahtar yok; sabit küme → `enum`, çok değer → `struct`.
-5. Kullanıcı komut satırı kullanmıyor: kökteki **`Derle.bat`** çift tıklanır ve **hiçbir yerde
+5. Kullanıcı komut satırı kullanmıyor: kökteki **`Tam-Derle.bat`** (2026-12-23'e kadar `Derle.bat`) çift tıklanır ve **hiçbir yerde
    tuş beklemez** (2026-10-25; hata olursa mesaj 30 sn görünür, pencere kendiliğinden kapanır).
 6. Bir parça bilinçli olarak sonraya bırakılabilir; bırakılan şey "Açık kalemler"e yazılır.
 7. Program ikonu Python sürümünün ikonu (2026-10-25): `assets/app/pdftouch.ico`, Python'un
@@ -89,6 +89,7 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
 | Klavyeyle form (0.1.35, kullanıcı isteği): Tab / Shift+Tab onay kutusu ve radyonun her kutusunda da durur, Space işaretler (tıklama da klavyeyi o kutuya verir); çok satırlı alan satırlı kutuyla açılır (Enter yeni satır, Ctrl+Enter / Tab / başka yere tık yazar, Esc bırakır); değişmeyen değer geri alma adımı üretmez | 2026-12-22 | `ui/tests/form.rs`, `testwindow/form.rs` (gerçek tuş olayları), `Derle.bat --qe --hizli` |
 | Gerçek pencerede deneme ve çıkan hatalar (0.1.36): parolalı dosya ilk değişikliğe kadar boş görünüyordu (PDFium'a parola verilmiyordu; Import önizlemesi de); yanlış paroladan sonra kutu klavyeyi kaybediyordu; uzun durum mesajı sağdaki kutuları eziyordu; açılışta zoom kutusu `Fit Page` yerine yüzde gösteriyordu | 2026-12-22 | `ui/tests/password.rs`, `testwindow/window.rs`, gerçek pencere, `Derle.bat --qe --hizli` |
 | Açılır listenin ok düğmesi kâğıda ve yazdırma önizlemesine çıkmaz (yazdırmaya özel bellek kopyasında liste düz yazı alanı olur, `PdfFile::paper_bytes`; form çizimini kapatmak bütün alanları siliyordu); `Fit Page` / `Fit Width` sayfa alanı değişince (Edit kipi, panel, pencere boyutu) yeniden uygulanır, sığdırma belge başına hatırlanır (0.1.37) | 2026-12-22 | `ui/tests/form.rs`, `testwindow/window.rs`, `Derle.bat --qe --hizli`; gerçek pencerede denenmedi |
+| Tek derleme, tek çıktı (0.1.38, kullanıcı isteği): `Derle.bat` yerine `Tam-Derle.bat` (yalnızca `Portable\`, soru yok) ve `Debug.bat` (ajan); LTO'suz kip kalktı; exe Visual C++ kitaplığı istemez (`crt-static`); `vendor/pdfium.dll` eksik ya da eskiyse derleme durur (eski DLL ile sayfalar bembeyaz, yalnızca form kutuları görünüyordu); kısayollar git'ten çıktı | 2026-12-23 | `Tam-Derle.bat --qe` temiz; `Portable\` başka klasöre kopyalanıp açıldı |
 
 ## Sıradaki adımlar
 
@@ -180,13 +181,14 @@ Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
 |---|---|
 | `lopdf` QPDF kadar dayanıklı değil (hasarlı, nesne akışlı PDF) | aç → kaydet → yeniden aç turu içerik akışlarını birebir korudu (8. sapma) |
 | Arayüz kütüphanesi sürüm yükseltmelerinde kırıcı değişiklik | `Cargo.lock` commit edilir, yükseltme ayrı commit |
-| `pdfium.dll` dağıtımı | `Derle.bat` DLL'i exe'nin yanına ve dağıtım klasörüne kopyalar, yoksa uyarır |
+| `pdfium.dll` dağıtımı | `Tam-Derle.bat` DLL'i `Portable\`a kopyalar; eksik ya da eskiyse derlemeden durur |
 | `test_ui.py` (1027 satır) Rust'a taşınmaz | mantık çizimden ayrılıp pencere-siz test edilir |
 
 ## Dosya düzeni
 
 ```
-Derle.bat                 fmt + clippy + çökmeme denetimi + test + release + dağıtım + kısayollar
+Tam-Derle.bat             fmt + clippy + çökmeme denetimi + test + release + Portable\ + kısayollar
+Debug.bat                 aynı denetim + test + debug exe (ajan)
 AGENTS.md                 kurallar (tek talimat kaynağı); .claude/CLAUDE.md onu içe aktarır
 docs/                     DURUM.md, MCP.md, iş tanımları
 tools/                    Python ile karşılaştırma betikleri (tools/README.md)
@@ -381,7 +383,7 @@ Python projesinde kullanıcı isteğiyle tek rapor dosyası var (commit edilmedi
 ## Nasıl doğrulanır
 
 ```
-Derle.bat                                     (hepsini yapar, programı açar, tuş beklemez)
+Tam-Derle.bat                                 (hepsini yapar, programı açar, tuş beklemez)
 python tools\karsilastir_<alan>.py %TEMP%\pdftouch-dogrulama
 ```
 Betik listesi ve beklenen çıktılar `tools/README.md`'de; her biri `FARK YOK` (ya da bilinen sapma
