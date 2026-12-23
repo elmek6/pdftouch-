@@ -120,6 +120,7 @@ impl Menu {
                 S,
                 C(A::PrintSetup),
                 C(A::Print),
+                C(A::PrintNow),
                 S,
                 C(A::Settings),
                 S,

@@ -25,7 +25,7 @@ bu yüzden sayılar (satır, süre, boyut) `docs/DURUM.md > Maliyet`'e yazılır
 5. **Katman kuralı** ve tip güvenliği (aşağıda).
 6. Görünüm ve cila.
 
-## Katmanlar (`crates/pdftouch-iced/tests/layers.rs` zorlar — `Derle.bat` içinde koşar)
+## Katmanlar (`crates/pdftouch-iced/tests/layers.rs` zorlar — `Debug.bat` ve `Tam-Derle.bat` içinde koşar)
 
 Bir crate yalnızca **kendinden alt** katmandaki crate'lere bağlanabilir. Yeni crate
 eklemek kullanıcı kararıdır ve ekleyen kişi test dosyasındaki katman tablosunu da günceller.
@@ -41,7 +41,7 @@ eklemek kullanıcı kararıdır ve ekleyen kişi test dosyasındaki katman tablo
 | L3 | `pdftouch-ocr` | Windows OCR (`Windows.Media.Ocr`) arkasında düz fonksiyon: piksel → satır/kelime kutuları, kutulardan sayfa yerleşimi; PDF ve arayüz bilmez | `windows` (yalnızca bu crate; yalnızca gereken features) |
 | L3.5 | `pdftouch-mcp` | MCP sunucusu (kütüphane, ayrı exe yok: JSON-RPC, pencerenin HTTP kapısından, yalnızca 127.0.0.1; kapıyı bu crate'in `http` modülü çalıştırır); iced/rfd/winit bilmez | `serde`, `serde_json`, `sha2`, `getrandom` (HTTP belirteci; yalnızca bu crate; kullanıcı kararı 2026-12-20), `png` |
 | L3.8 | `pdftouch-ui` | pencere kütüphanesi bilmeyen arayüz mantığı: `action`, `menu`, `shell/`, `view`, `controller`, `dialogform`, `gesture`, `panelstate`, `printform`, `store`, `live`, `httpgate`, `filedialog` (diyalog trait'i) ...; iced/winit/rfd bilmez | `png`, `clipboard-win`, `windows-sys` (yalnızca bu crate ve L4) |
-| L4 | `pdftouch-iced` | arayüz, ikili **`pdftouch.exe`** (iced; 2026-12-18'de Slint'in yerini aldı, `docs/ICED_GECIS.md`): `pdftouch-ui` üstünde; yalnızca burası iced bilir; canlı kipte `pdftouch-mcp` köprüsünü dinler; `headless.rs` pencere açmadan PNG çizer (testlerde) | `iced`, `rfd`, `winresource` (yalnızca build.rs: exe ikonu); test için `iced_tiny_skia`, `png` |
+| L4 | `pdftouch-iced` | arayüz, ikili **`pdftouch.exe`** (iced; 2026-12-18'de Slint'in yerini aldı): `pdftouch-ui` üstünde; yalnızca burası iced bilir; canlı kipte `pdftouch-mcp` köprüsünü dinler; `headless.rs` pencere açmadan PNG çizer (testlerde) | `iced`, `rfd`, `winresource` (yalnızca build.rs: exe ikonu); test için `iced_tiny_skia`, `png` |
 
 Kurallar:
 - **Arayüz kütüphanesi (`iced`, `winit`, `rfd`; eskiden `eframe`/`egui`, sonra `slint`) yalnızca L4'te.**
@@ -87,9 +87,9 @@ Kurallar:
 - **Tip güvenliği (6. değişmez):** string anahtar yok. Sabit küme → `enum`, çok değer →
   `struct`. String yalnızca dış biçimlerde: PDF operatörleri/anahtarları, glif adları, TTF
   tablo etiketleri, kayıt defteri/dosya anahtar adları.
-- Köke yeni dosya koyma (`AGENTS.md`, `Derle.bat`, `Cargo.toml/.lock`, `.gitignore` dışında).
+- Köke yeni dosya koyma (`AGENTS.md`, `Tam-Derle.bat`, `Debug.bat`, `Cargo.toml/.lock`, `.gitignore` dışında).
   Geçici dosyalar scratchpad'e.
-- Belgelerde **bayatlayan sayı yazma**: test sayısını `Derle.bat` söyler. Gerekiyorsa tarih
+- Belgelerde **bayatlayan sayı yazma**: test sayısını `Debug.bat` söyler. Gerekiyorsa tarih
   ver ("2026-10-20'de 411"). Biten işin anlatısı DURUM'da **tek satır**; ayrıntı commit'te.
 
 ## Çökmeme kuralları (ikinci öncelik)
@@ -120,7 +120,7 @@ Kurallar:
 ## Bir aşama ne zaman "bitti" sayılır
 
 Hepsi doğru olmadan commit "bitti" demez:
-1. `Derle.bat` baştan sona temiz (fmt + clippy `-D warnings` + test + release + **katman testi**).
+1. `Tam-Derle.bat` baştan sona temiz (fmt + clippy `-D warnings` + test + release + **katman testi**).
 2. Aşamanın getirdiği komutlar `Availability::Ready` ve `tests/actions.rs` bunu tek tek tutuyor.
 3. Python karşılığı olan her davranış için karşılaştırma betiği `FARK YOK` diyor
    (ya da sapma `DURUM.md > Bilinen sapmalar`'da).
@@ -136,22 +136,23 @@ dokunur; ana oturumun arayüz dosyalarına (`crates/pdftouch-iced/src/`) iş tan
 ## Çalıştırma
 
 ```
-Derle.bat                                # kullanıcı bunu çift tıklar (hepsini yapar)
+Tam-Derle.bat                            # kullanıcı bunu çift tıklar (hepsini yapar)
 cargo test                               # Rust testleri (katman testi dahil)
 cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
-Kullanıcı komut satırı kullanmak istemiyor: her değişiklikten sonra `Derle.bat` çalışmalı.
-Çift tıklanınca 15 sn'lik seçim sorar (yanıt yoksa 3; kullanıcı isteği 2026-12-10): 1 = `--hizli`
-(release yok, debug exe; kökte `Derle hizli` kısayolu), 2 = `--ltosuz` (LTO'suz release,
-`[profile.ltosuz]`, `target\ltosuz`), 3 = tam (LTO + dağıtım). Aşama "bitti" demeden önce tam koşar.
-**Ajan denemeleri hep `--hizli`** (`cmd //c ".\Derle.bat --qe --hizli < nul"`); kullanıcı çıktı
-(exe/dağıtım) isteyince hangi seçeneği istediği **sorulur** (kullanıcı kararı 2026-12-10).
-Derle sonunda `tools/target_temizle.ps1` bu derlemenin kullanmadığı derleme artıklarını `target`'tan siler (kullanıcı isteği 2026-12-18: iş biten hemen silinir).
-Seçim dışında `Derle.bat` hiçbir yerde tuş beklemez (kullanıcı kararı 2026-10-25); `pause` eklenmez.
-Çift tıklanınca kendini QuickEdit kapalı yeni pencerede yeniden başlatır (pencereye tıklamak
-çıktıyı dondurmasın). Ajan otomatik çalıştırırken `cmd //c ".\Derle.bat --qe < nul"` (Bash) kullanır; yeni pencere açılmaz.
-Ajan ortamında `NoDefaultCurrentDirectoryInExePath=1` olduğundan yalın `Derle.bat` bulunamaz: başına `.\` koy.
+Kullanıcı komut satırı kullanmak istemiyor. **İki betik, tek çıktı klasörü (kullanıcı kararı 2026-12-23):**
+- **`Tam-Derle.bat`** (kullanıcı): denetim + testler + release (LTO, crt-static). Tek çıktı **`Portable\`** (exe + `pdfium.dll` +
+  lisanslar); klasör başka yere kopyalanınca çalışır. Başka çıktı klasörü eklenmez. `vendor/pdfium.dll` eksik ya da
+  eskiyse durur (`vendor/` git'e girmez, öteki bilgisayarda elle güncellenir). Aşama "bitti" demeden önce koşar.
+  Ajan: `cmd //c ".\Tam-Derle.bat --qe < nul"` (yeni pencere yok, program açılmaz; açık `pdftouch.exe`'yi kapatır).
+- **`Debug.bat`** (ajan denemeleri hep bununla): aynı denetim + testler, `target\debug\pdftouch.exe`; `Portable\`'a dokunmaz.
+  `cmd //c ".\Debug.bat < nul"`.
+
+İkisi de sonda `tools/target_temizle.ps1` ile kullanılmayan derleme artıklarını siler (kullanıcı isteği 2026-12-18).
+Hiçbiri tuş beklemez (kullanıcı kararı 2026-10-25); `pause` eklenmez. Çift tıklanan `Tam-Derle.bat` kendini QuickEdit kapalı
+yeni pencerede başlatır (pencereye tıklamak çıktıyı dondurmasın).
+Ajan ortamında `NoDefaultCurrentDirectoryInExePath=1` olduğundan betiğin başına `.\` koy.
 `cargo` PATH'te değilse: `$env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"`.
 Uzun komutlara `timeout 90` ekle.
 
@@ -159,7 +160,8 @@ Uzun komutlara `timeout 90` ekle.
 
 ```
 AGENTS.md             # bu dosya (tek talimat kaynağı); .claude/CLAUDE.md buna işaret eder
-Derle.bat             # kullanıcının çift tıkladığı tek giriş
+Tam-Derle.bat         # kullanıcının çift tıkladığı tek giriş (çıktı: Portable/)
+Debug.bat             # ajanın denemesi (debug exe)
 Cargo.toml / .lock    # workspace (resolver 3, edition 2024, paylaşılan lint'ler)
 crates/               # katmanlar yukarıdaki tabloda
 docs/                 # DURUM.md (önce bunu oku), MCP.md, iş tanımları

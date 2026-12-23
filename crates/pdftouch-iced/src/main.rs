@@ -21,6 +21,7 @@ mod status;
 mod tabs;
 #[cfg(test)]
 mod testwindow;
+mod titlebar;
 mod toolbar;
 
 use std::collections::HashMap;
@@ -73,8 +74,14 @@ enum Message {
     Perform(Action),
     /// A recent file was picked.
     OpenRecent(usize),
-    /// The arrow beside Open: list the recent files under the pointer.
-    RecentList,
+    /// The pointer came over the Open button: list the recent files under it.
+    OpenHover,
+    /// Where the Open button is, asked for that list.
+    RecentAt(Option<iced::Rectangle>),
+    /// The pointer moved while that list is open.
+    PointerMoved(iced::Point),
+    /// The title bar or a resize edge was used.
+    Frame(titlebar::Frame),
     /// A document was picked (its tab or the Window menu).
     SwitchDoc(usize),
     /// The close button of a tab.
@@ -216,19 +223,6 @@ const DROP_WAIT: Duration = Duration::from_millis(50);
 /// The program's typeface: the one the Slint window used (and Windows' own), not iced's default.
 pub const FONT: iced::Font = iced::Font::with_name("Segoe UI");
 
-/// Where the pointer was last seen in the window (logical pixels), for menus that open at it.
-static CURSOR: std::sync::Mutex<(f32, f32)> = std::sync::Mutex::new((0.0, 0.0));
-
-fn note_cursor(at: iced::Point) {
-    if let Ok(mut cursor) = CURSOR.lock() {
-        *cursor = (at.x, at.y);
-    }
-}
-
-fn last_cursor() -> (f32, f32) {
-    CURSOR.lock().map(|cursor| *cursor).unwrap_or((0.0, 0.0))
-}
-
 impl App {
     fn new(files: Vec<PathBuf>, store: Store) -> (Self, Task<Message>) {
         let mut ctl = Controller::new(store);
@@ -289,12 +283,9 @@ impl App {
         let mut width = self.window.width;
         let mut height = self.window.height - menu::BAR_HEIGHT - status::HEIGHT;
         height -= toolbar::ROW_HEIGHT * if snapshot.edit { 2.0 } else { 1.0 };
-        if !snapshot.tabs.is_empty() {
-            if snapshot.tabs_vertical {
-                width -= tabs::LIST_WIDTH;
-            } else {
-                height -= tabs::HEIGHT;
-            }
+        height -= titlebar::HEIGHT;
+        if !snapshot.tabs.is_empty() && snapshot.tabs_vertical {
+            width -= tabs::LIST_WIDTH;
         }
         if self.props_shown() {
             width -= panels::PROPS_WIDTH;
@@ -586,14 +577,10 @@ impl App {
     fn page_origin(&self) -> (f32, f32) {
         let snapshot = &self.snapshot;
         let mut x = 0.0;
-        let mut y = menu::BAR_HEIGHT;
+        let mut y = titlebar::HEIGHT + menu::BAR_HEIGHT;
         y += toolbar::ROW_HEIGHT * if snapshot.edit { 2.0 } else { 1.0 };
-        if !snapshot.tabs.is_empty() {
-            if snapshot.tabs_vertical {
-                x += tabs::LIST_WIDTH;
-            } else {
-                y += tabs::HEIGHT;
-            }
+        if !snapshot.tabs.is_empty() && snapshot.tabs_vertical {
+            x += tabs::LIST_WIDTH;
         }
         if self.props_shown() {
             x += panels::PROPS_WIDTH;
@@ -699,12 +686,31 @@ impl App {
                 }
             }
             Message::CloseMenu => self.menu = MenuState::default(),
-            Message::RecentList => {
-                let (x, y) = last_cursor();
-                self.menu = MenuState {
-                    recent: Some((x - 12.0, y + 12.0)),
-                    ..MenuState::default()
-                };
+            Message::OpenHover => {
+                if !self.menu.any_open() {
+                    return live::bounds_of(toolbar::OPEN_ID).map(Message::RecentAt);
+                }
+            }
+            Message::RecentAt(open) => {
+                if !self.menu.any_open() {
+                    self.menu.recent = open;
+                }
+            }
+            Message::PointerMoved(at) => {
+                if let Some(open) = self.menu.recent
+                    && !menu::recent_holds(&self.snapshot, open, self.window, at)
+                {
+                    self.menu = MenuState::default();
+                }
+            }
+            Message::Frame(what) => {
+                self.menu = MenuState::default();
+                return iced::window::latest().and_then(move |id| match what {
+                    titlebar::Frame::Drag => iced::window::drag(id),
+                    titlebar::Frame::Minimize => iced::window::minimize(id, true),
+                    titlebar::Frame::Maximize => iced::window::toggle_maximize(id),
+                    titlebar::Frame::Resize(edge) => iced::window::drag_resize(id, edge),
+                });
             }
             Message::Rescaled(factor) => {
                 let factor = f64::from(factor);
@@ -1064,9 +1070,6 @@ impl App {
                 ) {
                     live::note_user_input();
                 }
-                if let iced::Event::Mouse(mouse::Event::CursorMoved { position }) = event {
-                    note_cursor(position);
-                }
                 None
             }),
             iced::window::resize_events().map(|(_, size)| Message::Resized(size)),
@@ -1075,6 +1078,20 @@ impl App {
                 iced::window::Event::FileDropped(path) => Some(Message::Dropped(path)),
                 _ => None,
             }),
+            // the list of recent files closes when the pointer leaves it
+            if self.menu.recent.is_some() {
+                event::listen_with(|event, _, _| match event {
+                    iced::Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                        Some(Message::PointerMoved(position))
+                    }
+                    iced::Event::Mouse(mouse::Event::CursorLeft) => {
+                        Some(Message::PointerMoved(iced::Point::new(-1.0, -1.0)))
+                    }
+                    _ => None,
+                })
+            } else {
+                Subscription::none()
+            },
             Subscription::run(live::wakes).map(|()| Message::LiveWake),
             iced::window::close_requests().map(|_| Message::CloseRequested),
         ])
@@ -1122,17 +1139,17 @@ impl App {
                 self.ctl.find_options.whole_word,
             ],
         };
-        let mut main = column![menu::bar(self.menu, palette)];
+        let title = |blocked| {
+            let state = titlebar::State {
+                width: self.window.width,
+                maximized: self.maximized,
+                ai_connected: self.ctl.ai_connected,
+                blocked,
+            };
+            titlebar::view(snapshot, state, &self.icons, palette, lift)
+        };
         let listed = !snapshot.tabs.is_empty();
-        if listed && !snapshot.tabs_vertical {
-            main = main.push(tabs::strip(
-                snapshot,
-                self.window.width,
-                &self.icons,
-                palette,
-                lift,
-            ));
-        }
+        let mut main = column![title(false), menu::bar(self.menu, palette)];
         main = main.push(toolbar::view(
             snapshot,
             &self.icons,
@@ -1174,6 +1191,11 @@ impl App {
         }
         if let Some(shown) = self.dialogs.view(palette) {
             layers = layers.push(shown.map(Message::Dialog));
+            // over the dialog's shade: the window can still be moved and closed
+            layers = layers.push(column![title(true)]);
+        }
+        if !self.maximized && !self.full_screen {
+            layers = layers.push(titlebar::resize_edges());
         }
         layers.into()
     }
@@ -1261,6 +1283,12 @@ fn window_settings(saved: WindowState) -> iced::window::Settings {
         size: Size::new(saved.width, saved.height),
         maximized: saved.maximized,
         icon: appicon::window_icon(),
+        // the title bar is the window's own (titlebar.rs), with the tabs in it
+        decorations: false,
+        platform_specific: iced::window::settings::PlatformSpecific {
+            undecorated_shadow: true,
+            ..Default::default()
+        },
         // closing is the program's own decision (unsaved work), see Message::CloseRequested
         exit_on_close_request: false,
         ..iced::window::Settings::default()

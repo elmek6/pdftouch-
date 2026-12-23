@@ -28,8 +28,10 @@ pub const FOCUS_ID: iced::widget::Id = iced::widget::Id::new("form-focus");
 pub enum DialogMessage {
     /// Something was done in the form.
     Form(Event),
-    /// The mouse went down (`true`) or up over a picture that can be dragged.
-    Hold(bool),
+    /// The mouse went down (`true`) or up over a picture that can be dragged or clicked.
+    Hold(Id, bool),
+    /// The mouse left that picture: whatever was held is let go.
+    Left,
     /// The mouse moved over a picture that can be dragged.
     Moved(Id, Point),
     /// The unsaved-changes question was answered.
@@ -39,6 +41,16 @@ pub enum DialogMessage {
     /// Something was done in a box of several lines.
     Edit(Id, text_editor::Action),
 }
+
+/// A mouse button held on a picture: where it was last and how far it has gone.
+#[derive(Debug, Clone, Copy)]
+struct Held {
+    last: Option<Point>,
+    travel: f32,
+}
+
+/// A press that moves less than this is a click.
+const CLICK_TRAVEL: f32 = 4.0;
 
 /// What the fields keep between frames: pictures and the state of the boxes of several lines.
 #[derive(Default)]
@@ -84,8 +96,10 @@ pub struct Dialogs {
     previews: Option<Previews>,
     /// What the fields keep between frames.
     kept: Kept,
-    /// The mouse is down on a picture, last seen here.
-    drag: Option<Option<Point>>,
+    /// The mouse is down on a picture.
+    drag: Option<Held>,
+    /// Where the mouse was last seen over a picture.
+    seen: Option<Point>,
 }
 
 impl Dialogs {
@@ -153,14 +167,29 @@ impl Dialogs {
                 Event::Ok if !self.form.as_ref().is_some_and(|form| form.ok_enabled) => None,
                 event => Some(event),
             },
-            DialogMessage::Hold(down) => {
-                self.drag = down.then_some(None);
+            DialogMessage::Hold(_, true) => {
+                self.drag = Some(Held {
+                    last: self.seen,
+                    travel: 0.0,
+                });
+                None
+            }
+            DialogMessage::Hold(id, false) => {
+                let held = self.drag.take()?;
+                let at = self.seen?;
+                (held.travel < CLICK_TRAVEL).then_some(Event::Click(id, at.x, at.y))
+            }
+            DialogMessage::Left => {
+                self.drag = None;
+                self.seen = None;
                 None
             }
             DialogMessage::Moved(id, at) => {
-                let last = self.drag.as_mut()?;
-                let before = last.replace(at);
-                before.map(|from| Event::Drag(id, at.x - from.x, at.y - from.y))
+                self.seen = Some(at);
+                let held = self.drag.as_mut()?;
+                let from = held.last.replace(at)?;
+                held.travel += (at.x - from.x).abs() + (at.y - from.y).abs();
+                Some(Event::Drag(id, at.x - from.x, at.y - from.y))
             }
             DialogMessage::Edit(id, action) => {
                 let content = self.kept.editors.get_mut(&id)?;
@@ -323,8 +352,23 @@ fn fields_view<'a>(fields: &'a [Field], kept: &'a Kept, p: Palette) -> Element<'
         let Some(first) = line.first() else { continue };
         let mut shown = row![].spacing(10).align_y(Alignment::Center);
         for field in &line {
-            shown = shown.push(field_view(field, kept, p));
+            // the Print window's second things stand in one column at the right edge
+            if field.beside && right_column(field.id) {
+                // a list before it fills the line by itself
+                if first.kind != Kind::Choice {
+                    shown = shown.push(Space::new().width(Length::Fill));
+                }
+                shown = shown.push(container(field_view(field, kept, p)).width(RIGHT_COLUMN));
+            } else {
+                shown = shown.push(field_view(field, kept, p));
+            }
         }
+        // the line under the boxes keeps to their inner edges
+        let shown = container(shown).padding(if first.id == Id::PrintWhat {
+            [0, 9]
+        } else {
+            [0, 0]
+        });
         match first.frame {
             Frame::None => out = out.push(shown),
             Frame::Top | Frame::Middle => {
@@ -355,6 +399,35 @@ fn fields_view<'a>(fields: &'a [Field], kept: &'a Kept, p: Palette) -> Element<'
     out.into()
 }
 
+/// The width of the Print window's column of labels and of its column at the right.
+const PRINT_LABEL: f32 = 104.0;
+const RIGHT_COLUMN: f32 = 132.0;
+/// The room a radio dot before a label takes.
+const DOT: f32 = 22.0;
+
+/// The Print window's fields that stand at the right edge of their line.
+fn right_column(id: Id) -> bool {
+    matches!(id, Id::Last | Id::Collate | Id::Reverse | Id::PositionY)
+}
+
+/// The Print window's fields whose labels make its left column.
+fn print_label(id: Id) -> bool {
+    matches!(
+        id,
+        Id::Printer
+            | Id::First
+            | Id::Subset
+            | Id::Copies
+            | Id::Scaling
+            | Id::Percent
+            | Id::Resolution
+            | Id::Arrange
+            | Id::RotatePages
+            | Id::PositionX
+            | Id::PrintWhat
+    )
+}
+
 /// The fields as lines: a field `beside` the one before it joins its line.
 pub fn lines(fields: &[Field]) -> Vec<Vec<&Field>> {
     let mut lines: Vec<Vec<&Field>> = Vec::new();
@@ -380,6 +453,15 @@ fn label_of<'a>(field: &'a Field, p: Palette) -> Option<Element<'a, DialogMessag
         Kind::Color => Some(96),
         _ if field.narrow => Some(112),
         _ => None,
+    };
+    let room = if print_label(field.id) {
+        Some(if field.pick.is_some() {
+            PRINT_LABEL - DOT
+        } else {
+            PRINT_LABEL
+        })
+    } else {
+        room.map(|width| width as f32)
     };
     Some(match room.filter(|_| !field.beside) {
         Some(width) => container(label).width(width).into(),
@@ -420,6 +502,13 @@ fn field_view<'a>(field: &'a Field, kept: &'a Kept, p: Palette) -> Element<'a, D
             })
             .text_size(look::TEXT)
             .menu_style(look::list_menu);
+            // the Print window's lists are kept short, so that its column stays lean
+            // the Print window's lists start in one column and end at the right edge
+            let list = if print_label(id) {
+                list.width(Length::Fill)
+            } else {
+                list
+            };
             let mut line = row![].spacing(8).align_y(Alignment::Center);
             if let Some(label) = label_of(field, p) {
                 line = line.push(label);
@@ -560,7 +649,14 @@ fn text_box(field: &Field, p: Palette) -> Element<'_, DialogMessage> {
     if field.focus {
         input = input.id(FOCUS_ID);
     }
-    line = line.push(if field.narrow {
+    // page and copy counts and positions are short
+    let short = matches!(
+        id,
+        Id::First | Id::Last | Id::Copies | Id::PositionX | Id::PositionY
+    );
+    line = line.push(if short {
+        input.width(56)
+    } else if field.narrow {
         input.width(80)
     } else {
         input.width(Length::Fill)
@@ -698,16 +794,33 @@ fn picture_view<'a>(
             }),
         );
     }
-    if !field.drag {
+    if !field.drag && !field.zoom {
         return layers.into();
     }
     let id = field.id;
-    mouse_area(layers)
-        .interaction(mouse::Interaction::Move)
-        .on_press(DialogMessage::Hold(true))
-        .on_release(DialogMessage::Hold(false))
-        .on_move(move |at| DialogMessage::Moved(id, at))
-        .into()
+    let mut area = mouse_area(layers);
+    if field.zoom {
+        area = area.on_scroll(move |delta| {
+            let notches = match delta {
+                mouse::ScrollDelta::Lines { y, .. } => y,
+                mouse::ScrollDelta::Pixels { y, .. } => y / 60.0,
+            };
+            DialogMessage::Form(Event::Zoom(id, notches))
+        });
+    }
+    if field.drag || field.zoom {
+        area = area
+            .interaction(if field.drag {
+                mouse::Interaction::Move
+            } else {
+                mouse::Interaction::Pointer
+            })
+            .on_press(DialogMessage::Hold(id, true))
+            .on_release(DialogMessage::Hold(id, false))
+            .on_exit(DialogMessage::Left)
+            .on_move(move |at| DialogMessage::Moved(id, at));
+    }
+    area.into()
 }
 
 /// A word on a patch of the picture's ground colour.
@@ -777,17 +890,24 @@ mod tests {
     }
 
     #[test]
-    fn a_drag_sends_moves_only_while_held() {
+    fn a_drag_sends_moves_only_while_held_and_a_still_press_is_a_click() {
         let mut dialogs = Dialogs::default();
         let at = Point::new(10.0, 10.0);
+        let down = DialogMessage::Hold(Id::Sheet, true);
+        let up = DialogMessage::Hold(Id::Sheet, false);
         assert_eq!(dialogs.event(DialogMessage::Moved(Id::Sheet, at)), None);
-        assert_eq!(dialogs.event(DialogMessage::Hold(true)), None);
-        assert_eq!(dialogs.event(DialogMessage::Moved(Id::Sheet, at)), None);
+        assert_eq!(dialogs.event(down.clone()), None);
+        assert_eq!(
+            dialogs.event(up.clone()),
+            Some(Event::Click(Id::Sheet, 10.0, 10.0))
+        );
+        assert_eq!(dialogs.event(down), None);
         assert_eq!(
             dialogs.event(DialogMessage::Moved(Id::Sheet, Point::new(13.0, 8.0))),
             Some(Event::Drag(Id::Sheet, 3.0, -2.0))
         );
-        dialogs.event(DialogMessage::Hold(false));
+        // it has moved: letting go is not a click
+        assert_eq!(dialogs.event(up), None);
         assert_eq!(dialogs.event(DialogMessage::Moved(Id::Sheet, at)), None);
     }
 

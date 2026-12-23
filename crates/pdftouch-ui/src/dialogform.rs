@@ -119,6 +119,8 @@ pub enum Id {
     PrintWhat,
     /// Print: the picture of the sheet, and the buttons that step through the sheets.
     Sheet,
+    /// Print: how much the preview is magnified.
+    PreviewZoom,
     /// A progress bar.
     Progress,
     /// New: the dot before "PDF document".
@@ -326,6 +328,8 @@ pub struct Field {
     pub picture: Option<Picture>,
     /// A picture that can be dragged.
     pub drag: bool,
+    /// A picture the wheel magnifies.
+    pub zoom: bool,
     /// Words written over the picture.
     pub marks: Vec<Mark>,
     /// Its place in the box around its group.
@@ -359,6 +363,7 @@ impl Field {
             pick: None,
             picture: None,
             drag: false,
+            zoom: false,
             marks: Vec::new(),
             frame: Frame::None,
             flags: Vec::new(),
@@ -531,6 +536,10 @@ pub enum Event {
     Ok,
     /// A picture was dragged by this much, in its own pixels.
     Drag(Id, f32, f32),
+    /// The wheel was turned over a picture that can be magnified.
+    Zoom(Id, f32),
+    /// A picture that can be magnified was clicked at this place, in its own pixels.
+    Click(Id, f32, f32),
     /// The window was cancelled.
     Cancel,
 }
@@ -541,7 +550,12 @@ impl Event {
     pub fn remakes(&self) -> bool {
         !matches!(
             self,
-            Self::Text(..) | Self::Select(..) | Self::Check(..) | Self::Drag(..)
+            Self::Text(..)
+                | Self::Select(..)
+                | Self::Check(..)
+                | Self::Drag(..)
+                | Self::Zoom(..)
+                | Self::Click(..)
         )
     }
 }
@@ -659,7 +673,9 @@ impl Form {
     /// With a side column: how wide the fields and the side column may grow. Import gives its
     /// preview the room, as Python does (fields about 300 px, the page about 385 x 500).
     pub fn column_widths(&self) -> (f32, f32) {
-        if self.side.iter().any(|field| field.id == Id::Preview) {
+        if self.side.iter().any(|field| field.id == Id::PreviewZoom) {
+            (414.0, 318.0)
+        } else if self.side.iter().any(|field| field.id == Id::Preview) {
             (296.0, 404.0)
         } else {
             (410.0, 290.0)

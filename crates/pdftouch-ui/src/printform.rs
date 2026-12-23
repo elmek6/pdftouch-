@@ -12,7 +12,7 @@ use pdftouch_print::{ARRANGE, RangeMode, Sheet, Subset, fmt_mm};
 use crate::controller::{Controller, Dialog};
 use crate::dialogform::{Event, Field, Form, Id, Kind, Mark, Picture, frame_groups, number_of};
 use crate::printdialog::{
-    Ended, KEPT, Made, PREVIEW, PreviewFit, PrintDialog, SheetStep, arrange_label,
+    Ended, KEPT, Made, PREVIEW, PreviewFit, PrintDialog, SheetStep, ZOOMS, arrange_label,
 };
 use crate::printjob::{
     IMAGE_DPIS, PERCENTS, ROTATIONS, Raster, Scaling, parse_percent, rotation_label,
@@ -244,9 +244,33 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
     let sheets = frame.sheets.len();
     let at = dialog.sheet;
     let raster = preview(dialog, shell, &frame.sheets, pictures);
+    let zoomed = dialog.zoom() > 1.0;
+    // the measures belong to the whole sheet: a magnified one has none
+    let marks = if zoomed {
+        Vec::new()
+    } else {
+        measures(dialog.caps.paper)
+    };
+    let percent = (dialog.zoom() * 100.0).round() as u32;
+    let mut zooms: Vec<u32> = ZOOMS.to_vec();
+    if !zooms.contains(&percent) {
+        zooms.push(percent);
+        zooms.sort_unstable();
+    }
+    let zoom_at = zooms.iter().position(|z| *z == percent).unwrap_or(0);
+    let zoom_names = zooms
+        .iter()
+        .map(|z| match z {
+            100 => "Fit Page".to_owned(),
+            other => format!("{other}%"),
+        })
+        .collect();
     let mut side = vec![
         Field::group("Preview"),
-        picture_field(raster, measures(dialog.caps.paper), free),
+        Field {
+            zoom: true,
+            ..picture_field(raster, marks, free || zoomed)
+        },
         Field {
             options: ["First sheet", "Previous sheet", "Next sheet", "Last sheet"]
                 .map(String::from)
@@ -260,16 +284,14 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
             fmt_mm(document_w),
             fmt_mm(document_h)
         )),
-        Field {
-            suffix: "Units: mm".to_owned(),
-            ..Field::note(format!(
-                "Paper: {} × {} mm",
-                fmt_mm(paper_w),
-                fmt_mm(paper_h)
-            ))
-        },
+        Field::note(format!(
+            "Paper: {} × {} mm",
+            fmt_mm(paper_w),
+            fmt_mm(paper_h)
+        )),
+        Field::choice(Id::PreviewZoom, "Zoom:", zoom_names, zoom_at),
     ];
-    if free {
+    if free && !zoomed {
         side.push(Field::note("Drag the page in the preview to place it."));
     }
     if let Some(message) = dialog.message() {
@@ -302,7 +324,7 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
         ok: if dialog.setup { "Save" } else { "Print" }.to_owned(),
         ok_enabled: refusal.is_none(),
         close: false,
-        width: 740.0,
+        width: 788.0,
     }
 }
 
@@ -378,6 +400,13 @@ impl Canvas {
     }
 
     fn fill(&mut self, area: Area, color: [u8; 3], alpha: u32) {
+        // a magnified sheet is much larger than what is seen of it
+        let area = area.intersect(Area {
+            left: 0,
+            top: 0,
+            width: self.width,
+            height: self.height,
+        });
         for y in area.top..area.top + area.height {
             for x in area.left..area.left + area.width {
                 self.put(x, y, color, alpha);
@@ -478,8 +507,14 @@ fn preview(
 ) -> Raster {
     let (width, height) = (PREVIEW.0 as i32, PREVIEW.1 as i32);
     let mut canvas = Canvas::new(width, height);
-    let fit = PreviewFit::of(dialog.caps.paper);
+    let fit = dialog.view_fit();
     let (paper_w, paper_h) = dialog.caps.paper;
+    let whole = Area {
+        left: 0,
+        top: 0,
+        width,
+        height,
+    };
     let paper = Area::of(fit.offset, 0.0, 0.0, paper_w, paper_h, fit.scale);
     canvas.outline(
         Area {
@@ -492,8 +527,10 @@ fn preview(
     );
     let right = paper.left + paper.width - 1;
     let bottom = paper.top + paper.height - 1;
-    canvas.across(paper.left, right, paper.top - DIMENSION_GAP);
-    canvas.down(paper.top, bottom, paper.left - DIMENSION_GAP);
+    if dialog.zoom() <= 1.0 {
+        canvas.across(paper.left, right, paper.top - DIMENSION_GAP);
+        canvas.down(paper.top, bottom, paper.left - DIMENSION_GAP);
+    }
     for (dx, dy, alpha) in [(3, 3, 40), (2, 2, 60), (1, 1, 90)] {
         canvas.fill(
             Area {
@@ -527,7 +564,7 @@ fn preview(
                 drawn
             });
             if let Some(picture) = picture {
-                canvas.blit(&picture, area, paper);
+                canvas.blit(&picture, area, paper.intersect(whole));
             } else {
                 canvas.outline(area, [150, 150, 150]);
             }
@@ -648,8 +685,28 @@ pub fn handle(ctl: &mut Controller, mut dialog: Box<PrintDialog>, event: Event) 
                 dialog.step(*step, sheets);
             }
         }
+        Event::Select(Id::PreviewZoom, at) => {
+            let now = (dialog.zoom() * 100.0).round() as u32;
+            let mut zooms: Vec<u32> = ZOOMS.to_vec();
+            if !zooms.contains(&now) {
+                zooms.push(now);
+                zooms.sort_unstable();
+            }
+            if let Some(percent) = zooms.get(at) {
+                dialog.set_zoom(*percent as f32 / 100.0);
+            }
+        }
+        Event::Click(Id::Sheet, x, y) => dialog.click_zoom((x, y)),
+        Event::Zoom(Id::Sheet, notches) => {
+            if notches.is_finite() {
+                let zoom = dialog.zoom() * 1.15_f32.powf(notches.clamp(-4.0, 4.0));
+                dialog.set_zoom(zoom);
+            }
+        }
         Event::Drag(Id::Sheet, dx, dy) => {
-            if dialog.page_is_free() {
+            if dialog.zoom() > 1.0 {
+                dialog.pan_by((dx, dy));
+            } else if dialog.page_is_free() {
                 let scale = f64::from(PreviewFit::of(dialog.caps.paper).scale);
                 let frame = dialog.begin_frame();
                 if scale > 0.0 {

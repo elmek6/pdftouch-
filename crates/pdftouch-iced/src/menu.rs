@@ -6,7 +6,7 @@
 //! a submenu beside its line) is arithmetic, not a measurement.
 
 use iced::widget::{Space, button, column, container, image, mouse_area, row, stack, text};
-use iced::{Element, Length, Padding, Size};
+use iced::{Element, Length, Padding, Point, Rectangle, Size};
 use pdftouch_ui::action::Action;
 use pdftouch_ui::icons::IconSize;
 use pdftouch_ui::menu::{CONTEXT_MENU, Entry, Menu, Submenu};
@@ -16,6 +16,7 @@ use crate::Message;
 use crate::icons::Icons;
 use crate::look::{self, TEXT};
 use crate::snapshot::{Snapshot, Tab};
+use crate::titlebar;
 
 /// The height of the menu bar.
 pub const BAR_HEIGHT: f32 = 28.0;
@@ -39,8 +40,8 @@ pub struct MenuState {
     pub sub: Option<Submenu>,
     /// The right-click menu of the page, open at this place of the window.
     pub context: Option<(f32, f32)>,
-    /// The recent files under the arrow beside Open, at this place of the window.
-    pub recent: Option<(f32, f32)>,
+    /// The recent files under the Open button, which is at this place of the window.
+    pub recent: Option<Rectangle>,
 }
 
 impl MenuState {
@@ -153,7 +154,6 @@ pub fn bar<'a>(state: MenuState, p: Palette) -> Element<'a, Message> {
 }
 
 /// The open drop-down (and submenu) over the whole window, or nothing when no menu is open.
-/// `top` is how far down the window the bar's bottom edge is.
 pub fn layer<'a>(
     snapshot: &'a Snapshot,
     state: MenuState,
@@ -181,13 +181,17 @@ pub fn layer<'a>(
         mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
             .on_press(Message::CloseMenu)
             .into(),
-        place(dropdown, left, BAR_HEIGHT),
+        place(dropdown, left, titlebar::HEIGHT + BAR_HEIGHT),
     ];
     if let Some((submenu, y)) = flyout {
         let recent = (submenu == Submenu::Recent).then_some(snapshot);
         let lines = items(submenu.entries(), recent, None);
         let pane = pane(&lines, snapshot, icons, p, lift);
-        parts.push(place(pane, left + WIDTH - 2.0, BAR_HEIGHT + y));
+        parts.push(place(
+            pane,
+            left + WIDTH - 2.0,
+            titlebar::HEIGHT + BAR_HEIGHT + y,
+        ));
     }
     Some(stack(parts).into())
 }
@@ -243,7 +247,26 @@ pub fn context_layer<'a>(
     Some(stack(parts).into())
 }
 
-/// The recent files under the arrow beside Open, kept inside a window of `window`'s size.
+/// Where the list of recent files lies under the Open button at `open`: kept inside the
+/// window's width, joined to the button so that the pointer can go from one to the other.
+fn recent_place(snapshot: &Snapshot, open: Rectangle, window: Size) -> Rectangle {
+    let lines = items(Submenu::Recent.entries(), Some(snapshot), None);
+    Rectangle {
+        x: open.x.min(window.width - WIDTH).max(0.0),
+        y: open.y + open.height - 1.0,
+        width: WIDTH,
+        height: lines.iter().map(Item::height).sum::<f32>() + 2.0 * PAD,
+    }
+}
+
+/// Whether the pointer at `at` still holds the list of recent files open: it is over the
+/// Open button or over the list.
+pub fn recent_holds(snapshot: &Snapshot, open: Rectangle, window: Size, at: Point) -> bool {
+    open.contains(at) || recent_place(snapshot, open, window).contains(at)
+}
+
+/// The recent files under the Open button. Nothing covers the rest of the window: the list
+/// goes away when the pointer leaves it, and Open itself stays clickable.
 pub fn recent_layer<'a>(
     snapshot: &'a Snapshot,
     state: MenuState,
@@ -252,21 +275,10 @@ pub fn recent_layer<'a>(
     p: Palette,
     lift: u8,
 ) -> Option<Element<'a, Message>> {
-    let (x, y) = state.recent?;
+    let open = state.recent?;
     let lines = items(Submenu::Recent.entries(), Some(snapshot), None);
-    let height = lines.iter().map(Item::height).sum::<f32>() + 2.0 * PAD;
-    let left = x.min(window.width - WIDTH).max(0.0);
-    let top = y.min(window.height - height).max(0.0);
-    Some(
-        stack([
-            mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
-                .on_press(Message::CloseMenu)
-                .on_right_press(Message::CloseMenu)
-                .into(),
-            place(pane(&lines, snapshot, icons, p, lift), left, top),
-        ])
-        .into(),
-    )
+    let at = recent_place(snapshot, open, window);
+    Some(place(pane(&lines, snapshot, icons, p, lift), at.x, at.y))
 }
 
 /// Put `content` at a place in the window.

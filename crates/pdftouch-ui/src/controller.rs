@@ -18,7 +18,7 @@ use crate::action::Action;
 use crate::newdialog::NewDocument;
 use crate::pagedialog::{PageDialog, PageKind};
 use crate::password::{PasswordDialog, Purpose};
-use crate::printdialog::PrintDialog;
+use crate::printdialog::{Ended, PrintDialog};
 use crate::printjob::{PrintRequest, PrintRun, Step};
 use crate::shell::{
     FaceId, Mode, NewText, ObjectEdit, ObjectInfo, OpenError, Outcome, Pasted, Shell, TEXT_SIZES,
@@ -950,6 +950,7 @@ impl Controller {
             }
             Action::PrintSetup => self.open_print(true),
             Action::Print => self.open_print(false),
+            Action::PrintNow => self.print_now(),
             Action::Shortcuts => self.dialog = Some(Dialog::Shortcuts),
             Action::About => self.dialog = Some(Dialog::About),
         }
@@ -1330,6 +1331,29 @@ impl Controller {
     fn open_print(&mut self, setup: bool) {
         if let Some(dialog) = PrintDialog::new(&mut self.shell, setup) {
             self.dialog = Some(Dialog::Print(Box::new(dialog)));
+        }
+    }
+
+    /// File > Print: every page once with the settings of last time, without a window.
+    fn print_now(&mut self) {
+        let Some(mut dialog) = PrintDialog::new(&mut self.shell, false) else {
+            return;
+        };
+        let frame = dialog.begin_frame();
+        if let Some(why) = dialog.print_refusal(&frame) {
+            self.shell.say(why);
+            return;
+        }
+        let ended = dialog.request(&frame.sheets);
+        dialog.finish(&mut self.shell, &ended);
+        match ended {
+            Ended::Print(request) => self.start_print(*request),
+            _ => self.shell.say(
+                dialog
+                    .message()
+                    .unwrap_or("The document cannot be printed.")
+                    .to_owned(),
+            ),
         }
     }
 

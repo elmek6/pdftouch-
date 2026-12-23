@@ -2,6 +2,8 @@
 /target/
 # Elle toplanan tasinabilir dagitim (exe + pdfium.dll + lisanslar), derleme ciktisi
 /Portable/
+# Kisayollar bilgisayara ozeldir (tam yol tasir), Tam-Derle.bat yeniden yazar
+/*.lnk
 # Cargo.lock is committed on purpose: this is an application, versions stay pinned.
 
 # Editor / OS

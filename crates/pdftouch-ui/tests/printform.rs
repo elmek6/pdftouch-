@@ -31,7 +31,7 @@ fn the_print_window_has_its_choices_on_one_side_and_the_sheet_on_the_other() {
         // a machine without a print source cannot open it; nothing to check
         return;
     };
-    assert_eq!(form.title, "Print");
+    assert_eq!(form.title, "Print Preview");
     for id in [
         Id::Printer,
         Id::RangeMode,
@@ -206,4 +206,21 @@ fn the_progress_window_shows_how_far_the_job_is() {
         progress(0, 0).fields[0].fraction.abs() < 1e-6,
         "no sheets is no progress"
     );
+}
+
+#[test]
+fn a_click_magnifies_the_preview_and_a_second_one_shows_the_sheet_again() {
+    let (mut ctl, mut previews) = print_window();
+    let Some(form) = form_of(&mut ctl, &mut previews) else {
+        return;
+    };
+    assert_eq!(form.title, "Print Preview");
+    let zoom = |ctl: &Controller| match &ctl.dialog {
+        Some(Dialog::Print(dialog)) => dialog.zoom(),
+        _ => 0.0,
+    };
+    handle(&mut ctl, Event::Click(Id::Sheet, 100.0, 100.0));
+    assert_eq!(zoom(&ctl), 5.0);
+    handle(&mut ctl, Event::Click(Id::Sheet, 100.0, 100.0));
+    assert_eq!(zoom(&ctl), 1.0);
 }

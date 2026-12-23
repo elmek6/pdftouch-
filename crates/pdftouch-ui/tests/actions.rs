@@ -110,6 +110,7 @@ fn what_this_stage_carries_out_is_what_it_says_it_does() {
             Action::SaveAs,
             Action::PrintSetup,
             Action::Print,
+            Action::PrintNow,
             Action::Settings,
             Action::Exit,
             Action::Undo,

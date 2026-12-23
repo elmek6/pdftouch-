@@ -32,8 +32,10 @@ pub enum Action {
     SaveAs,
     /// Choose the print settings and see how the pages fall on the paper.
     PrintSetup,
-    /// Print the document.
+    /// Open the Print window: the settings and the preview.
     Print,
+    /// Print at once with the settings of last time, no window.
+    PrintNow,
     /// The program's settings.
     Settings,
     /// Leave the program.
@@ -497,8 +499,9 @@ impl Action {
             Self::CloseAll => "Close All",
             Self::Save => "Save",
             Self::SaveAs => "Save As…",
-            Self::PrintSetup => "Print Setup & Preview…",
-            Self::Print => "Print…",
+            Self::PrintSetup => "Print Setup…",
+            Self::Print => "Print Preview…",
+            Self::PrintNow => "Print",
             Self::Settings => "Settings…",
             Self::Exit => "Exit",
             Self::Undo => "Undo",
@@ -600,7 +603,6 @@ impl Action {
             Self::RotateRight => "Rotate ↻".to_owned(),
             Self::PropertyList => "Props".to_owned(),
             Self::PageThumbnails => "Thumbs".to_owned(),
-            Self::Print => "Print".to_owned(),
             Self::HighlightFields => "Highlight".to_owned(),
             Self::ResetForm => "Reset form".to_owned(),
             other => other.label().trim_end_matches('…').to_owned(),
@@ -648,6 +650,7 @@ impl Action {
             }
             Self::NextDocument => "Show the next open document".to_owned(),
             Self::PreviousDocument => "Show the previous open document".to_owned(),
+            Self::PrintNow => "Print all pages at once with the last settings".to_owned(),
             Self::PrintSetup => {
                 "Choose the print settings and see how the pages fall on the paper".to_owned()
             }
@@ -813,6 +816,7 @@ impl Action {
             | Self::ResetForm
             | Self::PrintSetup
             | Self::Print
+            | Self::PrintNow
             | Self::MakeAllSelectable => Ready,
         }
     }
@@ -900,6 +904,7 @@ impl Action {
                 "it may ask about unsaved changes; use close_document"
             }
             Self::Print | Self::PrintSetup => "printing opens a window; ask the user to print",
+            Self::PrintNow => "it prints on paper; ask the user to print",
             Self::Settings | Self::Shortcuts | Self::About => "it opens a window",
             Self::Layout
             | Self::DeletePages
@@ -930,7 +935,7 @@ impl Action {
             Self::Open => "folder",
             Self::Save => "diskette",
             Self::SaveAs => "disk_multiple",
-            Self::Print => "printer",
+            Self::Print | Self::PrintNow => "printer",
             Self::Undo => "arrow_undo",
             Self::Redo => "arrow_redo",
             Self::Cut => "cut",
