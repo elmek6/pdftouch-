@@ -17,13 +17,15 @@ use crate::shell::{PrintSource, Shell};
 use crate::winprint::{self, Caps};
 
 /// The preview's fixed size, like Foxit's: it always shows the whole sheet.
-pub const PREVIEW: (f32, f32) = (272.0, 360.0);
+pub const PREVIEW: (f32, f32) = (300.0, 396.0);
 /// Room left around the sheet for the dimension lines: left and right, top and bottom.
 pub const MARGIN: (f32, f32) = (40.0, 34.0);
 /// The most the preview is magnified (1 shows the whole sheet).
 pub const ZOOM_MAX: f32 = 8.0;
 /// The magnifications the list under the preview offers, in percent.
-pub const ZOOMS: [u32; 6] = [100, 125, 150, 200, 300, 400];
+pub const ZOOMS: [u32; 7] = [100, 125, 150, 200, 300, 400, 500];
+/// What a click in the preview magnifies to until another percentage is chosen.
+const CLICK_ZOOM: f32 = 5.0;
 /// How many page pictures the preview keeps before it starts again.
 pub const KEPT: usize = 40;
 
@@ -130,6 +132,8 @@ pub struct PrintDialog {
     pub error: Option<String>,
     /// How much the preview is magnified: 1 shows the whole sheet.
     zoom: f32,
+    /// The magnification a click goes to: the last one chosen.
+    level: f32,
     /// How far the magnified sheet was pushed from the middle of the preview.
     pan: (f32, f32),
 }
@@ -162,6 +166,7 @@ impl PrintDialog {
             sheet: 0,
             error: None,
             zoom: 1.0,
+            level: CLICK_ZOOM,
             pan: (0.0, 0.0),
         })
     }
@@ -177,8 +182,35 @@ impl PrintDialog {
             let zoom = zoom.clamp(1.0, ZOOM_MAX);
             let change = zoom / self.zoom;
             self.zoom = zoom;
+            if zoom > 1.0 {
+                self.level = zoom;
+            }
             self.pan_to((self.pan.0 * change, self.pan.1 * change));
         }
+    }
+
+    /// A click in the preview: from the whole sheet to the chosen magnification, with the
+    /// point clicked brought to the middle, and from any magnification back to the whole sheet.
+    pub fn click_zoom(&mut self, at: (f32, f32)) {
+        if self.zoom > 1.0 {
+            self.set_zoom(1.0);
+            return;
+        }
+        let fit = PreviewFit::of(self.caps.paper);
+        let part = |at: f32, from: f32, side: f32| {
+            if side > 0.0 && at.is_finite() {
+                ((at - from) / side).clamp(0.0, 1.0)
+            } else {
+                0.5
+            }
+        };
+        let u = part(at.0, fit.offset.0, fit.size.0);
+        let v = part(at.1, fit.offset.1, fit.size.1);
+        self.set_zoom(self.level);
+        self.pan_to((
+            fit.size.0 * self.zoom * (0.5 - u),
+            fit.size.1 * self.zoom * (0.5 - v),
+        ));
     }
 
     /// Push the magnified sheet by this much (preview pixels).

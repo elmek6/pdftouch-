@@ -326,7 +326,7 @@ pub fn form(dialog: &mut PrintDialog, shell: &mut Shell, pictures: &mut Pictures
         ok: if dialog.setup { "Save" } else { "Print" }.to_owned(),
         ok_enabled: refusal.is_none(),
         close: false,
-        width: 716.0,
+        width: 788.0,
     }
 }
 
@@ -698,6 +698,7 @@ pub fn handle(ctl: &mut Controller, mut dialog: Box<PrintDialog>, event: Event) 
                 dialog.set_zoom(*percent as f32 / 100.0);
             }
         }
+        Event::Click(Id::Sheet, x, y) => dialog.click_zoom((x, y)),
         Event::Zoom(Id::Sheet, notches) => {
             if notches.is_finite() {
                 let zoom = dialog.zoom() * 1.15_f32.powf(notches.clamp(-4.0, 4.0));
