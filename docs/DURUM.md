@@ -5,7 +5,7 @@ bitmemiş işten devam et.» `.claude/CLAUDE.md` `AGENTS.md`'yi kendiliğinden y
 Okuma sırası: **AGENTS.md** (kurallar, katmanlar, 7 değişmez) → **bu dosya** →
 **tools/README.md** (doğrulama).
 
-`docs/` bu üç dosyayı ve `docs/python-ekran/` görüntülerini tutar. Biten belgeler silindi, eski halleri `git log`'da:
+`docs/` yalnızca `DURUM.md`, `MCP.md` ve `mcp-todo.md`'yi (MCP `feedback` kaydı) tutar. 2026-12-23 temizliğinde silinenler (Python ekran görüntüleri `docs/python-ekran/`, `kompakt-olcu.md`, `mcp-devir.md`, `mcp-eksik-araclar.md`) da `git log`'da. Biten belgeler silindi, eski halleri `git log`'da:
 `RUST_GECIS.md` (2026-10-25), `SLINT_YAKINLIK.md` (2026-10-25), `SLINT_GECIS.md` (2026-10-26,
 S7'de buraya katıldı). Biten işin anlatısı burada **tek satır**,
 ayrıntısı commit mesajında ve testlerde.
@@ -61,7 +61,7 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
 | Form doldurma (MCP): `list_form_fields`, `fill_form`; AcroForm okuma/yazma `pdftouch-pdf/src/form.rs` | 2026-12-08 | `pdf/tests/form.rs` (6), `mcp/tests/form.rs` (3), clippy temiz; gerçek formla elle denenmedi |
 | Düşman girdi: `tests/hostile.rs` (sabit tohumlu bozma, 6 okuyucu); iki gerçek hata: `bfrange` ve `/W` aralığı milyarlarca kayıt üretiyordu, `/W` ve `/Differences` taşıyordu | 2026-11-14 | `Derle.bat`; 200 bin tur de temiz |
 | Görünüm uyumu (Python'a): pencere açmadan PNG üretimi (`screens.rs`, `Headless`), ana pencere (özellik başlığı, Filter düğmesi, zoom kutusu), Print penceresi, sayfa diyalogları/Import/About/Unsaved/Shift+Tab | `e382ca5`…`9004461`, `b1ba14d`, `d8d8bbf`, `f90f8a9`, `5a5dffe` | `Derle.bat --qe` temiz; pencerede denendi (2026-11-17): ana pencere, Filter menüsü, Print, Delete Pages, Unsaved, Shift+Tab |
-| **Slint → iced geçişi I1–I8** (dal `iced`; plan `docs/ICED_GECIS.md`): `pdftouch-ui` (L3.8) + `pdftouch-iced` (L4); kabuk, sayfa görünümü, diyaloglar, canlı kip, pano, yazdırma, kısayollar, tema, DPI; **I8: Slint silindi, iced = `pdftouch.exe`** | `143b755`…`7a2484f`, I8 `cf38daf` (2026-12-17/18) | `Derle.bat --hizli` temiz; pencere-siz PNG (`headless.rs`); kullanıcı turu yapılmadı |
+| **Slint → iced geçişi I1–I8** (dal `iced`): `pdftouch-ui` (L3.8) + `pdftouch-iced` (L4); kabuk, sayfa görünümü, diyaloglar, canlı kip, pano, yazdırma, kısayollar, tema, DPI; **I8: Slint silindi, iced = `pdftouch.exe`** | `143b755`…`7a2484f`, I8 `cf38daf` (2026-12-17/18) | `Derle.bat --hizli` temiz; pencere-siz PNG (`headless.rs`); kullanıcı turu yapılmadı |
 | Pencere kapanınca süreç biter: `run()` sonrası `process::exit`; kapatma düğmesi/`WM_CLOSE` artık kaydedilmemiş belgeyi sorar (`close_requests`, önceden sormadan kapanıyordu) | 2026-12-20 | clippy; pencerede denenmedi (penceresiz kalan `Portable\pdftouch.exe`'nin kesin kökü bulunamadı) |
 | MCP M-7: `--http <port>` kapısı (127.0.0.1, `X-Token` zorunlu, `Host`/`Origin` denetimi, ön uçuş, 16 KB / 12 MB / 10 sn sınırları; `--live` ile pencereye); `getrandom` (kullanıcı kararı) | 2026-12-20 | `mcp/tests/http.rs` (gerçek TCP); tarayıcıdan elle denenmedi |
 | MCP M-8: `ocr_image` canlı listede yoktu → eski ikililer (bilerek değil); `Derle.bat` hızlı kiplerde `pdftouch-mcp`'yi de derler, `help` sürüm + araç sayısı | 2026-12-20 | `mcp/tests/protocol.rs` |
@@ -102,7 +102,7 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
 
 **Görünüm uyumu işi (kullanıcı isteği, 2026-11-14):** Rust arayüzü Python'a görsel olarak çok
 benzemeli; piksel piksel değil, **fark en çok %5**. Öncelik **Print penceresi** (önizleme dahil).
-Referans: `docs/python-ekran/` — Python sürümünün 60 görüntüsü (`view/` açılış kipi, `edit/` düzenleme
+Referans (2026-12-23'te silindi, `git show c60a383:docs/python-ekran/...`): Python sürümünün 60 görüntüsü (`view/` açılış kipi, `edit/` düzenleme
 kipi + bütün menüler, bağlam menüleri ve diyaloglar). Test PDF'i kodla üretildi, kişisel veri yok.
 Görüntüler Qt `QWidget.grab()` ile pencere açılmadan alındı (fare/klavye kullanılmaz). Dosya, renk ve
 sayfa ayarı diyalogları Windows'un kendisidir: Qt sürümü çizildi / sayfa ayarı yok.
@@ -154,6 +154,8 @@ Bilinçli bırakılanlar ve gözle denenmeyenler. Kapanan kalem buradan silinir.
   `pdftouch-core`'daki 27'si de `get()`/desenle çevrildi (2026-12-09; kalan: 0). `Derle.bat` yalnızca
   `unwrap/expect/panic/unreachable` yakalar; indeks için `cargo clippy -W clippy::indexing_slicing` elle koşulur.
   Bozuk PDF vakaları `pdftouch-doc/tests/hostile.rs`'te (2026-12-09); buradan 3 gerçek hata çıktı ve düzeltildi: lexer'da sınırsız dizi/sözlük özyinelemesi (yığın taşması), `rotate_pages` taşması, `convert` içinde döngülü/dallanan referanslarda üstel bellek.
+- **MCP HTTP kapısı gerçek tarayıcı eklentisinden denenmedi** (yalnızca `mcp/tests/http.rs`); eklentinin gerçek `Origin`
+  değeri görülüp `MCP.md`'ye yazılmalı.
 - **Tek örnek yok:** Explorer'da çok dosya seçilince her dosya ayrı süreç açar (pencereye
   sürüklenenler aynı pencerede açılır).
 - **Arama:** Regex / Match case / Whole words var (`pdftouch_pdfium::FindPattern`, Python

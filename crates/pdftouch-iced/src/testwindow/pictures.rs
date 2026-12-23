@@ -1,5 +1,4 @@
-//! Pictures of the window, drawn without a screen, to set beside the Python version's
-//! (`docs/python-ekran/`). Same file names as there. They are written to `$PDFTOUCH_SHOTS` when
+//! Pictures of the window, drawn without a screen, to be looked at. They are written to `$PDFTOUCH_SHOTS` when
 //! that is set, else to the temporary folder; the test fails only when a picture cannot be
 //! made or a window does not open, never over how it looks (that is read by eye).
 
