@@ -420,6 +420,13 @@ fn field_view<'a>(field: &'a Field, kept: &'a Kept, p: Palette) -> Element<'a, D
             })
             .text_size(look::TEXT)
             .menu_style(look::list_menu);
+            // the Print window's lists are kept short, so that its column stays lean
+            let list = match id {
+                Id::Printer => list.width(Length::Fill),
+                Id::Subset => list.width(160),
+                Id::Scaling | Id::Resolution | Id::Arrange | Id::RotatePages => list.width(190),
+                _ => list,
+            };
             let mut line = row![].spacing(8).align_y(Alignment::Center);
             if let Some(label) = label_of(field, p) {
                 line = line.push(label);
@@ -560,7 +567,14 @@ fn text_box(field: &Field, p: Palette) -> Element<'_, DialogMessage> {
     if field.focus {
         input = input.id(FOCUS_ID);
     }
-    line = line.push(if field.narrow {
+    // page and copy counts and positions are short
+    let short = matches!(
+        id,
+        Id::First | Id::Last | Id::Copies | Id::PositionX | Id::PositionY
+    );
+    line = line.push(if short {
+        input.width(56)
+    } else if field.narrow {
         input.width(80)
     } else {
         input.width(Length::Fill)
@@ -698,16 +712,28 @@ fn picture_view<'a>(
             }),
         );
     }
-    if !field.drag {
+    if !field.drag && !field.zoom {
         return layers.into();
     }
     let id = field.id;
-    mouse_area(layers)
-        .interaction(mouse::Interaction::Move)
-        .on_press(DialogMessage::Hold(true))
-        .on_release(DialogMessage::Hold(false))
-        .on_move(move |at| DialogMessage::Moved(id, at))
-        .into()
+    let mut area = mouse_area(layers);
+    if field.zoom {
+        area = area.on_scroll(move |delta| {
+            let notches = match delta {
+                mouse::ScrollDelta::Lines { y, .. } => y,
+                mouse::ScrollDelta::Pixels { y, .. } => y / 60.0,
+            };
+            DialogMessage::Form(Event::Zoom(id, notches))
+        });
+    }
+    if field.drag {
+        area = area
+            .interaction(mouse::Interaction::Move)
+            .on_press(DialogMessage::Hold(true))
+            .on_release(DialogMessage::Hold(false))
+            .on_move(move |at| DialogMessage::Moved(id, at));
+    }
+    area.into()
 }
 
 /// A word on a patch of the picture's ground colour.

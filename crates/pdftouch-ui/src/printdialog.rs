@@ -20,6 +20,10 @@ use crate::winprint::{self, Caps};
 pub const PREVIEW: (f32, f32) = (272.0, 360.0);
 /// Room left around the sheet for the dimension lines: left and right, top and bottom.
 pub const MARGIN: (f32, f32) = (40.0, 34.0);
+/// The most the preview is magnified (1 shows the whole sheet).
+pub const ZOOM_MAX: f32 = 8.0;
+/// The magnifications the list under the preview offers, in percent.
+pub const ZOOMS: [u32; 6] = [100, 125, 150, 200, 300, 400];
 /// How many page pictures the preview keeps before it starts again.
 pub const KEPT: usize = 40;
 
@@ -124,6 +128,10 @@ pub struct PrintDialog {
     pub sheet: usize,
     /// What the last try was refused for.
     pub error: Option<String>,
+    /// How much the preview is magnified: 1 shows the whole sheet.
+    zoom: f32,
+    /// How far the magnified sheet was pushed from the middle of the preview.
+    pan: (f32, f32),
 }
 
 impl PrintDialog {
@@ -153,7 +161,57 @@ impl PrintDialog {
             caps_stale: true,
             sheet: 0,
             error: None,
+            zoom: 1.0,
+            pan: (0.0, 0.0),
         })
+    }
+
+    /// The preview's magnification.
+    pub fn zoom(&self) -> f32 {
+        self.zoom
+    }
+
+    /// Magnify the preview; the whole sheet is the least.
+    pub fn set_zoom(&mut self, zoom: f32) {
+        if zoom.is_finite() {
+            let zoom = zoom.clamp(1.0, ZOOM_MAX);
+            let change = zoom / self.zoom;
+            self.zoom = zoom;
+            self.pan_to((self.pan.0 * change, self.pan.1 * change));
+        }
+    }
+
+    /// Push the magnified sheet by this much (preview pixels).
+    pub fn pan_by(&mut self, delta: (f32, f32)) {
+        self.pan_to((self.pan.0 + delta.0, self.pan.1 + delta.1));
+    }
+
+    /// The sheet's edges stop near the preview's edges; a sheet that fits stays centred.
+    fn pan_to(&mut self, pan: (f32, f32)) {
+        let size = PreviewFit::of(self.caps.paper).size;
+        let limit = |side: f32, room: f32| {
+            if self.zoom <= 1.0 {
+                0.0
+            } else {
+                ((side * self.zoom - room) / 2.0 + 10.0).max(0.0)
+            }
+        };
+        let (x, y) = (limit(size.0, PREVIEW.0), limit(size.1, PREVIEW.1));
+        self.pan = (pan.0.clamp(-x, x), pan.1.clamp(-y, y));
+    }
+
+    /// Where the sheet is drawn now: fitted, then magnified about its middle and pushed.
+    pub fn view_fit(&self) -> PreviewFit {
+        let fit = PreviewFit::of(self.caps.paper);
+        let size = (fit.size.0 * self.zoom, fit.size.1 * self.zoom);
+        PreviewFit {
+            scale: fit.scale * self.zoom,
+            offset: (
+                fit.offset.0 + (fit.size.0 - size.0) / 2.0 + self.pan.0,
+                fit.offset.1 + (fit.size.1 - size.1) / 2.0 + self.pan.1,
+            ),
+            size,
+        }
     }
 
     /// The window's title.
@@ -161,7 +219,7 @@ impl PrintDialog {
         if self.setup {
             "Print Setup & Preview"
         } else {
-            "Print"
+            "Print Preview"
         }
     }
 

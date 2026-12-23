@@ -31,7 +31,7 @@ fn the_print_window_has_its_choices_on_one_side_and_the_sheet_on_the_other() {
         // a machine without a print source cannot open it; nothing to check
         return;
     };
-    assert_eq!(form.title, "Print");
+    assert_eq!(form.title, "Print Preview");
     for id in [
         Id::Printer,
         Id::RangeMode,
