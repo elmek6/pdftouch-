@@ -66,6 +66,23 @@ pub fn title_rgba() -> Option<Vec<u8>> {
     rgba_of(ICON, TITLE_SIZE)
 }
 
+/// The same picture for the title bar the window draws itself (made once: a new handle each
+/// frame would be uploaded again each frame).
+pub fn title_handle() -> Option<iced::widget::image::Handle> {
+    static HANDLE: std::sync::OnceLock<Option<iced::widget::image::Handle>> =
+        std::sync::OnceLock::new();
+    HANDLE
+        .get_or_init(|| {
+            let side = u32::try_from(TITLE_SIZE).ok()?;
+            Some(iced::widget::image::Handle::from_rgba(
+                side,
+                side,
+                title_rgba()?,
+            ))
+        })
+        .clone()
+}
+
 /// The window icon for iced; `None` when the picture cannot be read (the window then has
 /// the system's default icon).
 pub fn window_icon() -> Option<iced::window::Icon> {

@@ -2,7 +2,9 @@
 //! box with its three switches ends the first row. Every button is a command of the Action
 //! list, so a button, a menu line and a shortcut cannot disagree.
 
-use iced::widget::{Space, button, column, container, image, row, text, text_input, tooltip};
+use iced::widget::{
+    Space, button, column, container, image, mouse_area, row, text, text_input, tooltip,
+};
 use iced::{Alignment, Color, Element, Length};
 use pdftouch_ui::action::Action;
 use pdftouch_ui::icons::IconSize;
@@ -13,6 +15,9 @@ use crate::icons::Icons;
 use crate::look::{self, TEXT};
 use crate::snapshot::Snapshot;
 use crate::{FIND_ID, Message};
+
+/// The Open button with its arrow: the list of recent files hangs under it.
+pub const OPEN_ID: iced::widget::Id = iced::widget::Id::new("open-button");
 
 /// The height of one toolbar row.
 pub const ROW_HEIGHT: f32 = 38.0;
@@ -118,17 +123,20 @@ fn buttons<'a>(
     let mut items = row![].spacing(2).align_y(Alignment::Center);
     for entry in entries {
         match entry {
+            Entry::Command(action) if *action == Action::Open => {
+                // pointing at Open (or its arrow) lists the recent files at once
+                let arrow = button(text("\u{25bc}").size(8))
+                    .padding([8, 2])
+                    .style(look::flat(p, false))
+                    .on_press(Message::OpenHover);
+                let both = row![button_of(*action, snapshot, icons, p, lift), arrow]
+                    .spacing(2)
+                    .align_y(Alignment::Center);
+                items = items
+                    .push(mouse_area(container(both).id(OPEN_ID)).on_enter(Message::OpenHover));
+            }
             Entry::Command(action) => {
                 items = items.push(button_of(*action, snapshot, icons, p, lift));
-                if *action == Action::Open {
-                    // the small arrow beside Open lists the recent files (Python's `MenuButtonPopup`)
-                    items = items.push(
-                        button(text("\u{25bc}").size(8))
-                            .padding([8, 2])
-                            .style(look::flat(p, false))
-                            .on_press(Message::RecentList),
-                    );
-                }
             }
             Entry::Separator => {
                 items = items.push(
@@ -184,6 +192,10 @@ fn button_of<'a>(
             .on_press_maybe(message)
             .into()
     };
+    // no tooltip under Open: the list of recent files appears there
+    if action == Action::Open {
+        return content;
+    }
     tooltip(
         content,
         text(line.tip.clone()).size(12),

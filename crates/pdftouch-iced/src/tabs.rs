@@ -1,9 +1,9 @@
-//! The strip of open documents: a row of tabs that share the width (and the row scrolls when
-//! they cannot shrink more), or a list down the left side, as Settings says.
+//! The strip of open documents: a row of tabs in the title bar that share the width (and the
+//! row scrolls when they cannot shrink more), or a list down the left side, as Settings says.
 
 use iced::widget::text::Wrapping;
 use iced::widget::{Space, button, column, container, image, mouse_area, row, scrollable, text};
-use iced::{Alignment, Element, Length};
+use iced::{Alignment, Color, Element, Length};
 use pdftouch_ui::action::Action;
 use pdftouch_ui::icons::IconSize;
 use pdftouch_ui::tabs::tab_width;
@@ -14,8 +14,10 @@ use crate::icons::Icons;
 use crate::look::{self, TEXT};
 use crate::snapshot::{Snapshot, Tab};
 
-/// The height of the horizontal strip.
-pub const HEIGHT: f32 = 30.0;
+/// The height of a tab.
+const HEIGHT: f32 = 28.0;
+/// The line over the current tab.
+const MARK: f32 = 2.0;
 /// The width of the vertical list.
 pub const LIST_WIDTH: f32 = 170.0;
 
@@ -43,42 +45,53 @@ fn tab_view<'a>(
         tab.name.clone()
     };
     let label = iced::widget::tooltip(
-        mouse_area(
-            row![face, text(name).size(TEXT).wrapping(Wrapping::None)]
-                .spacing(6)
-                .align_y(Alignment::Center)
-                .width(Length::Fill),
-        )
-        .on_press(Message::SwitchDoc(index)),
+        row![face, text(name).size(TEXT).wrapping(Wrapping::None)]
+            .spacing(6)
+            .align_y(Alignment::Center)
+            .width(Length::Fill),
         text(tab.tip.clone()).size(12),
         iced::widget::tooltip::Position::Bottom,
     )
     .style(look::framed(p, p.menu));
-    let close = button(text("×").size(TEXT))
+    let current = tab.current;
+    let close = button(text("\u{d7}").size(TEXT))
         .padding([0, 5])
-        .style(look::flat(p, false))
+        .style(move |theme, status| {
+            // the current tab's button is red, as Qt draws it
+            let mut style = look::flat(p, false)(theme, status);
+            if current {
+                style.background = Some(iced::Background::Color(look::color(p.error)));
+                style.text_color = Color::WHITE;
+            }
+            style
+        })
         .on_press(Message::CloseTab(index));
-    let ground = if tab.current { p.window } else { p.button };
-    container(
-        row![label, close]
-            .align_y(Alignment::Center)
-            .padding([0, 6]),
+    let ground = if current { p.menu } else { p.button };
+    let mark = container(Space::new())
+        .width(Length::Fill)
+        .height(MARK)
+        .style(look::panel(
+            p,
+            Some(if current { p.accent } else { ground }),
+        ));
+    let body = row![label, close]
+        .align_y(Alignment::Center)
+        .padding([0, 6])
+        .height(HEIGHT - MARK);
+    // the whole tab takes the press (the close button takes its own first), so that none of it
+    // drags the window
+    mouse_area(
+        container(column![mark, body])
+            .width(Length::Fixed(width))
+            .height(HEIGHT)
+            .clip(true)
+            .style(look::framed(p, ground)),
     )
-    .width(Length::Fixed(width))
-    .height(HEIGHT - 3.0)
-    .center_y(HEIGHT - 3.0)
-    .clip(true)
-    .style(move |theme| {
-        let mut style = look::framed(p, ground)(theme);
-        if tab.current {
-            style.border.color = look::color(p.accent);
-        }
-        style
-    })
+    .on_press(Message::SwitchDoc(index))
     .into()
 }
 
-/// The horizontal strip, `room` pixels wide.
+/// The horizontal strip, at most `room` pixels wide.
 pub fn strip<'a>(
     snapshot: &'a Snapshot,
     room: f32,
@@ -86,7 +99,9 @@ pub fn strip<'a>(
     p: Palette,
     lift: u8,
 ) -> Element<'a, Message> {
-    let width = tab_width(room - 8.0, snapshot.tabs.len());
+    let count = snapshot.tabs.len();
+    let width = tab_width(room, count);
+    let wanted = count as f32 * (width + 2.0);
     let tabs = row(snapshot
         .tabs
         .iter()
@@ -98,10 +113,8 @@ pub fn strip<'a>(
             scrollable::Scrollbar::new().width(0).scroller_width(0),
         )),
     )
-    .padding(iced::Padding::default().top(3).left(4).right(4))
-    .width(Length::Fill)
+    .width(wanted.min(room))
     .height(HEIGHT)
-    .style(look::panel(p, Some(p.bar_line)))
     .into()
 }
 

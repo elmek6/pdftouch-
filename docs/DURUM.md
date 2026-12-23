@@ -96,6 +96,7 @@ durumda teslim et"); eski yedek dallar 2026-12-12 silindi (kullanıcı kararı).
 **Büyük plan (ileride, kullanıcı kararı 2026-12-20):** (çok istemcili pencere bitti: boru silindi, pencere kendi HTTP kapısını taşıyor, 0.1.13)
 - `get_text` çok sütun ve `extract_image` kutusu bitti (0.1.34).
 - **Kullanıcının seçimini bekleyen iki iş (2026-12-22):** (1) OCR+ (8. madde, b); (2) tek pencere (`Açık kalemler > Tek örnek yok`). İkisi de önce kısa plan ister.
+- Kendi başlık çubuğumuz (ad, sekmeler, pencere düğmeleri) ve Open üstüne gelince son dosyalar listesi (0.1.39). Gerçek pencerede fareyle denenecek: sürükleme, çift tıkla büyütme, kenardan boyutlandırma, büyütülmüş pencerede görev çubuğu, listenin açılıp kapanması.
 - 0.1.37 gerçek pencerede denenecek: View/Edit düğmesinde sayfa sığmalı; listeli formun Print önizlemesinde ok görünmemeli.
 
 **iced geçişi (2026-12-18):** I1–I8 bitti; I8 `cf38daf` Slint'i sildi (`pdftouch.exe` artık iced). Sıradaki: kullanıcı turu (iced penceresi elle).
